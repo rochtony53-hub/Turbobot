@@ -3,6 +3,11 @@
 Robot d'accessibilité Android pour les tâches « S'abonner sur Instagram » de TurboAbonnes
 (site ouvert dans le navigateur). Même principe qu'AfreeBot.
 
+## Discipline d'action (v1.2)
+Le robot lit l'écran, attend qu'il soit **stable** (2 lectures identiques), fait **une seule action**, puis
+attend que l'écran **change** avant la suivante (nouvel essai avec une autre méthode si rien ne bouge).
+Tant qu'une fenêtre de tâche est ouverte, il ne touche jamais la liste derrière elle.
+
 ## Types de tâches gérés
 - « S'abonner sur Instagram » (Suivre) et « Liker sur Instagram » (coeur de la publication).
 - Les autres tâches (partage, etc.) ne sont jamais ouvertes ; si l'une est déjà en cours, le robot

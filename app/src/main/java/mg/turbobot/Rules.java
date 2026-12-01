@@ -94,4 +94,23 @@ final class Rules {
         int i = cls.lastIndexOf('.');
         return i >= 0 ? cls.substring(i + 1) : cls;
     }
+
+    /** Texte propre a une fenetre (feuille) de tache : tant qu'elle est la, on ne touche pas la liste. */
+    static boolean isSheetText(String t) {
+        return t.startsWith("en cours") || t.equals("récompense") || t.startsWith("confirme ton")
+                || t.startsWith("ouvre le") || t.startsWith("ouvre la") || t.startsWith("envoi")
+                || t.contains("pas de capture") || t.startsWith("depuis le compte") || t.equals("places restantes")
+                || t.startsWith("commencée") || t.startsWith("c'est noté") || t.startsWith("annuler cette")
+                || t.startsWith("le lien n'ouvre pas") || t.equals("compte");
+    }
+
+    /** Signature de contenu : les chiffres sont masques (minuteur, compteurs) pour ne pas changer a chaque seconde. */
+    static String sigText(String t) {
+        StringBuilder b = new StringBuilder(t.length());
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            b.append(c >= '0' && c <= '9' ? '#' : c);
+        }
+        return b.toString();
+    }
 }
