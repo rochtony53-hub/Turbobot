@@ -66,6 +66,9 @@ public class TurboBotService extends AccessibilityService {
     private volatile boolean running;
     private int errors, gestureFails, nullRoots;
     private boolean gestureBusy;
+    private long lastGestureAt;
+    private boolean tapRefused;
+    private final List<Rect> danger = new ArrayList<>();
     private long gestureStartedAt;
     private View overlay;
 
@@ -284,6 +287,7 @@ public class TurboBotService extends AccessibilityService {
             stopInternal("gestes refusés (vérifiez les réglages d'accessibilité)");
             return 1000;
         }
+        if (now - lastGestureAt < 900) return 250;   // jamais deux gestes rapproches (zoom par double-tap de Chrome)
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) {
             nullRoots++;
@@ -297,6 +301,7 @@ public class TurboBotService extends AccessibilityService {
             CharSequence pc = root.getPackageName();
             String pkg = pc == null ? "" : pc.toString();
             s = scan(root);
+            computeDanger(s);
             long sig = sigOf(pkg, s);
             if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; }
             if (Rules.IG_PKG.equals(pkg) && s.has(BLOCKED)) return stepInstagram(s);   // arret de securite immediat
@@ -541,11 +546,20 @@ public class TurboBotService extends AccessibilityService {
             Rect cb = new Rect();
             try { link.clk.getBoundsInScreen(cb); } catch (Throwable ignored) { }
             boolean okFrame = cb.width() > 0 && cb.height() > 0 && cb.contains(link.r.centerX(), link.r.centerY())
-                    && cb.height() <= link.r.height() * 3 && cb.width() <= w * 0.95f
+                    && cb.height() <= link.r.height() * 1.8f && cb.width() <= w * 0.95f
+                    && Math.abs(cb.centerY() - cy) <= link.r.height() * 0.5f
+                    && !inDanger(cb.centerX(), cb.centerY())
                     && (copier == null || !cb.contains(copier.r.centerX(), copier.r.centerY()));
             if (okFrame) { frameX = cb.centerX(); frameY = cb.centerY(); }
         }
         if (copier != null && frameX > copier.r.left - w * 0.02f) frameX = link.r.left + (right - link.r.left) * 0.5f;
+        // Dernier controle : la page n'a-t-elle pas bouge depuis la lecture (barre Chrome, zoom, chargement) ?
+        if (!stillAt(link)) {
+            linkTries--;
+            log("Page en mouvement, nouvelle lecture avant de toucher le lien");
+            return 450;
+        }
+        tapRefused = false;
         switch ((linkTries - 1) % 6 + 1) {
             case 1: tap(frameX, frameY); break;
             case 2:
@@ -562,12 +576,32 @@ public class TurboBotService extends AccessibilityService {
             case 5: tap(right + w * 0.052f, cy); break;
             default: tap(right + w * 0.065f, cy); break;
         }
+        if (tapRefused) { tapRefused = false; return 300; }   // point dangereux : on passe a la methode suivante
         markAct(4500);
         log("Lien : essai " + linkTries + " sur « " + Rules.clip(link.t, 34) + " »");
         setStatus("Ouverture d'Instagram… (essai " + linkTries + ")");
         waitingIg = true;
         linkAt = now;
         return 500;
+    }
+
+    /** Relit l'ecran : le lien est-il toujours exactement au meme endroit (a quelques pixels pres) ? */
+    private boolean stillAt(Item link) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+        Screen f = null;
+        try {
+            f = scan(root);
+            computeDanger(f);
+            Item l2 = f.first(LINK);
+            if (l2 == null) return false;
+            int tol = Math.max(8, link.r.height() / 5);
+            return Math.abs(l2.r.centerX() - link.r.centerX()) <= tol && Math.abs(l2.r.centerY() - link.r.centerY()) <= tol
+                    && l2.t.equals(link.t);
+        } finally {
+            if (f != null) f.release();
+            safeRecycle(root);
+        }
     }
 
     private long reportBrokenLink(Screen s) {
@@ -770,7 +804,12 @@ public class TurboBotService extends AccessibilityService {
             final int[] sc = screen();
             handler.postDelayed(new Runnable() {
                 @Override public void run() {
-                    if (running) tap(sc[0] * 0.035f, sc[1] * 0.45f);
+                    if (!running) return;
+                    // Ne touche l'ecran que si les applications recentes sont vraiment ouvertes (jamais dans le navigateur)
+                    AccessibilityNodeInfo r2 = getRootInActiveWindow();
+                    String p2 = "";
+                    if (r2 != null) { CharSequence c2 = r2.getPackageName(); p2 = c2 == null ? "" : c2.toString(); safeRecycle(r2); }
+                    if (!p2.isEmpty() && !p2.equals(prefs.browserPkg()) && !p2.equals(Rules.IG_PKG)) tapForce(sc[0] * 0.035f, sc[1] * 0.45f);
                 }
             }, 1100);
             log("Retour : applications récentes");
@@ -913,7 +952,7 @@ public class TurboBotService extends AccessibilityService {
             try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
             if (ok) markAct(2200);
         }
-        if (!ok) ok = tap(it.r.centerX(), it.r.centerY());
+        if (!ok) ok = it.t.isEmpty() ? tap(it.r.centerX(), it.r.centerY()) : tapForce(it.r.centerX(), it.r.centerY());
         return ok;
     }
 
@@ -925,7 +964,37 @@ public class TurboBotService extends AccessibilityService {
         return gesture(p, 260);
     }
 
+    /** Zones a ne jamais toucher par un tap de coordonnees : signaler, annuler, copier, confirmations. */
+    private void computeDanger(Screen s) {
+        danger.clear();
+        for (Item i : s.items) {
+            if (i.t.isEmpty()) continue;
+            if (Rules.isBrokenLink(i.t) || Rules.isCancelTask(i.t) || Rules.isCopy(i.t)
+                    || Rules.isConfirmReport(i.t) || Rules.isConfirmCancel(i.t)) {
+                Rect r = new Rect(i.r.left, i.r.top, i.r.right, i.r.bottom);
+                int m = Math.max(10, i.r.height() / 4);
+                r.left -= m; r.right += m; r.top -= m; r.bottom += m;
+                danger.add(r);
+            }
+        }
+    }
+
+    private boolean inDanger(float x, float y) {
+        for (Rect r : danger) if (r.contains(Math.round(x), Math.round(y))) return true;
+        return false;
+    }
+
+    /** Tap de coordonnees prudent : refuse si le point tombe sur une zone dangereuse. */
     private boolean tap(float x, float y) {
+        if (inDanger(x, y)) {
+            tapRefused = true;
+            log("Tap refusé (zone dangereuse) " + Math.round(x) + "," + Math.round(y));
+            return false;
+        }
+        return tapForce(x, y);
+    }
+
+    private boolean tapForce(float x, float y) {
         Path p = new Path();
         p.moveTo(x, y);
         markAct(2200);
@@ -937,6 +1006,7 @@ public class TurboBotService extends AccessibilityService {
         b.addStroke(new GestureDescription.StrokeDescription(p, 0, Math.max(1L, durationMs)));
         gestureBusy = true;
         gestureStartedAt = SystemClock.uptimeMillis();
+        lastGestureAt = gestureStartedAt;
         boolean accepted;
         try {
             accepted = dispatchGesture(b.build(), new GestureResultCallback() {
