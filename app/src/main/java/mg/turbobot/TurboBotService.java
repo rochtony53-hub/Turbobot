@@ -270,7 +270,7 @@ public class TurboBotService extends AccessibilityService {
                 if (!pkg.equals(prefs.browserPkg())) prefs.setBrowserPkg(pkg);
                 return stepTurbo(s);
             }
-            return stepElsewhere(pkg, s.items.size());
+            return stepElsewhere(pkg, s);
         } finally {
             if (s != null) s.release();
             safeRecycle(root);
@@ -471,6 +471,7 @@ public class TurboBotService extends AccessibilityService {
             else { failedLink = true; log("Le bouton Suivre n'a pas réagi"); }
             return 900;
         }
+        if (igTicks >= 5) logSample("instagram", s);
         if (igTicks > 12) {
             failedLink = true;
             log("Profil Instagram illisible");
@@ -483,8 +484,20 @@ public class TurboBotService extends AccessibilityService {
     // =====================================================================
 
     private long lastLaunchAt;
+    private String lastSample = "";
+    private long lastSampleAt;
 
-    private long stepElsewhere(String pkg, int itemCount) {
+    /** Ecrit dans le journal ce que le robot voit (limite le bruit : 1 fois par ecran / 15 s). */
+    private void logSample(String tag, Screen s) {
+        String sm = s.sample(14);
+        long now = SystemClock.uptimeMillis();
+        if (sm.equals(lastSample) && now - lastSampleAt < 15000) return;
+        lastSample = sm;
+        lastSampleAt = now;
+        log("Vu (" + tag + ", " + s.items.size() + " él.) : " + sm);
+    }
+
+    private long stepElsewhere(String pkg, Screen s) {
         if (followDone || failedLink) return goBack();
         String bp = prefs.browserPkg();
         long now = SystemClock.uptimeMillis();
@@ -507,7 +520,8 @@ public class TurboBotService extends AccessibilityService {
             return 1500;
         }
         if (pkg.equals(bp)) {
-            setStatus("Page TurboAbonnes non reconnue (" + itemCount + " éléments lus) : ouvrez la page Tâches");
+            setStatus("Page TurboAbonnes non reconnue (" + s.items.size() + " éléments lus) : ouvrez la page Tâches");
+            logSample("navigateur", s);
         } else {
             setStatus("En pause : ouvrez TurboAbonnes (page Tâches). Écran lu : " + pkg);
         }
@@ -586,6 +600,19 @@ public class TurboBotService extends AccessibilityService {
             return null;
         }
 
+        String sample(int max) {
+            StringBuilder b = new StringBuilder();
+            int n = 0;
+            for (Item i : items) {
+                if (i.t.isEmpty()) continue;
+                if (n >= max) break;
+                if (b.length() > 0) b.append(" | ");
+                b.append(i.t.length() > 26 ? i.t.substring(0, 26) : i.t);
+                n++;
+            }
+            return b.toString();
+        }
+
         void release() {
             for (AccessibilityNodeInfo n : nodes) safeRecycle(n);
             nodes.clear();
@@ -636,9 +663,20 @@ public class TurboBotService extends AccessibilityService {
     //  Actions : clic, tap
     // =====================================================================
 
+    private String lastClickKey = "";
+    private int clickRepeat;
+
+    /**
+     * Clic sur un element. Sur une page web, ACTION_CLICK est souvent accepte sans effet :
+     * on commence donc par un vrai tap a l'ecran, puis on alterne tap / ACTION_CLICK si la
+     * meme action se repete sans progres.
+     */
     private boolean click(Item it) {
+        String key = it.t + "@" + it.r.centerX() + "," + it.r.centerY();
+        if (key.equals(lastClickKey)) clickRepeat++; else { lastClickKey = key; clickRepeat = 0; }
+        boolean tapFirst = clickRepeat % 2 == 0;
         boolean ok = false;
-        if (it.clk != null) {
+        if (!tapFirst && it.clk != null) {
             try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
         }
         if (!ok) ok = tap(it.r.centerX(), it.r.centerY());
