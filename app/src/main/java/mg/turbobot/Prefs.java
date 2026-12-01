@@ -10,11 +10,11 @@ import java.util.Locale;
 final class Prefs {
     private static final String FILE = "turbobot";
     static final int DEF_MAX_PER_DAY = 100;
-    static final int DEF_MIN_GAP_S = 8;
-    static final int DEF_MAX_GAP_S = 20;
-    static final int DEF_PAUSE_EVERY = 25;
-    static final int DEF_PAUSE_MIN_S = 90;
-    static final int DEF_PAUSE_MAX_S = 180;
+    static final int DEF_MIN_GAP_S = 3;
+    static final int DEF_MAX_GAP_S = 6;
+    static final int DEF_PAUSE_EVERY = 40;
+    static final int DEF_PAUSE_MIN_S = 60;
+    static final int DEF_PAUSE_MAX_S = 120;
 
     private final SharedPreferences sp;
 

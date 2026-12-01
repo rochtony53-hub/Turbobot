@@ -77,6 +77,10 @@ public class TurboBotService extends AccessibilityService {
     private long linkAt;
     private int linkTries, linkWait, verifyTries, followRetries, igTicks, returnTries, idleTicks;
     private long lastCountAt;
+    private int curKind;             // 1 = abonnement, 2 = like, 0 = inconnu
+    private int intent;              // 0 rien, 1 annuler la tache, 2 signaler le lien
+    private long linkSeenAt;
+    private int noRowTicks;
 
     private final Runnable tick = new Runnable() { @Override public void run() { onTick(); } };
     private final Runnable dumpTask = new Runnable() { @Override public void run() { doDump(); } };
@@ -213,6 +217,9 @@ public class TurboBotService extends AccessibilityService {
         igTicks = 0;
         returnTries = 0;
         idleTicks = 0;
+        curKind = 0;
+        intent = 0;
+        linkSeenAt = 0L;
     }
 
     // =====================================================================
@@ -286,8 +293,34 @@ public class TurboBotService extends AccessibilityService {
         waitingIgCheck();
         long now = SystemClock.uptimeMillis();
 
+        // 0. Fenetres de confirmation ("Oui, l'annuler" / "Oui, le signaler" / "Garder la tache")
+        Item it = s.first(CONFIRM_CANCEL);
+        if (it != null) {
+            if (intent == 1) {
+                log("Tâche annulée (confirmation)");
+                intent = 0;
+                click(it);
+                resetTask();
+                return 1500;
+            }
+            Item keep = s.first(KEEP);
+            if (keep != null) { click(keep); return 900; }
+        }
+        it = s.first(CONFIRM_REPORT);
+        if (it != null) {
+            if (intent == 2) {
+                log("Lien signalé (confirmation)");
+                intent = 0;
+                click(it);
+                resetTask();
+                return 1500;
+            }
+            Item keep = s.first(KEEP);
+            if (keep != null) { click(keep); return 900; }
+        }
+
         // 1. Ecran "C'est note" : compter puis tache suivante
-        Item it = s.first(NEXT);
+        it = s.first(NEXT);
         if (it != null) {
             if (now - lastCountAt > 4000) {
                 prefs.addDone();
@@ -309,39 +342,56 @@ public class TurboBotService extends AccessibilityService {
         it = s.first(VERIFY);
         if (it != null) {
             idleTicks = 0;
+            noRowTicks = 0;
+            int k = Rules.verifyKind(it.t);
+            if (k == 0) k = s.kind();
+            if (k != 0) curKind = k;
+            if (curKind == 0) return cancelTask(s, "tâche inconnue");
             if (failedLink) return reportBrokenLink(s);
             if (followDone) {
                 verifyTries++;
-                if (verifyTries > 3) {
-                    log("Vérification sans résultat : tâche annulée");
-                    Item c = s.first(CANCEL);
-                    resetTask();
-                    if (c != null) click(c);
-                    return 2500;
-                }
-                setStatus("Vérification de l'abonnement…");
+                if (verifyTries > 3) return cancelTask(s, "vérification sans résultat");
+                setStatus("Vérification…");
                 click(it);
-                return 3000;
+                return 1800;
             }
             return openLink(s);
+        }
+
+        // 2b. Annulation en cours sans bouton Verifier (page chargee a moitie)
+        if (intent == 1) {
+            Item c = s.first(CANCEL);
+            if (c != null) { click(c); return 1000; }
         }
 
         // 3. Fenetre "Commencer"
         it = s.first(START);
         if (it != null) {
             idleTicks = 0;
+            noRowTicks = 0;
+            int k = s.kind();
+            if (k != 0) curKind = k;
+            if (curKind == 0) {
+                // Tache que le robot ne sait pas faire : on ferme la fenetre sans la commencer
+                log("Tâche inconnue ignorée");
+                resetTask();
+                closeSheet(s);
+                return 1200;
+            }
             int cap = prefs.maxPerDay();
             if (cap > 0 && prefs.doneToday() >= cap) {
                 stopInternal("limite quotidienne atteinte (" + cap + ")");
                 return 1000;
             }
+            int keep = curKind;
             resetTask();
-            setStatus("Début d'une tâche…");
+            curKind = keep;
+            setStatus(curKind == 2 ? "Début d'une tâche « Liker »…" : "Début d'une tâche « S'abonner »…");
             click(it);
-            return 1800;
+            return 1100;
         }
 
-        // 4. Liste : premiere tache visible
+        // 4. Liste : premiere tache connue (S'abonner / Liker) visible
         Item best = null;
         for (Item x : s.items) {
             if (!Rules.isTaskRow(x.t) || x.r.top <= 0) continue;
@@ -349,72 +399,110 @@ public class TurboBotService extends AccessibilityService {
         }
         if (best != null) {
             idleTicks = 0;
+            noRowTicks = 0;
+            int kk = Rules.rowKind(best.t);
             resetTask();
+            curKind = kk;
             setStatus("Ouverture d'une tâche…");
             click(best);
-            return 1500;
+            return 900;
         }
 
+        // 5. Aucune tache connue visible : on fait defiler la liste
         idleTicks++;
-        setStatus("Aucune tâche visible, en attente…");
-        return 4000;
+        noRowTicks++;
+        int[] sc = screen();
+        int ph = (noRowTicks - 1) % 10;
+        if (ph < 6) {
+            setStatus("Recherche d'une tâche (défilement)…");
+            swipe(sc[0] * 0.5f, sc[1] * 0.72f, sc[0] * 0.5f, sc[1] * 0.32f);
+            return 900;
+        }
+        if (ph < 9) {
+            swipe(sc[0] * 0.5f, sc[1] * 0.30f, sc[0] * 0.5f, sc[1] * 0.78f);
+            return 700;
+        }
+        setStatus("Aucune tâche connue visible, en attente…");
+        return 5000;
     }
 
     private void waitingIgCheck() {
         // De retour sur la page : le lien n'a pas ouvert Instagram -> on laisse openLink reessayer.
-        if (waitingIg && SystemClock.uptimeMillis() - linkAt > 3500) waitingIg = false;
+        if (waitingIg && SystemClock.uptimeMillis() - linkAt > 2800) waitingIg = false;
+    }
+
+    /** Ferme la fenetre "Commencer" d'une tache inconnue (croix, sinon zone sombre au-dessus). */
+    private void closeSheet(Screen s) {
+        int[] sc = screen();
+        Item x = null;
+        for (Item i : s.items) {
+            if (!i.t.isEmpty() || i.clk == null) continue;
+            if (i.r.centerX() < sc[0] * 0.85f || i.r.centerY() < sc[1] * 0.35f) continue;
+            if (x == null || i.r.centerY() < x.r.centerY()) x = i;
+        }
+        if (x != null) click(x); else tap(sc[0] * 0.5f, sc[1] * 0.10f);
+    }
+
+    /** Annule proprement la tache : "Annuler la tache" puis "Oui, l'annuler". */
+    private long cancelTask(Screen s, String why) {
+        log("Annulation de la tâche : " + why);
+        intent = 1;
+        Item c = s.first(CANCEL);
+        if (c != null) { click(c); return 1000; }
+        return 900;
     }
 
     private long openLink(Screen s) {
         Item link = s.first(LINK);
+        long now = SystemClock.uptimeMillis();
         if (link == null) {
             linkWait++;
-            if (linkWait > 6) {
-                Item c = s.first(CANCEL);
-                log("Lien introuvable : tâche annulée");
-                resetTask();
-                if (c != null) click(c);
-            }
-            return 1200;
+            if (linkWait > 6) return cancelTask(s, "lien introuvable");
+            return 1000;
         }
-        long now = SystemClock.uptimeMillis();
-        if (waitingIg && now - linkAt < 3500) return 700;
+        if (linkSeenAt == 0L) { linkSeenAt = now; return 800; }   // laisse la fenetre se stabiliser
+        if (now - linkSeenAt < 800) return 400;
+        if (waitingIg && now - linkAt < 2800) return 600;
         linkTries++;
-        if (linkTries > 6) {
-            failedLink = true;
-            log("Impossible d'ouvrir le lien Instagram");
-            return 600;
-        }
+        if (linkTries > 6) return cancelTask(s, "impossible d'ouvrir le lien");
         int[] sc = screen();
-        int method = (linkTries - 1) % 3;
-        boolean done = false;
-        if (method == 0) {
-            Item icon = null;
-            for (Item x : s.items) {
-                if (!x.t.isEmpty() || x.clk == null) continue;
-                if (x.r.left < link.r.left || Math.abs(x.r.centerY() - link.r.centerY()) > link.r.height()) continue;
-                if (icon == null || x.r.left < icon.r.left) icon = x;
-            }
-            if (icon != null) { click(icon); done = true; }
+        float w = sc[0];
+        // Fin reelle du texte : si le noeud est trop large (englobe l'icone / Copier), on l'estime.
+        float right = link.r.right;
+        float est = link.r.left + link.t.length() * 0.0165f * w;
+        if (link.r.width() > link.t.length() * 0.026f * w) right = Math.min(right, est);
+        float cy = link.r.centerY();
+        Item icon = null;
+        for (Item x : s.items) {
+            if (!x.t.isEmpty() || x.clk == null) continue;
+            if (x.r.left < link.r.left || Math.abs(x.r.centerY() - cy) > link.r.height()) continue;
+            if (icon == null || x.r.left < icon.r.left) icon = x;
         }
-        if (!done && method <= 1) {
-            tap(link.r.right + sc[0] * 0.035f, link.r.centerY());
-            done = true;
+        switch (linkTries) {
+            case 1:
+                if (icon != null) click(icon); else tap(right + w * 0.040f, cy);
+                break;
+            case 2: tap(right + w * 0.030f, cy); break;
+            case 3: tap(right + w * 0.052f, cy); break;
+            case 4: tap(link.r.left + (right - link.r.left) * 0.5f, cy); break;
+            case 5:
+                if (link.clk != null) { try { link.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { } }
+                else tap(right + w * 0.040f, cy);
+                break;
+            default: tap(right + w * 0.065f, cy); break;
         }
-        if (!done) click(link);
-        setStatus("Ouverture du profil Instagram…");
+        setStatus("Ouverture d'Instagram… (essai " + linkTries + ")");
         waitingIg = true;
         linkAt = now;
-        return 2500;
+        return 1600;
     }
 
     private long reportBrokenLink(Screen s) {
         Item b = s.first(BROKEN);
-        if (b == null) b = s.first(CANCEL);
-        log("Lien/compte inutilisable : tâche signalée");
-        resetTask();
+        log("Profil/publication indisponible : lien signalé");
+        intent = 2;
         if (b != null) click(b);
-        return 2500;
+        return 1200;
     }
 
     /** Pause apres une tache : delai aleatoire, ou longue pause toutes les N taches. */
@@ -426,7 +514,7 @@ public class TurboBotService extends AccessibilityService {
             return ms;
         }
         int a = prefs.minGapS(), b = prefs.maxGapS();
-        long ms = (a + rnd.nextInt(b - a + 1)) * 1000L + rnd.nextInt(700);
+        long ms = (a + rnd.nextInt(b - a + 1)) * 1000L + rnd.nextInt(500);
         setStatus("En cours · prochaine tâche dans " + (ms / 1000) + " s");
         return ms;
     }
@@ -445,9 +533,11 @@ public class TurboBotService extends AccessibilityService {
         if (followDone || failedLink) return goBack();
         if (s.has(UNAVAIL)) {
             failedLink = true;
-            log("Profil indisponible");
+            log("Profil/publication indisponible");
             return goBack();
         }
+        if (curKind == 2) return stepInstagramLike(s);
+
         Item f = null;
         for (Item x : s.items) {
             if (!Rules.isFollowBtn(x.t) || x.r.top <= 0) continue;
@@ -457,26 +547,59 @@ public class TurboBotService extends AccessibilityService {
         if (followed && (followClicked || f == null)) {
             followDone = true;
             setStatus("Abonnement effectué, retour à TurboAbonnes…");
-            return 700 + rnd.nextInt(600);
+            return 300 + rnd.nextInt(300);
         }
         if (f != null && !followClicked) {
             click(f);
             followClicked = true;
             setStatus("Instagram : Suivre");
-            return 1500 + rnd.nextInt(900);
+            return 700 + rnd.nextInt(400);
         }
         if (f != null && followClicked) {
             followRetries++;
             if (followRetries < 3) followClicked = false;
             else { failedLink = true; log("Le bouton Suivre n'a pas réagi"); }
-            return 900;
+            return 700;
         }
         if (igTicks >= 5) logSample("instagram", s);
         if (igTicks > 12) {
             failedLink = true;
             log("Profil Instagram illisible");
         }
-        return 900;
+        return 800;
+    }
+
+    /** Publication Instagram : appuie sur le coeur (une seule fois) puis retourne. */
+    private long stepInstagramLike(Screen s) {
+        boolean liked = s.has(LIKED);
+        Item h = null;
+        for (Item x : s.items) {
+            if (!Rules.isLikeBtn(x.t) || x.r.top <= 0) continue;
+            if (h == null || x.r.top > h.r.top) h = x;   // le coeur du post (bas) plutot que ceux du haut
+        }
+        if (liked && (followClicked || h == null)) {
+            followDone = true;
+            setStatus("Like effectué, retour à TurboAbonnes…");
+            return 300 + rnd.nextInt(300);
+        }
+        if (h != null && !followClicked) {
+            click(h);
+            followClicked = true;
+            setStatus("Instagram : J'aime");
+            return 700 + rnd.nextInt(400);
+        }
+        if (h != null && followClicked) {
+            followRetries++;
+            if (followRetries < 3) followClicked = false;
+            else { failedLink = true; log("Le bouton J'aime n'a pas réagi"); }
+            return 700;
+        }
+        if (igTicks >= 5) logSample("instagram", s);
+        if (igTicks > 12) {
+            failedLink = true;
+            log("Publication Instagram illisible");
+        }
+        return 800;
     }
 
     // =====================================================================
@@ -543,7 +666,7 @@ public class TurboBotService extends AccessibilityService {
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
                     startActivity(i);
                     log("Retour : ouverture du navigateur");
-                    return 1800;
+                    return 1200;
                 }
             } catch (Throwable t) {
                 log("Retour direct impossible : " + t.getClass().getSimpleName());
@@ -587,6 +710,10 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred MARK = new Pred() { public boolean ok(String t) { return Rules.isTurboMarker(t); } };
     private static final Pred BLOCKED = new Pred() { public boolean ok(String t) { return Rules.isActionBlocked(t); } };
     private static final Pred UNAVAIL = new Pred() { public boolean ok(String t) { return Rules.isUnavailable(t); } };
+    private static final Pred CONFIRM_CANCEL = new Pred() { public boolean ok(String t) { return Rules.isConfirmCancel(t); } };
+    private static final Pred CONFIRM_REPORT = new Pred() { public boolean ok(String t) { return Rules.isConfirmReport(t); } };
+    private static final Pred KEEP = new Pred() { public boolean ok(String t) { return Rules.isKeep(t); } };
+    private static final Pred LIKED = new Pred() { public boolean ok(String t) { return Rules.isLikedIg(t); } };
     private static final Pred FOLLOWED = new Pred() { public boolean ok(String t) { return Rules.isFollowedText(t); } };
 
     private static final class Screen {
@@ -594,6 +721,16 @@ public class TurboBotService extends AccessibilityService {
         final List<AccessibilityNodeInfo> nodes = new ArrayList<>();
 
         boolean has(Pred p) { return first(p) != null; }
+
+        /** Type de tache d'apres les textes de la fenetre (1 abonnement, 2 like, 0 inconnu). */
+        int kind() {
+            for (Item i : items) {
+                if (i.t.isEmpty()) continue;
+                int k = Rules.kindOf(i.t);
+                if (k != 0) return k;
+            }
+            return 0;
+        }
 
         Item first(Pred p) {
             for (Item i : items) if (!i.t.isEmpty() && p.ok(i.t)) return i;
@@ -681,6 +818,13 @@ public class TurboBotService extends AccessibilityService {
         }
         if (!ok) ok = tap(it.r.centerX(), it.r.centerY());
         return ok;
+    }
+
+    private boolean swipe(float x0, float y0, float x1, float y1) {
+        Path p = new Path();
+        p.moveTo(x0, y0);
+        p.lineTo(x1, y1);
+        return gesture(p, 260);
     }
 
     private boolean tap(float x, float y) {
