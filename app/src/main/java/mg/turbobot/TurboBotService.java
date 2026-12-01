@@ -270,7 +270,7 @@ public class TurboBotService extends AccessibilityService {
                 if (!pkg.equals(prefs.browserPkg())) prefs.setBrowserPkg(pkg);
                 return stepTurbo(s);
             }
-            return stepElsewhere(pkg);
+            return stepElsewhere(pkg, s.items.size());
         } finally {
             if (s != null) s.release();
             safeRecycle(root);
@@ -482,10 +482,35 @@ public class TurboBotService extends AccessibilityService {
     //  Retour vers le navigateur
     // =====================================================================
 
-    private long stepElsewhere(String pkg) {
+    private long lastLaunchAt;
+
+    private long stepElsewhere(String pkg, int itemCount) {
         if (followDone || failedLink) return goBack();
-        if (pkg.equals(prefs.browserPkg())) setStatus("En attente de la page TurboAbonnes…");
-        else setStatus("En pause : ouvrez TurboAbonnes (page Tâches)");
+        String bp = prefs.browserPkg();
+        long now = SystemClock.uptimeMillis();
+        if (pkg.equals(getPackageName()) && !bp.isEmpty()) {
+            // Ecran de TurboBot lui-meme : on ouvre le navigateur tout seul
+            if (now - lastLaunchAt > 6000) {
+                lastLaunchAt = now;
+                try {
+                    Intent i = getPackageManager().getLaunchIntentForPackage(bp);
+                    if (i != null) {
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                        log("Ouverture du navigateur");
+                    }
+                } catch (Throwable t) {
+                    log("Ouverture du navigateur impossible : " + t.getClass().getSimpleName());
+                }
+            }
+            setStatus("Ouverture du navigateur…");
+            return 1500;
+        }
+        if (pkg.equals(bp)) {
+            setStatus("Page TurboAbonnes non reconnue (" + itemCount + " éléments lus) : ouvrez la page Tâches");
+        } else {
+            setStatus("En pause : ouvrez TurboAbonnes (page Tâches). Écran lu : " + pkg);
+        }
         return 1500;
     }
 

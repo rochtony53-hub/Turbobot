@@ -207,6 +207,9 @@ public class MainActivity extends Activity {
         actions.addView(outlineButton("Activer l'accessibilité", R.color.blue, new View.OnClickListener() {
             @Override public void onClick(View v) { showAccessibilityDialog(); }
         }));
+        actions.addView(outlineButton("Choisir le navigateur", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) { pickBrowser(null); }
+        }));
         actions.addView(outlineButton("Autoriser l'arrière-plan (batterie)", R.color.blue, new View.OnClickListener() {
             @Override public void onClick(View v) { openBatterySettings(); }
         }));
@@ -570,11 +573,126 @@ public class MainActivity extends Activity {
         return false;
     }
 
+
+    // =====================================================================
+    //  Navigateur (Chrome...) : detection, choix, ouverture
+    // =====================================================================
+
+    private static final class AppItem {
+        final String label;
+        final String pkg;
+        AppItem(String label, String pkg) { this.label = label; this.pkg = pkg; }
+    }
+
+    private List<AppItem> launcherApps() {
+        PackageManager pm = getPackageManager();
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> list = pm.queryIntentActivities(i, 0);
+        Map<String, AppItem> byPkg = new LinkedHashMap<>();
+        for (ResolveInfo ri : list) {
+            if (ri.activityInfo == null) continue;
+            String pkg = ri.activityInfo.packageName;
+            if (pkg == null || pkg.equals(getPackageName()) || byPkg.containsKey(pkg)) continue;
+            CharSequence lab = ri.loadLabel(pm);
+            byPkg.put(pkg, new AppItem(lab == null ? pkg : lab.toString(), pkg));
+        }
+        List<AppItem> out = new ArrayList<>(byPkg.values());
+        Collections.sort(out, new Comparator<AppItem>() {
+            @Override public int compare(AppItem a, AppItem b) {
+                return a.label.compareToIgnoreCase(b.label);
+            }
+        });
+        return out;
+    }
+
+
+    private String appLabel(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            return String.valueOf(pm.getApplicationLabel(ai));
+        } catch (Throwable t) {
+            return pkg + " (introuvable)";
+        }
+    }
+
+    private static final String[] KNOWN_BROWSERS = {
+            "com.android.chrome", "com.chrome.beta", "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox", "com.brave.browser", "com.microsoft.emmx",
+            "com.opera.browser", "com.opera.mini.native", "com.kiwibrowser.browser",
+            "com.vivaldi.browser", "com.duckduckgo.mobile.android"
+    };
+
+    private boolean canLaunch(String pkg) {
+        try { return pkg != null && !pkg.isEmpty() && getPackageManager().getLaunchIntentForPackage(pkg) != null; }
+        catch (Throwable t) { return false; }
+    }
+
+    /** Memorise un navigateur si on en trouve un sans ambiguite. Retourne vrai si un navigateur est connu. */
+    private boolean ensureBrowser() {
+        String cur = prefs.browserPkg();
+        if (canLaunch(cur)) return true;
+        for (String k : KNOWN_BROWSERS) {
+            if (canLaunch(k)) { prefs.setBrowserPkg(k); return true; }
+        }
+        try {
+            Intent v = new Intent(Intent.ACTION_VIEW, Uri.parse("https://app.turboabonnes.com/tasks"));
+            ResolveInfo ri = getPackageManager().resolveActivity(v, PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri != null && ri.activityInfo != null && canLaunch(ri.activityInfo.packageName)
+                    && !"android".equals(ri.activityInfo.packageName)) {
+                prefs.setBrowserPkg(ri.activityInfo.packageName);
+                return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    private void ensureBrowserQuiet() {
+        if (prefs.browserPkg().isEmpty()) { try { ensureBrowser(); } catch (Throwable ignored) { } }
+    }
+
+    private void pickBrowser(final Runnable then) {
+        final List<AppItem> apps = launcherApps();
+        if (apps.isEmpty()) {
+            toast("Aucune application trouvée");
+            return;
+        }
+        CharSequence[] labels = new CharSequence[apps.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = apps.get(i).label + "\n" + apps.get(i).pkg;
+        new AlertDialog.Builder(this)
+                .setTitle("Choisir le navigateur où TurboAbonnes est ouvert")
+                .setItems(labels, (d, which) -> {
+                    prefs.setBrowserPkg(apps.get(which).pkg);
+                    refresh();
+                    if (then != null) then.run();
+                })
+                .setNegativeButton("Annuler", null)
+                .show();
+    }
+
+    /** Ouvre le navigateur (retombe sur le choix manuel si aucun n'est connu). */
+    private void withBrowser(final Runnable after) {
+        if (!ensureBrowser()) {
+            toast("Navigateur non détecté : choisissez-le dans la liste");
+            pickBrowser(after);
+            return;
+        }
+        after.run();
+    }
+
+    private boolean openBrowser() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(prefs.browserPkg());
+        if (launch == null) return false;
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(launch); return true; } catch (Throwable t) { return false; }
+    }
+
     // =====================================================================
     //  Etat
     // =====================================================================
 
     private void refresh() {
+        ensureBrowserQuiet();
         boolean enabled = isServiceEnabled();
         boolean connected = TurboBotService.isConnected();
         boolean running = TurboBotService.isRunning();
@@ -590,7 +708,7 @@ public class MainActivity extends Activity {
             tvAccess.setTextColor(c(R.color.green));
         }
         String bp = prefs.browserPkg();
-        tvBrowser.setText("Navigateur détecté : " + (bp.isEmpty() ? "pas encore (ouvrez la page Tâches)" : bp));
+        tvBrowser.setText("Navigateur : " + (bp.isEmpty() ? "pas encore choisi" : appLabel(bp) + "\n" + bp));
 
         tvStatus.setText(running ? TurboBotService.status : (enabled ? TurboBotService.status : "Inactif"));
         int pc = c(running ? R.color.green : R.color.amber);
@@ -638,19 +756,19 @@ public class MainActivity extends Activity {
             return;
         }
         if (!saveSettings()) return;
-        if (!TurboBotService.startBot()) {
-            toast("Impossible de démarrer la tâche");
-            return;
-        }
-        String bp = prefs.browserPkg();
-        Intent launch = bp.isEmpty() ? null : getPackageManager().getLaunchIntentForPackage(bp);
-        if (launch != null) {
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try { startActivity(launch); } catch (Throwable ignored) { }
-        } else {
-            toast("Ouvrez TurboAbonnes (page Tâches) : le robot démarre dès qu'il la voit");
-        }
-        refresh();
+        withBrowser(new Runnable() {
+            @Override public void run() {
+                if (!TurboBotService.startBot()) {
+                    toast("Impossible de démarrer la tâche");
+                    return;
+                }
+                if (!openBrowser()) {
+                    TurboBotService.stopBot("ouverture du navigateur impossible");
+                    toast("Ouverture du navigateur impossible : choisissez-le à nouveau");
+                }
+                refresh();
+            }
+        });
     }
 
     private void onDump() {
@@ -658,7 +776,8 @@ public class MainActivity extends Activity {
             toast("Activez d'abord le service d'accessibilité");
             return;
         }
-        toast("Ouvrez l'écran à analyser : dump dans 6 s");
+        toast("Ouverture du navigateur : dump dans 6 s");
+        if (ensureBrowser()) openBrowser();
     }
 
     private boolean saveSettings() {
