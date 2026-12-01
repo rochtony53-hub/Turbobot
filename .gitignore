@@ -1,0 +1,10 @@
+# Build
+build/
+.gradle/
+local.properties
+captures/
+.idea/
+*.iml
+# Signature : ne jamais commiter la cle
+*.keystore
+*.jks
