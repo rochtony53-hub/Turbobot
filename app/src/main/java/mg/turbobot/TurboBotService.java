@@ -342,24 +342,24 @@ public class TurboBotService extends AccessibilityService {
             if (intent == 1) {
                 log("Tâche annulée (confirmation)");
                 intent = 0;
-                click(it);
+                clickWeb(it);
                 resetTask();
                 return 1500;
             }
             Item keep = s.first(KEEP);
-            if (keep != null) { click(keep); return 900; }
+            if (keep != null) { clickWeb(keep); return 900; }
         }
         it = s.first(CONFIRM_REPORT);
         if (it != null) {
             if (intent == 2) {
                 log("Lien signalé (confirmation)");
                 intent = 0;
-                click(it);
+                clickWeb(it);
                 resetTask();
                 return 1500;
             }
             Item keep = s.first(KEEP);
-            if (keep != null) { click(keep); return 900; }
+            if (keep != null) { clickWeb(keep); return 900; }
         }
 
         // 1. Ecran "C'est note" : compter puis tache suivante
@@ -377,7 +377,7 @@ public class TurboBotService extends AccessibilityService {
                 return 1000;
             }
             resetTask();
-            click(it);
+            clickWeb(it);
             return gapAfterTask();
         }
 
@@ -396,7 +396,7 @@ public class TurboBotService extends AccessibilityService {
                 verifyTries++;
                 if (verifyTries > 3) return cancelTask(s, "vérification sans résultat");
                 setStatus("Vérification…");
-                click(it);
+                clickWeb(it);
                 markAct(3500);
                 return 500;
             }
@@ -406,7 +406,7 @@ public class TurboBotService extends AccessibilityService {
         // 2b. Annulation en cours sans bouton Verifier (page chargee a moitie)
         if (intent == 1) {
             Item c = s.first(CANCEL);
-            if (c != null) { click(c); return 1000; }
+            if (c != null) { clickWeb(c); return 1000; }
         }
 
         // 3. Fenetre "Commencer"
@@ -432,7 +432,7 @@ public class TurboBotService extends AccessibilityService {
             resetTask();
             curKind = keep;
             setStatus(curKind == 2 ? "Début d'une tâche « Liker »…" : "Début d'une tâche « S'abonner »…");
-            click(it);
+            clickWeb(it);
             return 1100;
         }
 
@@ -444,7 +444,7 @@ public class TurboBotService extends AccessibilityService {
             if (sheetStuck > 60) {
                 sheetStuck = 0;
                 Item c = s.first(CANCEL);
-                if (c != null) { intent = 1; click(c); }
+                if (c != null) { intent = 1; clickWeb(c); }
             }
             return 400;
         }
@@ -463,7 +463,7 @@ public class TurboBotService extends AccessibilityService {
             resetTask();
             curKind = kk;
             setStatus("Ouverture d'une tâche…");
-            click(best);
+            clickWeb(best);
             return 900;
         }
 
@@ -499,7 +499,7 @@ public class TurboBotService extends AccessibilityService {
             if (i.r.centerX() < sc[0] * 0.85f || i.r.centerY() < sc[1] * 0.35f) continue;
             if (x == null || i.r.centerY() < x.r.centerY()) x = i;
         }
-        if (x != null) click(x); else tap(sc[0] * 0.5f, sc[1] * 0.10f);
+        if (x != null) clickWeb(x); else tap(sc[0] * 0.5f, sc[1] * 0.10f);
     }
 
     /** Annule proprement la tache : "Annuler la tache" puis "Oui, l'annuler". */
@@ -507,7 +507,7 @@ public class TurboBotService extends AccessibilityService {
         log("Annulation de la tâche : " + why);
         intent = 1;
         Item c = s.first(CANCEL);
-        if (c != null) { click(c); return 1000; }
+        if (c != null) { clickWeb(c); return 1000; }
         return 900;
     }
 
@@ -608,7 +608,7 @@ public class TurboBotService extends AccessibilityService {
         Item b = s.first(BROKEN);
         log("Profil/publication indisponible : lien signalé");
         intent = 2;
-        if (b != null) click(b);
+        if (b != null) clickWeb(b);
         return 1200;
     }
 
@@ -954,6 +954,76 @@ public class TurboBotService extends AccessibilityService {
         }
         if (!ok) ok = it.t.isEmpty() ? tap(it.r.centerX(), it.r.centerY()) : tapForce(it.r.centerX(), it.r.centerY());
         return ok;
+    }
+
+    private String webKey = "";
+    private int webRepeat;
+    private long webAt;
+
+    /**
+     * Clic sur la page TurboAbonnes. Si le meme bouton est clique 3 fois de suite sans que l'ecran lu change,
+     * c'est que l'ecran lu ne correspond plus a ce qui est affiche : on s'arrete au lieu de taper au meme endroit
+     * (ce point pourrait etre « Le lien ne marche pas » ou « Garder la tache » sur l'ecran reel).
+     */
+    private boolean clickWeb(Item it) {
+        long now = SystemClock.uptimeMillis();
+        String key = it.t + "@" + it.r.centerX() + "," + it.r.centerY();
+        if (key.equals(webKey) && now - webAt < 30000) webRepeat++; else { webKey = key; webRepeat = 0; }
+        webAt = now;
+        if (webRepeat == 1) {
+            // 2e essai : la page est peut-etre zoomee (le zoom decale les boutons). Pincement pour dezoomer,
+            // puis on relit l'ecran sans toucher le meme endroit.
+            log("Sans effet : pincement pour dézoomer la page, puis nouvelle lecture");
+            pinchOut();
+            markAct(3000);
+            return false;
+        }
+        if (webRepeat == 2) {
+            // 3e essai : jamais un tap de coordonnees au meme point, uniquement l'action d'accessibilite
+            boolean ok = false;
+            if (it.clk != null) {
+                try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
+            }
+            log("Dernier essai par action d'accessibilité : " + (ok ? "accepté" : "refusé"));
+            markAct(5000);
+            return ok;
+        }
+        if (webRepeat >= 3) {
+            log("Le même bouton « " + Rules.clip(it.t, 30) + " » est resté 3 fois sans effet : arrêt de sécurité");
+            webKey = ""; webRepeat = 0;
+            stopInternal("la page ne réagit pas (écran figé ou zoomé ?) : vérifiez la page et relancez");
+            return false;
+        }
+        boolean ok = click(it);
+        markAct(webRepeat == 0 ? 4500 : 6000);
+        return ok;
+    }
+
+    /** Deux doigts qui se rapprochent au centre : annule un zoom de page accidentel (sans rien cliquer). */
+    private void pinchOut() {
+        int[] sc = screen();
+        Path a = new Path();
+        a.moveTo(sc[0] * 0.12f, sc[1] * 0.46f);
+        a.lineTo(sc[0] * 0.42f, sc[1] * 0.50f);
+        Path b = new Path();
+        b.moveTo(sc[0] * 0.88f, sc[1] * 0.54f);
+        b.lineTo(sc[0] * 0.58f, sc[1] * 0.50f);
+        GestureDescription.Builder g = new GestureDescription.Builder();
+        g.addStroke(new GestureDescription.StrokeDescription(a, 0, 450));
+        g.addStroke(new GestureDescription.StrokeDescription(b, 0, 450));
+        gestureBusy = true;
+        gestureStartedAt = SystemClock.uptimeMillis();
+        lastGestureAt = gestureStartedAt;
+        boolean accepted = false;
+        try {
+            accepted = dispatchGesture(g.build(), new GestureResultCallback() {
+                @Override public void onCompleted(GestureDescription d) { gestureBusy = false; }
+                @Override public void onCancelled(GestureDescription d) { gestureBusy = false; }
+            }, handler);
+        } catch (Throwable t) {
+            log("Pincement impossible : " + t.getMessage());
+        }
+        if (!accepted) gestureBusy = false;
     }
 
     private boolean swipe(float x0, float y0, float x1, float y1) {
