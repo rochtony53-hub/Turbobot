@@ -89,6 +89,8 @@ public class TurboBotService extends AccessibilityService {
     private int sheetStuck;
     private boolean abortTask;       // Instagram n'a pas repondu : on annule la tache proprement (sans la signaler)
     private long igSince;
+    private String curLinkKey = "";
+    private final java.util.HashSet<String> badLinks = new java.util.HashSet<>();
 
     private final Runnable tick = new Runnable() { @Override public void run() { onTick(); } };
     private final Runnable dumpTask = new Runnable() { @Override public void run() { doDump(); } };
@@ -512,6 +514,8 @@ public class TurboBotService extends AccessibilityService {
             if (linkWait > 6) return cancelTask(s, "lien introuvable");
             return 1000;
         }
+        curLinkKey = link.t;
+        if (badLinks.contains(link.t)) return cancelTask(s, "lien déjà reconnu inutilisable");
         if (linkSeenAt == 0L) { linkSeenAt = now; return 800; }   // laisse la fenetre se stabiliser
         if (now - linkSeenAt < 800) return 400;
         linkTries++;
@@ -537,6 +541,7 @@ public class TurboBotService extends AccessibilityService {
             Rect cb = new Rect();
             try { link.clk.getBoundsInScreen(cb); } catch (Throwable ignored) { }
             boolean okFrame = cb.width() > 0 && cb.height() > 0 && cb.contains(link.r.centerX(), link.r.centerY())
+                    && cb.height() <= link.r.height() * 3 && cb.width() <= w * 0.95f
                     && (copier == null || !cb.contains(copier.r.centerX(), copier.r.centerY()));
             if (okFrame) { frameX = cb.centerX(); frameY = cb.centerY(); }
         }
@@ -558,6 +563,7 @@ public class TurboBotService extends AccessibilityService {
             default: tap(right + w * 0.065f, cy); break;
         }
         markAct(4500);
+        log("Lien : essai " + linkTries + " sur « " + Rules.clip(link.t, 34) + " »");
         setStatus("Ouverture d'Instagram… (essai " + linkTries + ")");
         waitingIg = true;
         linkAt = now;
@@ -602,8 +608,9 @@ public class TurboBotService extends AccessibilityService {
         }
         if (followDone || failedLink || abortTask) return goBack();
         if (s.has(UNAVAIL)) {
-            failedLink = true;
-            log("Profil/publication indisponible");
+            if (!curLinkKey.isEmpty()) badLinks.add(curLinkKey);
+            abortTask = true;
+            log("Profil/publication indisponible : tâche annulée (jamais « Le lien ne marche pas »)");
             return goBack();
         }
         if (curKind == 2) return stepInstagramLike(s);
@@ -897,6 +904,7 @@ public class TurboBotService extends AccessibilityService {
      * meme action se repete sans progres.
      */
     private boolean click(Item it) {
+        log("Clic « " + Rules.clip(it.t.isEmpty() ? "(icône)" : it.t, 30) + " » " + it.r.centerX() + "," + it.r.centerY());
         String key = it.t + "@" + it.r.centerX() + "," + it.r.centerY();
         if (key.equals(lastClickKey)) clickRepeat++; else { lastClickKey = key; clickRepeat = 0; }
         boolean tapFirst = clickRepeat % 2 == 0;
