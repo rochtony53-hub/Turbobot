@@ -50,13 +50,25 @@ final class Rules {
     static boolean isStart(String t) { return t.startsWith("commencer") && t.length() <= 30; }
     static boolean isTaskRow(String t) { return rowKind(t) != 0; }
     static boolean isLinkText(String t) { return t.contains("instagram.com/") && t.length() <= 80; }
+    /** Textes propres a une fenetre de tache que le robot ne sait pas faire (story, capture d'ecran a envoyer...). */
+    static boolean isUnknownSheetText(String t) {
+        return t.startsWith("envoyer pour v") || t.contains("ajouter une capture") || t.startsWith("enregistrer ou partager")
+                || t.contains("image à publier") || t.startsWith("copie le texte") || t.startsWith("publie l'image");
+    }
+    /** Page « Mes taches » (historique) : les lignes « S'abonner sur Instagram » y sont des resultats, jamais des taches a ouvrir. */
+    static boolean isHistoryMarker(String t) {
+        return t.equals("approuvées") || t.equals("refusées") || t.startsWith("gagné :") || t.startsWith("gagné:")
+                || t.equals("7 derniers jours") || t.equals("30 derniers jours");
+    }
+
+    static boolean isTasksTab(String t) { return t.equals("tâches") || t.equals("taches"); }
     static boolean isBrokenLink(String t) { return t.startsWith("le lien ne marche pas"); }
     static boolean isCancelTask(String t) { return t.startsWith("annuler la tâche") || t.startsWith("annuler la tache"); }
     static boolean isCopy(String t) { return t.equals("copier"); }
 
     /** Page TurboAbonnes reconnaissable (liste ou fenetre de tache). */
     static boolean isTurboMarker(String t) {
-        return isNext(t) || isVerify(t) || isStart(t) || isTaskRow(t) || isBrokenLink(t) || isConfirmCancel(t) || isConfirmReport(t) || isKeep(t) || isCancelTask(t)
+        return isUnknownSheetText(t) || isNext(t) || isVerify(t) || isStart(t) || isTaskRow(t) || isBrokenLink(t) || isConfirmCancel(t) || isConfirmReport(t) || isKeep(t) || isCancelTask(t)
                 || t.startsWith("liker sur instagram")
                 || t.equals("ouvertes") || t.startsWith("c'est noté") || t.startsWith("tous les réseaux");
     }

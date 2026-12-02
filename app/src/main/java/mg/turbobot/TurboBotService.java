@@ -71,6 +71,7 @@ public class TurboBotService extends AccessibilityService {
     private long lastReturnAt;
     private int returnCycles;
     private int linkUnstable;
+    private int unkScrolls;
     private int returnWait;
     private final List<Rect> danger = new ArrayList<>();
     private long gestureStartedAt;
@@ -461,6 +462,27 @@ public class TurboBotService extends AccessibilityService {
             return 1100;
         }
 
+        // 3a. Tache que le robot ne sait pas faire deja ouverte (partager en story / sur le profil...) :
+        //     on l'annule proprement, en faisant defiler la fenetre jusqu'a « Annuler la tache » si besoin
+        if (s.has(UNKSHEET) && s.kind() == 0) {
+            Item c = s.first(CANCEL);
+            if (c != null) {
+                if (intent != 1) log("Tâche inconnue en cours (story/profil) : annulation");
+                intent = 1;
+                unkScrolls = 0;
+                clickWeb(c);
+                return 1000;
+            }
+            unkScrolls++;
+            int[] sc = screen();
+            setStatus("Tâche inconnue : recherche du bouton Annuler (défilement)…");
+            if (unkScrolls <= 10) swipe(sc[0] * 0.62f, sc[1] * 0.86f, sc[0] * 0.62f, sc[1] * 0.42f);
+            else if (unkScrolls <= 14) swipe(sc[0] * 0.62f, sc[1] * 0.40f, sc[0] * 0.62f, sc[1] * 0.80f);
+            else { unkScrolls = 0; }
+            return 900;
+        }
+        unkScrolls = 0;
+
         // 3b. Une feuille de tache est ouverte mais rien d'actionnable : on attend, on ne touche JAMAIS la liste derriere
         if (s.has(SHEET)) {
             sheetStuck++;
@@ -474,6 +496,20 @@ public class TurboBotService extends AccessibilityService {
             return 400;
         }
         sheetStuck = 0;
+
+        // 3c. Page « Mes taches » (historique) : on n'y touche a rien, on revient a l'onglet « Taches » du bas
+        if (s.has(HISTORY)) {
+            int[] sc = screen();
+            Item tab = null;
+            for (Item x : s.items) {
+                if (x.t.isEmpty() || !Rules.isTasksTab(x.t) || x.clk == null) continue;
+                if (x.r.centerY() < sc[1] * 0.85f) continue;
+                if (tab == null || x.r.centerY() > tab.r.centerY()) tab = x;
+            }
+            setStatus("Page historique : retour à l'onglet Tâches…");
+            if (tab != null) { clickWeb(tab); return 1500; }
+            return 1500;
+        }
 
         // 4. Liste : premiere tache connue (S'abonner / Liker) visible
         Item best = null;
@@ -892,6 +928,8 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred CONFIRM_CANCEL = new Pred() { public boolean ok(String t) { return Rules.isConfirmCancel(t); } };
     private static final Pred CONFIRM_REPORT = new Pred() { public boolean ok(String t) { return Rules.isConfirmReport(t); } };
     private static final Pred KEEP = new Pred() { public boolean ok(String t) { return Rules.isKeep(t); } };
+    private static final Pred UNKSHEET = new Pred() { public boolean ok(String t) { return Rules.isUnknownSheetText(t); } };
+    private static final Pred HISTORY = new Pred() { public boolean ok(String t) { return Rules.isHistoryMarker(t); } };
     private static final Pred SHEET = new Pred() { public boolean ok(String t) { return Rules.isSheetText(t); } };
     private static final Pred LIKED = new Pred() { public boolean ok(String t) { return Rules.isLikedIg(t); } };
     private static final Pred FOLLOWED = new Pred() { public boolean ok(String t) { return Rules.isFollowedText(t); } };
