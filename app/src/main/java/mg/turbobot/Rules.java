@@ -53,7 +53,7 @@ final class Rules {
     /** Textes propres a une fenetre de tache que le robot ne sait pas faire (story, capture d'ecran a envoyer...). */
     static boolean isUnknownSheetText(String t) {
         return t.startsWith("envoyer pour v") || t.contains("ajouter une capture") || t.startsWith("enregistrer ou partager")
-                || t.contains("image à publier") || t.startsWith("copie le texte") || t.startsWith("publie l'image");
+                || t.startsWith("copie le texte") || t.startsWith("publie l'image");
     }
     /** Page « Mes taches » (historique) : les lignes « S'abonner sur Instagram » y sont des resultats, jamais des taches a ouvrir. */
     static boolean isHistoryMarker(String t) {

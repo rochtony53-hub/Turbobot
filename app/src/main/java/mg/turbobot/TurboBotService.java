@@ -72,6 +72,20 @@ public class TurboBotService extends AccessibilityService {
     private int returnCycles;
     private int linkUnstable;
     private int unkScrolls;
+    private long startSeenAt;
+    private long lastTabAt2;
+
+    /** Onglet « Taches » de la barre de navigation du bas (jamais un texte au milieu de la page). */
+    private Item findTasksTab(Screen s) {
+        int[] sc = screen();
+        Item tab = null;
+        for (Item x : s.items) {
+            if (x.t.isEmpty() || !Rules.isTasksTab(x.t) || x.clk == null) continue;
+            if (x.r.centerY() < sc[1] * 0.80f) continue;
+            if (tab == null || x.r.centerY() > tab.r.centerY()) tab = x;
+        }
+        return tab;
+    }
     private int returnWait;
     private final List<Rect> danger = new ArrayList<>();
     private long gestureStartedAt;
@@ -227,7 +241,7 @@ public class TurboBotService extends AccessibilityService {
                 if (dr != null) {
                     CharSequence pc = dr.getPackageName();
                     ds = scan(dr);
-                    log("Écran à l'arrêt (" + (pc == null ? "?" : pc) + ", " + ds.items.size() + " él.) : " + ds.sample(30));
+                    log("Écran à l'arrêt (" + (pc == null ? "?" : pc) + ", " + ds.items.size() + " él.) : " + ds.tail(24));
                 }
             } catch (Throwable ignored) {
             } finally {
@@ -454,6 +468,9 @@ public class TurboBotService extends AccessibilityService {
                 stopInternal("limite quotidienne atteinte (" + cap + ")");
                 return 1000;
             }
+            if (startSeenAt == 0L) startSeenAt = now;
+            if (now - startSeenAt < 1200) { setStatus("Fenêtre de tâche : attente du chargement…"); return 400; }
+            startSeenAt = 0L;
             int keep = curKind;
             resetTask();
             curKind = keep;
@@ -462,6 +479,7 @@ public class TurboBotService extends AccessibilityService {
             return 1100;
         }
 
+        startSeenAt = 0L;
         // 3a. Tache que le robot ne sait pas faire deja ouverte (partager en story / sur le profil...) :
         //     on l'annule proprement, en faisant defiler la fenetre jusqu'a « Annuler la tache » si besoin
         if (s.has(UNKSHEET) && s.kind() == 0) {
@@ -499,13 +517,7 @@ public class TurboBotService extends AccessibilityService {
 
         // 3c. Page « Mes taches » (historique) : on n'y touche a rien, on revient a l'onglet « Taches » du bas
         if (s.has(HISTORY)) {
-            int[] sc = screen();
-            Item tab = null;
-            for (Item x : s.items) {
-                if (x.t.isEmpty() || !Rules.isTasksTab(x.t) || x.clk == null) continue;
-                if (x.r.centerY() < sc[1] * 0.85f) continue;
-                if (tab == null || x.r.centerY() > tab.r.centerY()) tab = x;
-            }
+            Item tab = findTasksTab(s);
             setStatus("Page historique : retour à l'onglet Tâches…");
             if (tab != null) { clickWeb(tab); return 1500; }
             return 1500;
@@ -826,6 +838,14 @@ public class TurboBotService extends AccessibilityService {
             return 1500;
         }
         if (pkg.equals(bp)) {
+            // Site ouvert mais page non reconnue (mauvais onglet, page intermediaire) : onglet « Taches » du bas, 1 fois / 6 s
+            Item tab = findTasksTab(s);
+            if (tab != null && now - lastTabAt2 > 6000) {
+                lastTabAt2 = now;
+                setStatus("Retour à l'onglet Tâches…");
+                clickWeb(tab);
+                return 1500;
+            }
             setStatus("Page TurboAbonnes non reconnue (" + s.items.size() + " éléments lus) : ouvrez la page Tâches");
             logSample("navigateur", s);
         } else {
@@ -968,6 +988,15 @@ public class TurboBotService extends AccessibilityService {
             return b.toString();
         }
 
+        /** Les n derniers textes (la fenetre ouverte est en fin d'arbre). */
+        String tail(int n) {
+            List<String> l = new ArrayList<>();
+            for (Item i : items) if (!i.t.isEmpty()) l.add(i.t.length() > 26 ? i.t.substring(0, 26) : i.t);
+            StringBuilder b = new StringBuilder();
+            for (int k = Math.max(0, l.size() - n); k < l.size(); k++) { if (b.length() > 0) b.append(" | "); b.append(l.get(k)); }
+            return b.toString();
+        }
+
         void release() {
             for (AccessibilityNodeInfo n : nodes) safeRecycle(n);
             nodes.clear();
@@ -1052,62 +1081,40 @@ public class TurboBotService extends AccessibilityService {
     private boolean clickWeb(Item it) {
         long now = SystemClock.uptimeMillis();
         String key = it.t + "@" + it.r.centerX() + "," + it.r.centerY();
-        if (key.equals(webKey) && now - webAt < 30000) webRepeat++; else { webKey = key; webRepeat = 0; }
+        if (key.equals(webKey) && now - webAt < 30000) {
+            if (now - webAt < 7000) return false;     // on laisse le temps au site de reagir (chargement lent)
+            webRepeat++;
+        } else { webKey = key; webRepeat = 0; }
         webAt = now;
         if (webRepeat == 1) {
-            // 2e essai : la page est peut-etre zoomee (le zoom decale les boutons). Pincement pour dezoomer,
-            // puis on relit l'ecran sans toucher le meme endroit.
-            log("Sans effet : pincement pour dézoomer la page, puis nouvelle lecture");
-            pinchOut();
-            markAct(3000);
-            return false;
+            // 2e essai : tap a un autre point du meme bouton (le centre peut etre mort/masque)
+            log("Sans effet : nouveau tap sur un autre point du bouton");
+            float w = it.r.width() > 300 ? it.r.left + it.r.width() * 0.30f : it.r.centerX();
+            boolean ok = tapForce(w, it.r.centerY());
+            markAct(6000);
+            return ok;
         }
         if (webRepeat == 2) {
-            // 3e essai : jamais un tap de coordonnees au meme point, uniquement l'action d'accessibilite
+            // 3e essai : action d'accessibilite
             boolean ok = false;
             if (it.clk != null) {
                 try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
             }
             log("Dernier essai par action d'accessibilité : " + (ok ? "accepté" : "refusé"));
-            markAct(5000);
+            markAct(6000);
             return ok;
         }
         if (webRepeat >= 3) {
-            log("Le même bouton « " + Rules.clip(it.t, 30) + " » est resté 3 fois sans effet : arrêt de sécurité");
+            // Jamais d'arret : longue pause, puis nouveau cycle (le bot reste actif)
+            log("« " + Rules.clip(it.t, 30) + " » sans effet apres 3 essais : pause de 20 s puis nouveau cycle");
+            setStatus("Le bouton « " + Rules.clip(it.t, 24) + " » ne réagit pas : nouvelle tentative dans 20 s");
             webKey = ""; webRepeat = 0;
-            stopInternal("la page ne réagit pas (écran figé ou zoomé ?) : vérifiez la page et relancez");
+            markAct(20000);
             return false;
         }
         boolean ok = click(it);
-        markAct(webRepeat == 0 ? 4500 : 6000);
+        markAct(7000);
         return ok;
-    }
-
-    /** Deux doigts qui se rapprochent au centre : annule un zoom de page accidentel (sans rien cliquer). */
-    private void pinchOut() {
-        int[] sc = screen();
-        Path a = new Path();
-        a.moveTo(sc[0] * 0.12f, sc[1] * 0.46f);
-        a.lineTo(sc[0] * 0.42f, sc[1] * 0.50f);
-        Path b = new Path();
-        b.moveTo(sc[0] * 0.88f, sc[1] * 0.54f);
-        b.lineTo(sc[0] * 0.58f, sc[1] * 0.50f);
-        GestureDescription.Builder g = new GestureDescription.Builder();
-        g.addStroke(new GestureDescription.StrokeDescription(a, 0, 450));
-        g.addStroke(new GestureDescription.StrokeDescription(b, 0, 450));
-        gestureBusy = true;
-        gestureStartedAt = SystemClock.uptimeMillis();
-        lastGestureAt = gestureStartedAt;
-        boolean accepted = false;
-        try {
-            accepted = dispatchGesture(g.build(), new GestureResultCallback() {
-                @Override public void onCompleted(GestureDescription d) { gestureBusy = false; }
-                @Override public void onCancelled(GestureDescription d) { gestureBusy = false; }
-            }, handler);
-        } catch (Throwable t) {
-            log("Pincement impossible : " + t.getMessage());
-        }
-        if (!accepted) gestureBusy = false;
     }
 
     private boolean swipe(float x0, float y0, float x1, float y1) {
