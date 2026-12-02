@@ -30,3 +30,14 @@ Tant qu'une fenêtre de tâche est ouverte, il ne touche jamais la liste derriè
 ## Installation / build
 GitHub Actions construit l'APK (signature stable). Voir `setup-signing.sh` (une seule fois) puis `ship-turbo.sh`.
 Aucune donnée n'est envoyée : tout reste sur le téléphone.
+
+## Securite des taps (v1.3)
+- Jamais deux gestes a moins de 0,9 s (evite le zoom par double-tap de Chrome).
+- Faces rouges : « Le lien ne marche pas », « Annuler la tache », « Copier », confirmations : aucun tap de coordonnees n'y est autorise.
+- Avant de toucher le lien Instagram, l'ecran est relu : si le lien a bouge, on ne touche pas.
+- Un meme bouton sans effet : 1) tap 2) pincement anti-zoom 3) action d'accessibilite 4) arret de securite.
+- Retour dans le navigateur : on attend le chargement de Chrome, on n'ouvre pas les recents tant que Chrome est au premier plan.
+- A chaque arret, le journal garde « Ecran a l'arret » (ce que le robot voyait) pour diagnostiquer.
+
+## Depannage MIUI / Xiaomi
+Demarrage automatique ON, batterie « Aucune restriction », verrouiller la carte dans les recents.

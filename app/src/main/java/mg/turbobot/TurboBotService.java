@@ -68,6 +68,10 @@ public class TurboBotService extends AccessibilityService {
     private boolean gestureBusy;
     private long lastGestureAt;
     private boolean tapRefused;
+    private long lastReturnAt;
+    private int returnCycles;
+    private int linkUnstable;
+    private int returnWait;
     private final List<Rect> danger = new ArrayList<>();
     private long gestureStartedAt;
     private View overlay;
@@ -173,7 +177,8 @@ public class TurboBotService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
-        stopInternal("service désactivé");
+        log("Android a désactivé/arrêté le service (économiseur de batterie ?)");
+        stopInternal("service désactivé par le système");
         instance = null;
         status = "Service d'accessibilité désactivé";
         return super.onUnbind(intent);
@@ -212,6 +217,23 @@ public class TurboBotService extends AccessibilityService {
 
     private void stopInternal(String why) {
         boolean was = running;
+        if (was && !why.startsWith("service")) {
+            // Diagnostic : ce que le robot voyait au moment de l'arret (aide a corriger sans deviner)
+            Screen ds = null;
+            AccessibilityNodeInfo dr = null;
+            try {
+                dr = getRootInActiveWindow();
+                if (dr != null) {
+                    CharSequence pc = dr.getPackageName();
+                    ds = scan(dr);
+                    log("Écran à l'arrêt (" + (pc == null ? "?" : pc) + ", " + ds.items.size() + " él.) : " + ds.sample(30));
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (ds != null) ds.release();
+                safeRecycle(dr);
+            }
+        }
         running = false;
         if (handler != null) handler.removeCallbacks(tick);
         hideOverlay();
@@ -283,7 +305,7 @@ public class TurboBotService extends AccessibilityService {
                 return 250;
             }
         }
-        if (gestureFails >= 5) {
+        if (gestureFails >= 10) {
             stopInternal("gestes refusés (vérifiez les réglages d'accessibilité)");
             return 1000;
         }
@@ -292,8 +314,9 @@ public class TurboBotService extends AccessibilityService {
         if (root == null) {
             nullRoots++;
             setStatus("Écran illisible, nouvel essai…");
-            if (nullRoots > 6 && (followDone || failedLink || abortTask)) return goBack();
-            return 1500;
+            // Chrome met du temps a rendre sa page lisible apres le retour : on laisse 15 s avant d'escalader
+            if (nullRoots > 6 && (followDone || failedLink || abortTask) && now - lastReturnAt > 15000) return goBack();
+            return 1000;
         }
         Screen s = null;
         try {
@@ -333,6 +356,8 @@ public class TurboBotService extends AccessibilityService {
 
     private long stepTurbo(Screen s) {
         returnTries = 0;
+        returnCycles = 0;
+        returnWait = 0;
         waitingIgCheck();
         long now = SystemClock.uptimeMillis();
 
@@ -556,9 +581,11 @@ public class TurboBotService extends AccessibilityService {
         // Dernier controle : la page n'a-t-elle pas bouge depuis la lecture (barre Chrome, zoom, chargement) ?
         if (!stillAt(link)) {
             linkTries--;
+            if (++linkUnstable > 10) { linkUnstable = 0; return cancelTask(s, "page instable (le lien bouge sans cesse)"); }
             log("Page en mouvement, nouvelle lecture avant de toucher le lien");
             return 450;
         }
+        linkUnstable = 0;
         tapRefused = false;
         switch ((linkTries - 1) % 6 + 1) {
             case 1: tap(frameX, frameY); break;
@@ -732,8 +759,17 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private long stepElsewhere(String pkg, Screen s) {
-        if (followDone || failedLink || abortTask) return goBack();
         String bp = prefs.browserPkg();
+        if ((followDone || failedLink || abortTask) && pkg.equals(bp)) {
+            // Deja de retour dans le navigateur : la page web se charge, on attend (ne JAMAIS rouvrir les recents)
+            returnTries = 0;
+            returnWait++;
+            setStatus("Retour effectué, chargement de TurboAbonnes…");
+            if (returnWait == 6) logSample("retour", s);
+            if (returnWait > 40) { returnWait = 0; return goBack(); }
+            return 1000;
+        }
+        if (followDone || failedLink || abortTask) return goBack();
         long now = SystemClock.uptimeMillis();
         if (pkg.equals(getPackageName()) && !bp.isEmpty()) {
             // Ecran de TurboBot lui-meme : on ouvre le navigateur tout seul
@@ -776,10 +812,18 @@ public class TurboBotService extends AccessibilityService {
 
     private long goBack() {
         if (SystemClock.uptimeMillis() < recentsUntil) return 300;
+        lastReturnAt = SystemClock.uptimeMillis();
         returnTries++;
         if (returnTries > 12) {
-            stopInternal("impossible de revenir à TurboAbonnes");
-            return 1000;
+            // Ne jamais abandonner d'un coup : longue attente puis nouveau cycle (4 cycles max)
+            returnTries = 0;
+            returnCycles++;
+            if (returnCycles >= 4) {
+                stopInternal("impossible de revenir à TurboAbonnes (ouvrez la page Tâches puis relancez)");
+                return 1000;
+            }
+            log("Retour difficile : pause de 20 s puis nouvel essai (" + returnCycles + "/4)");
+            return 20000;
         }
         String bp = prefs.browserPkg();
         int m = (returnTries - 1) % 3;
@@ -804,12 +848,14 @@ public class TurboBotService extends AccessibilityService {
             final int[] sc = screen();
             handler.postDelayed(new Runnable() {
                 @Override public void run() {
+                    try {
                     if (!running) return;
                     // Ne touche l'ecran que si les applications recentes sont vraiment ouvertes (jamais dans le navigateur)
                     AccessibilityNodeInfo r2 = getRootInActiveWindow();
                     String p2 = "";
                     if (r2 != null) { CharSequence c2 = r2.getPackageName(); p2 = c2 == null ? "" : c2.toString(); safeRecycle(r2); }
                     if (!p2.isEmpty() && !p2.equals(prefs.browserPkg()) && !p2.equals(Rules.IG_PKG)) tapForce(sc[0] * 0.035f, sc[1] * 0.45f);
+                    } catch (Throwable t) { log("Retour (récentes) : erreur " + t.getClass().getSimpleName()); }
                 }
             }, 1100);
             log("Retour : applications récentes");
