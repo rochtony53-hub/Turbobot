@@ -437,10 +437,11 @@ public class TurboBotService extends AccessibilityService {
             if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
             if (followDone) {
                 verifyTries++;
-                if (verifyTries > 3) return cancelTask(s, "vérification sans résultat");
-                setStatus("Vérification…");
+                if (verifyTries > 4) return cancelTask(s, "vérification sans résultat après 4 essais");
+                setStatus("Vérification… (essai " + verifyTries + "/4)");
                 clickWeb(it);
-                markAct(3500);
+                if (guardBlocked) { verifyTries--; return 500; }   // bouton deplace / page zoomee : on relit sans compter l'essai
+                markAct(8000);                              // le site met plusieurs secondes a verifier
                 return 500;
             }
             return openLink(s);
@@ -870,13 +871,17 @@ public class TurboBotService extends AccessibilityService {
         for (Item i : s.items) {
             if (i.t.isEmpty()) continue;
             if (!(Rules.isStart(i.t) || Rules.isVerify(i.t) || Rules.isNext(i.t))) continue;
-            if (i.r.width() > w * 1.12f) return 1;                     // bouton plus large que l'ecran
-            if (i.r.left < -w * 0.08f || i.r.right > w * 1.08f) return 1; // bouton coupe sur un bord
+            if (i.r.width() > w * 1.12f || i.r.left < -w * 0.08f || i.r.right > w * 1.08f) {
+                zoomWhy = "« " + Rules.clip(i.t, 20) + " » x=" + i.r.left + ".." + i.r.right + " écran=" + Math.round(w);
+                return 1;
+            }
         }
         return 0;
     }
 
     private long zoomWaitUntil;
+    private boolean guardBlocked;
+    private String zoomWhy = "";
 
     /**
      * Si la page est zoomee : pincement a deux doigts (gauche + droite qui se rapprochent) pour revenir a la normale.
@@ -897,7 +902,7 @@ public class TurboBotService extends AccessibilityService {
         }
         lastZoomFixAt = now;
         zoomFixes++;
-        log("Page zoomée détectée : pincement pour revenir à la taille normale (" + zoomFixes + "/5)");
+        log("Page zoomée détectée (" + zoomWhy + ") : pincement " + zoomFixes + "/5");
         setStatus("Remise de la page à la taille normale…");
         pinchIn();
         markAct(3000);
@@ -1160,6 +1165,14 @@ public class TurboBotService extends AccessibilityService {
      */
     private boolean clickWeb(Item it) {
         long now = SystemClock.uptimeMillis();
+        guardBlocked = false;
+        // Boutons sensibles (Commencer / Verifier / Tache suivante) : on relit l'ecran juste avant de toucher.
+        // Si la page a bouge ou est zoomee, on ne touche RIEN (le tap tomberait a cote, ex. sur « Annuler la tache »).
+        if (!it.t.isEmpty() && (Rules.isStart(it.t) || Rules.isVerify(it.t) || Rules.isNext(it.t)) && !stillThere(it)) {
+            log("Bouton « " + Rules.clip(it.t, 24) + " » déplacé ou page zoomée : on relit avant de toucher");
+            guardBlocked = true;
+            return false;
+        }
         String key = it.t + "@" + it.r.centerX() + "," + it.r.centerY();
         if (key.equals(webKey) && now - webAt < 30000) webRepeat++; else { webKey = key; webRepeat = 0; }
         webAt = now;
@@ -1173,6 +1186,26 @@ public class TurboBotService extends AccessibilityService {
         }
         markAct(webRepeat == 0 ? 4500 : 6000);
         return ok;
+    }
+
+    /** Relit l'ecran : le bouton est-il toujours au meme endroit, et la page n'est-elle pas zoomee ? */
+    private boolean stillThere(Item it) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+        Screen f = null;
+        try {
+            f = scan(root);
+            if (SystemClock.uptimeMillis() >= zoomWaitUntil && zoomState(f) != 0) return false;
+            int tol = Math.max(8, it.r.height() / 4);
+            for (Item x : f.items) {
+                if (!x.t.equals(it.t)) continue;
+                if (Math.abs(x.r.centerX() - it.r.centerX()) <= tol && Math.abs(x.r.centerY() - it.r.centerY()) <= tol) return true;
+            }
+            return false;
+        } finally {
+            if (f != null) f.release();
+            safeRecycle(root);
+        }
     }
 
     private long lastMagCheck;

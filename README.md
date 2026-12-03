@@ -58,3 +58,8 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Plus aucun zoom avant : le robot ne fait QUE dezoomer (deux doigts, gauche + droite qui se rapprochent, distance /2), uniquement quand un bouton (Commencer / Verifier / Tache suivante) deborde ou est coupe sur un bord de l'ecran.
 - La mise en page « ordinateur » ne declenche plus aucun geste.
 - Sur une page zoomee le robot n'agit pas (les taps tombaient a cote) : il dezoome d'abord, jusqu'a 5 essais espaces de 2,5 s ; puis il continue 30 s avant de reessayer.
+
+## v1.3.9
+- Avant de toucher Commencer / Verifier / Tache suivante, le robot relit l'ecran : si le bouton a bouge ou si la page est zoomee, il ne touche rien (evite de toucher « Annuler la tache » par erreur).
+- Verification : 4 essais espaces de 8 s (le site met du temps) avant d'annuler.
+- Le journal indique maintenant pourquoi un zoom est detecte (bouton, coordonnees, largeur de l'ecran).
