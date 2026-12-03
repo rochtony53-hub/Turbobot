@@ -73,3 +73,9 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 
 ## v1.3.11
 - Ouverture du lien Instagram : d'abord directement par intent (appli Instagram, lien lu en casse d'origine), sans taper l'icone ni le cadre ; 2 essais, puis retour aux taps habituels. Evite les taps rates (et les taps tombes ailleurs).
+
+## v1.3.12
+- « Liker » : le robot appuie sur le coeur du POST (celui de la barre d'actions, a cote de Commenter / Partager), plus sur un coeur de commentaire ; le « like fait » est lu sur ce meme coeur. Repli : le coeur le plus haut sous l'entete.
+- Fenetre « Le lien n'ouvre pas la bonne page ? » deja ouverte : le robot va jusqu'a « Oui, le signaler ». Le robot n'ouvre jamais cette fenetre de lui-meme.
+- Dezoom plus fort (ecartement 86 % -> 30 %), 2 pincements apres le retour d'Instagram ou apres « Tache suivante ».
+- Lien : taps « appuyes » (110 ms) sur l'icone ↗ (positions mesurees d'apres tes captures), l'intent direct restant la methode 1.

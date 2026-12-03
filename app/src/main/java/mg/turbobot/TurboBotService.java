@@ -347,18 +347,24 @@ public class TurboBotService extends AccessibilityService {
             // Nouvelle page (retour d'une autre appli, ou changement d'ecran de tache) : dezoom AVANT de lire / agir
             int scrKind = s.has(NEXT) ? 3 : s.has(VERIFY) ? 2 : s.has(START) ? 1 : s.has(CONFIRM_CANCEL) ? 4 : 0;
             if (inBrowser) {
-                if (!lastPkgSeen.equals(pkg) || scrKind != lastScreenKind) needDezoom = true;
+                boolean pkgChanged = !lastPkgSeen.equals(pkg);
+                if (pkgChanged || scrKind != lastScreenKind) {
+                    needDezoom = true;
+                    dezoomLeft = (pkgChanged || lastScreenKind == 3) ? 2 : 1;   // apres Instagram / Tache suivante : 2 pincements
+                }
                 lastScreenKind = scrKind;
             }
             lastPkgSeen = pkg;
-            if (needDezoom && inBrowser && !gestureBusy && now - lastDezoomAt > 2500 && !Rules.IG_PKG.equals(pkg)) {
-                needDezoom = false;
+            if (needDezoom && inBrowser && !gestureBusy && now - lastDezoomAt > (dezoomLeft >= 2 ? 2000 : 900) && !Rules.IG_PKG.equals(pkg)) {
+                if (dezoomLeft <= 0) dezoomLeft = 1;
+                dezoomLeft--;
+                if (dezoomLeft <= 0) needDezoom = false;
                 lastDezoomAt = now;
-                log("Nouvelle page : dézoom préventif");
+                log("Nouvelle page : dézoom préventif (" + (dezoomLeft == 0 ? "dernier" : "1er") + " pincement)");
                 setStatus("Dézoom de la page…");
                 pinchIn();
                 markAct(1500);
-                return 1300;
+                return 1000;
             }
             if (Rules.IG_PKG.equals(pkg) && s.has(BLOCKED)) return stepInstagram(s);   // arret de securite immediat
             if (actPending) {
@@ -415,15 +421,21 @@ public class TurboBotService extends AccessibilityService {
             resetTask();
             return 1000;
         }
-        // « Le lien ne marche pas » touche par erreur : JAMAIS « Oui, le signaler ». On ferme avec « Garder la tache »,
-        // et si le robot voulait annuler, il recommence « Annuler la tache » proprement.
+        // Fenetre « Le lien n'ouvre pas la bonne page ? » deja ouverte : on va jusqu'au bout (« Oui, le signaler »).
+        // Le robot n'ouvre JAMAIS cette fenetre de lui-meme : « Le lien ne marche pas » reste interdit.
         it = s.first(CONFIRM_REPORT);
         if (it != null) {
-            Item keep = s.first(KEEP);
-            if (intent == 1) abortTask = true;
-            log("Fenêtre « signaler » ouverte par erreur : « Garder la tâche »");
-            if (keep != null) { clickWeb(keep); return guardBlocked ? 500 : 1000; }
-            return 600;
+            if (!reportConfirming) log("Fenêtre « signaler » ouverte : confirmation « Oui, le signaler »");
+            reportConfirming = true;
+            allowReport = true;
+            try { clickWeb(it); } finally { allowReport = false; }
+            return guardBlocked ? 500 : 1300;
+        }
+        if (reportConfirming) {
+            reportConfirming = false;
+            log("Tâche signalée (fenêtre fermée) : on passe à la suivante");
+            resetTask();
+            return 1000;
         }
 
         // 1. Ecran "C'est note" : compter puis tache suivante
@@ -675,21 +687,22 @@ public class TurboBotService extends AccessibilityService {
         }
         linkUnstable = 0;
         tapRefused = false;
+        // Positions de l'icone ↗ : juste apres le texte du lien (0,034 a 0,05 de la largeur selon que le lien est tronque)
         switch ((linkTries - 1) % 6 + 1) {
-            case 1: tap(frameX, frameY); break;
-            case 2:
-                if (icon != null) click(icon); else tap(right + w * 0.040f, cy);
+            case 1:
+                if (icon != null) click(icon); else tapLong(right + w * 0.036f, cy);
                 break;
-            case 3: tap(link.r.left + (right - link.r.left) * 0.5f, cy); break;
+            case 2: tapLong(right + w * 0.036f, cy); break;
+            case 3: tapLong(right + w * 0.048f, cy); break;
             case 4:
                 if (link.clk != null) {
                     boolean ok = false;
                     try { ok = link.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
-                    if (ok) markAct(3500); else tap(right + w * 0.030f, cy);
-                } else tap(right + w * 0.030f, cy);
+                    if (ok) markAct(3500); else tapLong(right + w * 0.028f, cy);
+                } else tapLong(right + w * 0.028f, cy);
                 break;
-            case 5: tap(right + w * 0.052f, cy); break;
-            default: tap(right + w * 0.065f, cy); break;
+            case 5: tapLong(frameX, frameY); break;
+            default: tapLong(link.r.left + (right - link.r.left) * 0.5f, cy); break;
         }
         if (tapRefused) { tapRefused = false; return 300; }   // point dangereux : on passe a la methode suivante
         markAct(4500);
@@ -812,14 +825,48 @@ public class TurboBotService extends AccessibilityService {
         return 800;
     }
 
+    /**
+     * Coeur du POST : celui qui est dans la barre d'actions (a cote de « Commenter » / « Partager »...),
+     * jamais le coeur d'un commentaire. liked=false -> coeur « J'aime », liked=true -> « Je n'aime plus ».
+     */
+    private Item postHeart(Screen s, boolean liked) {
+        int[] sc = screen();
+        float w = sc[0];
+        Item best = null;
+        for (Item x : s.items) {
+            if (x.r.top <= 0) continue;
+            boolean match = liked ? Rules.isLikedIg(x.t) : Rules.isLikeBtn(x.t);
+            if (!match) continue;
+            boolean bar = false;
+            for (Item y : s.items) {
+                if (y == x || y.t.isEmpty()) continue;
+                String t = y.t;
+                if (!(t.startsWith("commenter") || t.startsWith("partager") || t.startsWith("envoyer") || t.startsWith("comment")
+                        || t.startsWith("share") || t.startsWith("repartager"))) continue;
+                boolean sameRow = Math.abs(y.r.centerY() - x.r.centerY()) <= 120;
+                boolean sameCol = Math.abs(y.r.centerX() - x.r.centerX()) <= 90 && Math.abs(y.r.centerY() - x.r.centerY()) <= 420;
+                if (sameRow || sameCol) { bar = true; break; }
+            }
+            if (!bar) continue;
+            if (best == null || x.r.top < best.r.top) best = x;
+        }
+        if (best == null && !liked) {
+            // Repli : aucun coeur « barre d'actions » reconnu -> le coeur le plus HAUT sous l'entete (les commentaires sont plus bas)
+            int minTop = Math.round(sc[1] * 0.12f);
+            for (Item x : s.items) {
+                if (!Rules.isLikeBtn(x.t) || x.r.top <= minTop) continue;
+                if (best == null || x.r.top < best.r.top) best = x;
+            }
+        }
+        if (best != null && !liked) log("Coeur du post : " + best.r.centerX() + "," + best.r.centerY());
+        return best;
+    }
+
     /** Publication Instagram : appuie sur le coeur (une seule fois) puis retourne. */
     private long stepInstagramLike(Screen s) {
-        boolean liked = s.has(LIKED);
-        Item h = null;
-        for (Item x : s.items) {
-            if (!Rules.isLikeBtn(x.t) || x.r.top <= 0) continue;
-            if (h == null || x.r.top > h.r.top) h = x;   // le coeur du post (bas) plutot que ceux du haut
-        }
+        Item h = postHeart(s, false);       // coeur du post pas encore aime
+        Item likedItem = postHeart(s, true); // coeur du post deja aime
+        boolean liked = likedItem != null || (h == null && s.has(LIKED));
         if (liked && (followClicked || h == null)) {
             followDone = true;
             setStatus("Like effectué, retour à TurboAbonnes…");
@@ -946,10 +993,11 @@ public class TurboBotService extends AccessibilityService {
 
     private long zoomWaitUntil;
     private boolean guardBlocked;
-    private boolean cancelConfirming;
+    private boolean cancelConfirming, reportConfirming, allowReport;
     private String lastPkgSeen = "";
     private int lastScreenKind = -1;
     private boolean needDezoom;
+    private int dezoomLeft;
     private long lastDezoomAt, lastProgressAt, lastWatchdogAt;
     private String zoomWhy = "";
 
@@ -986,8 +1034,8 @@ public class TurboBotService extends AccessibilityService {
     private void pinchIn() {
         int[] sc = screen();
         float cx = sc[0] * 0.5f, y = sc[1] * 0.50f;
-        float d0 = sc[0] * 0.72f;
-        float d1 = d0 * 0.50f;
+        float d0 = sc[0] * 0.86f;
+        float d1 = d0 * 0.35f;
         Path a = new Path();
         a.moveTo(cx - d0 / 2, y);
         a.lineTo(cx - d1 / 2, y);
@@ -995,8 +1043,8 @@ public class TurboBotService extends AccessibilityService {
         b.moveTo(cx + d0 / 2, y);
         b.lineTo(cx + d1 / 2, y);
         GestureDescription.Builder g = new GestureDescription.Builder();
-        g.addStroke(new GestureDescription.StrokeDescription(a, 0, 500));
-        g.addStroke(new GestureDescription.StrokeDescription(b, 0, 500));
+        g.addStroke(new GestureDescription.StrokeDescription(a, 0, 420));
+        g.addStroke(new GestureDescription.StrokeDescription(b, 0, 420));
         gestureBusy = true;
         gestureStartedAt = SystemClock.uptimeMillis();
         lastGestureAt = gestureStartedAt;
@@ -1210,7 +1258,7 @@ public class TurboBotService extends AccessibilityService {
      */
     private boolean click(Item it) {
         // INTERDIT ABSOLU : « Le lien ne marche pas » (et ses confirmations) ne sont jamais touches, quel que soit le cas.
-        if (!it.t.isEmpty() && (Rules.isBrokenLink(it.t) || Rules.isConfirmReport(it.t))) {
+        if (!it.t.isEmpty() && (Rules.isBrokenLink(it.t) || (Rules.isConfirmReport(it.t) && !allowReport))) {
             log("Clic refusé : « " + Rules.clip(it.t, 30) + " » est interdit");
             return false;
         }
@@ -1243,7 +1291,7 @@ public class TurboBotService extends AccessibilityService {
         // Boutons sensibles (Commencer / Verifier / Tache suivante / Annuler / confirmations) : on relit l'ecran juste avant de toucher.
         // Si la page a bouge ou est zoomee, on ne touche RIEN (le tap tomberait a cote, ex. sur « Annuler la tache »).
         if (!it.t.isEmpty() && (Rules.isStart(it.t) || Rules.isVerify(it.t) || Rules.isNext(it.t) || Rules.isCancelTask(it.t)
-                || Rules.isConfirmCancel(it.t) || Rules.isKeep(it.t)) && !stillThere(it)) {
+                || Rules.isConfirmCancel(it.t) || Rules.isConfirmReport(it.t) || Rules.isKeep(it.t)) && !stillThere(it)) {
             log("Bouton « " + Rules.clip(it.t, 24) + " » déplacé ou page zoomée : on relit avant de toucher");
             guardBlocked = true;
             return false;
@@ -1334,6 +1382,21 @@ public class TurboBotService extends AccessibilityService {
             return false;
         }
         return tapForce(x, y);
+    }
+
+    /** Tap « appuye » (110 ms, avec un leger glissement) : plus fiable sur une icone de page web ; refuse les zones dangereuses. */
+    private boolean tapLong(float x, float y) {
+        if (inDanger(x, y)) {
+            tapRefused = true;
+            log("Tap refusé (zone dangereuse) " + Math.round(x) + "," + Math.round(y));
+            return false;
+        }
+        Path p = new Path();
+        p.moveTo(x, y);
+        p.lineTo(x + 1f, y + 1f);
+        markAct(3000);
+        log("Tap appuyé " + Math.round(x) + "," + Math.round(y));
+        return gesture(p, 110);
     }
 
     private boolean tapForce(float x, float y) {
