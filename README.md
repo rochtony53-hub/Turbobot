@@ -50,3 +50,6 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Detection du zoom : page dezoomee (mise en page ordinateur) ou zoomee (boutons qui debordent) -> un pincement dans le bon sens, au plus 4 fois, puis on s'arrete d'essayer tant que la page n'est pas redevenue normale.
 - « Le lien ne marche pas » (et « Oui, le signaler ») : INTERDIT dans le code, aucun clic possible.
 - Apres « C'est note » : attente de 5 s avant « Tache suivante ».
+
+## v1.3.7
+- Pincement anti-zoom : DOUX (x0,7 ou x1,5 par geste, au plus 4), declenche seulement si un bouton deborde de plus de 12 % de la largeur de l ecran, ou si la mise en page ordinateur est detectee. La v1.3.6 ecartait les doigts x4,7 : zoom enorme.

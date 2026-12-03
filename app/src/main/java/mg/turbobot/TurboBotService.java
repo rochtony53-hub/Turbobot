@@ -875,7 +875,7 @@ public class TurboBotService extends AccessibilityService {
         for (Item i : s.items) {
             if (i.t.isEmpty()) continue;
             if (!(Rules.isStart(i.t) || Rules.isVerify(i.t) || Rules.isNext(i.t) || Rules.isCancelTask(i.t))) continue;
-            if (i.r.left < -w * 0.04f || i.r.right > w * 1.04f) return 1;
+            if (!Rules.isCancelTask(i.t) && i.r.width() > w * 1.12f) return 1;   // bouton plus large que l'ecran : page zoomee
         }
         return 0;
     }
@@ -890,23 +890,26 @@ public class TurboBotService extends AccessibilityService {
         zoomFixes++;
         log(z > 0 ? "Page zoomée détectée : retour à la taille normale (pincement)" : "Page dézoomée (mode ordinateur) détectée : retour à la taille normale");
         setStatus("Remise de la page à la taille normale…");
-        pinch(z > 0);
+        pinch(z > 0);   // pincement DOUX (ratio limite) : jamais de gros zoom
         markAct(3000);
         return 1200;
     }
 
-    /** Deux doigts : se rapprochent (dezoomer) ou s'ecartent (zoomer), au centre de l'ecran. */
+    /**
+     * Deux doigts au centre. together=true : ils se rapprochent (dezoomer, x0,7) ; sinon ils s'ecartent (x1,5).
+     * Le ratio est volontairement faible : un seul geste ne peut jamais produire un gros zoom, et on relit l'ecran apres.
+     */
     private void pinch(boolean together) {
         int[] sc = screen();
-        float y = sc[1] * 0.50f;
-        float a0 = together ? sc[0] * 0.12f : sc[0] * 0.42f, a1 = together ? sc[0] * 0.42f : sc[0] * 0.12f;
-        float b0 = together ? sc[0] * 0.88f : sc[0] * 0.58f, b1 = together ? sc[0] * 0.58f : sc[0] * 0.88f;
+        float cx = sc[0] * 0.5f, y = sc[1] * 0.50f;
+        float d0 = together ? sc[0] * 0.60f : sc[0] * 0.30f;
+        float d1 = together ? d0 * 0.70f : d0 * 1.50f;
         Path a = new Path();
-        a.moveTo(a0, y);
-        a.lineTo(a1, y);
+        a.moveTo(cx - d0 / 2, y);
+        a.lineTo(cx - d1 / 2, y);
         Path b = new Path();
-        b.moveTo(b0, y + 20);
-        b.lineTo(b1, y + 20);
+        b.moveTo(cx + d0 / 2, y + 20);
+        b.lineTo(cx + d1 / 2, y + 20);
         GestureDescription.Builder g = new GestureDescription.Builder();
         g.addStroke(new GestureDescription.StrokeDescription(a, 0, 450));
         g.addStroke(new GestureDescription.StrokeDescription(b, 0, 450));
