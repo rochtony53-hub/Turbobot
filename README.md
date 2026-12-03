@@ -46,3 +46,7 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 ## Securite des taps (v1.3)
 - Jamais deux gestes a moins de 0,9 s (evite le zoom par double-tap de Chrome).
 - Faces rouges : « Le lien ne marche pas », « Annule
+## v1.3.5
+- Detection du zoom : page dezoomee (mise en page ordinateur) ou zoomee (boutons qui debordent) -> un pincement dans le bon sens, au plus 4 fois, puis on s'arrete d'essayer tant que la page n'est pas redevenue normale.
+- « Le lien ne marche pas » (et « Oui, le signaler ») : INTERDIT dans le code, aucun clic possible.
+- Apres « C'est note » : attente de 5 s avant « Tache suivante ».

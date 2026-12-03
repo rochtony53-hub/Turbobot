@@ -85,6 +85,11 @@ public class TurboBotService extends AccessibilityService {
     private long linkAt;
     private int linkTries, linkWait, verifyTries, followRetries, igTicks, returnTries, idleTicks;
     private long lastCountAt;
+    private long nextSeenAt;
+    /** Attente apres « C'est note » avant « Tache suivante » (modifiable par les tests). */
+    static long NEXT_WAIT_MS = 5000;
+    private long lastZoomFixAt;
+    private int zoomFixes;
     private int curKind;             // 1 = abonnement, 2 = like, 0 = inconnu
     private int intent;              // 0 rien, 1 annuler la tache, 2 signaler le lien
     private long linkSeenAt;
@@ -311,6 +316,7 @@ public class TurboBotService extends AccessibilityService {
             return 1000;
         }
         if (now - lastGestureAt < 900) return 250;   // jamais deux gestes rapproches (zoom par double-tap de Chrome)
+        resetMagnification(now);
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) {
             nullRoots++;
@@ -340,6 +346,10 @@ public class TurboBotService extends AccessibilityService {
             }
             if (stableCount < 2) return 250;      // l'ecran bouge encore (animation) : on attend qu'il soit stable
             if (Rules.IG_PKG.equals(pkg)) return stepInstagram(s);
+            if (pkg.equals(prefs.browserPkg()) || s.has(MARK)) {
+                long zr = fixZoomIfNeeded(s, now);
+                if (zr > 0) return zr;
+            }
             if (s.has(MARK)) {
                 if (!pkg.equals(prefs.browserPkg())) prefs.setBrowserPkg(pkg);
                 return stepTurbo(s);
@@ -402,6 +412,14 @@ public class TurboBotService extends AccessibilityService {
                 stopInternal("limite quotidienne atteinte (" + cap + ")");
                 return 1000;
             }
+            // Apres la verification, le site a besoin de quelques secondes : on patiente avant « Tache suivante »
+            if (nextSeenAt == 0L) nextSeenAt = now;
+            long nw = NEXT_WAIT_MS;
+            if (now - nextSeenAt < nw) {
+                setStatus("Vérification validée, attente avant la tâche suivante…");
+                return 500;
+            }
+            nextSeenAt = 0L;
             resetTask();
             clickWeb(it);
             return gapAfterTask();
@@ -417,7 +435,6 @@ public class TurboBotService extends AccessibilityService {
             if (k != 0) curKind = k;
             if (curKind == 0) return cancelTask(s, "tâche inconnue");
             if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
-            if (failedLink) return reportBrokenLink(s);
             if (followDone) {
                 verifyTries++;
                 if (verifyTries > 3) return cancelTask(s, "vérification sans résultat");
@@ -661,14 +678,6 @@ public class TurboBotService extends AccessibilityService {
         }
     }
 
-    private long reportBrokenLink(Screen s) {
-        Item b = s.first(BROKEN);
-        log("Profil/publication indisponible : lien signalé");
-        intent = 2;
-        if (b != null) clickWeb(b);
-        return 1200;
-    }
-
     /** Pause apres une tache : delai aleatoire, ou longue pause toutes les N taches. */
     private long gapAfterTask() {
         int pe = prefs.pauseEvery();
@@ -850,6 +859,71 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private long lastTabAt;
+
+    /** -1 = page dezoomee (mise en page ordinateur), +1 = page zoomee (boutons qui debordent), 0 = normale. */
+    private int zoomState(Screen s) {
+        int[] sc = screen();
+        float w = sc[0];
+        boolean accueil = false, support = false, comment = false;
+        for (Item i : s.items) {
+            if (i.t.isEmpty()) continue;
+            if (i.t.equals("accueil")) accueil = true;
+            else if (i.t.equals("support")) support = true;
+            else if (i.t.startsWith("comment fonctionne")) comment = true;
+        }
+        if (accueil && support && comment) return -1;
+        for (Item i : s.items) {
+            if (i.t.isEmpty()) continue;
+            if (!(Rules.isStart(i.t) || Rules.isVerify(i.t) || Rules.isNext(i.t) || Rules.isCancelTask(i.t))) continue;
+            if (i.r.left < -w * 0.04f || i.r.right > w * 1.04f) return 1;
+        }
+        return 0;
+    }
+
+    /** Remet la page a 100 % : un pincement dans le bon sens, au plus 4 fois, jamais en boucle. Retourne le delai ou 0. */
+    private long fixZoomIfNeeded(Screen s, long now) {
+        int z = zoomState(s);
+        if (z == 0) { zoomFixes = 0; return 0; }
+        if (zoomFixes >= 4) return 0;
+        if (now - lastZoomFixAt < 5000) return 0;
+        lastZoomFixAt = now;
+        zoomFixes++;
+        log(z > 0 ? "Page zoomée détectée : retour à la taille normale (pincement)" : "Page dézoomée (mode ordinateur) détectée : retour à la taille normale");
+        setStatus("Remise de la page à la taille normale…");
+        pinch(z > 0);
+        markAct(3000);
+        return 1200;
+    }
+
+    /** Deux doigts : se rapprochent (dezoomer) ou s'ecartent (zoomer), au centre de l'ecran. */
+    private void pinch(boolean together) {
+        int[] sc = screen();
+        float y = sc[1] * 0.50f;
+        float a0 = together ? sc[0] * 0.12f : sc[0] * 0.42f, a1 = together ? sc[0] * 0.42f : sc[0] * 0.12f;
+        float b0 = together ? sc[0] * 0.88f : sc[0] * 0.58f, b1 = together ? sc[0] * 0.58f : sc[0] * 0.88f;
+        Path a = new Path();
+        a.moveTo(a0, y);
+        a.lineTo(a1, y);
+        Path b = new Path();
+        b.moveTo(b0, y + 20);
+        b.lineTo(b1, y + 20);
+        GestureDescription.Builder g = new GestureDescription.Builder();
+        g.addStroke(new GestureDescription.StrokeDescription(a, 0, 450));
+        g.addStroke(new GestureDescription.StrokeDescription(b, 0, 450));
+        gestureBusy = true;
+        gestureStartedAt = SystemClock.uptimeMillis();
+        lastGestureAt = gestureStartedAt;
+        boolean accepted = false;
+        try {
+            accepted = dispatchGesture(g.build(), new GestureResultCallback() {
+                @Override public void onCompleted(GestureDescription d) { gestureBusy = false; }
+                @Override public void onCancelled(GestureDescription d) { gestureBusy = false; }
+            }, handler);
+        } catch (Throwable t) {
+            log("Pincement impossible : " + t.getMessage());
+        }
+        if (!accepted) gestureBusy = false;
+    }
 
     private static long sigOf(String pkg, Screen s) {
         long h = 0xcbf29ce484222325L;
@@ -1044,6 +1118,11 @@ public class TurboBotService extends AccessibilityService {
      * meme action se repete sans progres.
      */
     private boolean click(Item it) {
+        // INTERDIT ABSOLU : « Le lien ne marche pas » (et ses confirmations) ne sont jamais touches, quel que soit le cas.
+        if (!it.t.isEmpty() && (Rules.isBrokenLink(it.t) || Rules.isConfirmReport(it.t))) {
+            log("Clic refusé : « " + Rules.clip(it.t, 30) + " » est interdit");
+            return false;
+        }
         log("Clic « " + Rules.clip(it.t.isEmpty() ? "(icône)" : it.t, 30) + " » " + it.r.centerX() + "," + it.r.centerY());
         String key = it.t + "@" + it.r.centerX() + "," + it.r.centerY();
         if (key.equals(lastClickKey)) clickRepeat++; else { lastClickKey = key; clickRepeat = 0; }
@@ -1082,6 +1161,21 @@ public class TurboBotService extends AccessibilityService {
         }
         markAct(webRepeat == 0 ? 4500 : 6000);
         return ok;
+    }
+
+    private long lastMagCheck;
+
+    /** Loupe d'accessibilite d'Android (agrandissement de l'ecran) : si elle est active, on la remet a 100 %. */
+    private void resetMagnification(long now) {
+        if (now - lastMagCheck < 1000 || Build.VERSION.SDK_INT < 24) return;
+        lastMagCheck = now;
+        try {
+            AccessibilityService.MagnificationController mc = getMagnificationController();
+            if (mc != null && mc.getScale() > 1.02f) {
+                mc.reset(false);
+                log("Loupe d'accessibilité active : remise à 100 %");
+            }
+        } catch (Throwable ignored) { }
     }
 
     private boolean swipe(float x0, float y0, float x1, float y1) {
