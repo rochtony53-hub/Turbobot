@@ -72,20 +72,6 @@ public class TurboBotService extends AccessibilityService {
     private int returnCycles;
     private int linkUnstable;
     private int unkScrolls;
-    private long startSeenAt;
-    private long lastTabAt2;
-
-    /** Onglet « Taches » de la barre de navigation du bas (jamais un texte au milieu de la page). */
-    private Item findTasksTab(Screen s) {
-        int[] sc = screen();
-        Item tab = null;
-        for (Item x : s.items) {
-            if (x.t.isEmpty() || !Rules.isTasksTab(x.t) || x.clk == null) continue;
-            if (x.r.centerY() < sc[1] * 0.80f) continue;
-            if (tab == null || x.r.centerY() > tab.r.centerY()) tab = x;
-        }
-        return tab;
-    }
     private int returnWait;
     private final List<Rect> danger = new ArrayList<>();
     private long gestureStartedAt;
@@ -241,7 +227,7 @@ public class TurboBotService extends AccessibilityService {
                 if (dr != null) {
                     CharSequence pc = dr.getPackageName();
                     ds = scan(dr);
-                    log("Écran à l'arrêt (" + (pc == null ? "?" : pc) + ", " + ds.items.size() + " él.) : " + ds.tail(24));
+                    log("Écran à l'arrêt (" + (pc == null ? "?" : pc) + ", " + ds.items.size() + " él.) : " + ds.sample(30));
                 }
             } catch (Throwable ignored) {
             } finally {
@@ -468,9 +454,6 @@ public class TurboBotService extends AccessibilityService {
                 stopInternal("limite quotidienne atteinte (" + cap + ")");
                 return 1000;
             }
-            if (startSeenAt == 0L) startSeenAt = now;
-            if (now - startSeenAt < 1200) { setStatus("Fenêtre de tâche : attente du chargement…"); return 400; }
-            startSeenAt = 0L;
             int keep = curKind;
             resetTask();
             curKind = keep;
@@ -479,7 +462,6 @@ public class TurboBotService extends AccessibilityService {
             return 1100;
         }
 
-        startSeenAt = 0L;
         // 3a. Tache que le robot ne sait pas faire deja ouverte (partager en story / sur le profil...) :
         //     on l'annule proprement, en faisant defiler la fenetre jusqu'a « Annuler la tache » si besoin
         if (s.has(UNKSHEET) && s.kind() == 0) {
@@ -806,6 +788,18 @@ public class TurboBotService extends AccessibilityService {
         log("Vu (" + tag + ", " + s.items.size() + " él.) : " + sm);
     }
 
+    /** Onglet « Tâches » de la barre de navigation du bas (jamais un texte au milieu de la page). */
+    private Item findTasksTab(Screen s) {
+        int[] sc = screen();
+        Item tab = null;
+        for (Item x : s.items) {
+            if (x.t.isEmpty() || !Rules.isTasksTab(x.t) || x.clk == null) continue;
+            if (x.r.centerY() < sc[1] * 0.80f) continue;
+            if (tab == null || x.r.centerY() > tab.r.centerY()) tab = x;
+        }
+        return tab;
+    }
+
     private long stepElsewhere(String pkg, Screen s) {
         String bp = prefs.browserPkg();
         if ((followDone || failedLink || abortTask) && pkg.equals(bp)) {
@@ -838,10 +832,11 @@ public class TurboBotService extends AccessibilityService {
             return 1500;
         }
         if (pkg.equals(bp)) {
-            // Site ouvert mais page non reconnue (mauvais onglet, page intermediaire) : onglet « Taches » du bas, 1 fois / 6 s
+            // Le site est ouvert mais la page n'est pas reconnue (mauvais onglet, « Mes tâches », page intermédiaire) :
+            // on appuie sur l'onglet « Tâches » de la barre du bas, au plus une fois toutes les 6 s.
             Item tab = findTasksTab(s);
-            if (tab != null && now - lastTabAt2 > 6000) {
-                lastTabAt2 = now;
+            if (tab != null && now - lastTabAt > 6000) {
+                lastTabAt = now;
                 setStatus("Retour à l'onglet Tâches…");
                 clickWeb(tab);
                 return 1500;
@@ -853,6 +848,8 @@ public class TurboBotService extends AccessibilityService {
         }
         return 1500;
     }
+
+    private long lastTabAt;
 
     private static long sigOf(String pkg, Screen s) {
         long h = 0xcbf29ce484222325L;
@@ -988,15 +985,6 @@ public class TurboBotService extends AccessibilityService {
             return b.toString();
         }
 
-        /** Les n derniers textes (la fenetre ouverte est en fin d'arbre). */
-        String tail(int n) {
-            List<String> l = new ArrayList<>();
-            for (Item i : items) if (!i.t.isEmpty()) l.add(i.t.length() > 26 ? i.t.substring(0, 26) : i.t);
-            StringBuilder b = new StringBuilder();
-            for (int k = Math.max(0, l.size() - n); k < l.size(); k++) { if (b.length() > 0) b.append(" | "); b.append(l.get(k)); }
-            return b.toString();
-        }
-
         void release() {
             for (AccessibilityNodeInfo n : nodes) safeRecycle(n);
             nodes.clear();
@@ -1074,46 +1062,25 @@ public class TurboBotService extends AccessibilityService {
     private long webAt;
 
     /**
-     * Clic sur la page TurboAbonnes. Si le meme bouton est clique 3 fois de suite sans que l'ecran lu change,
-     * c'est que l'ecran lu ne correspond plus a ce qui est affiche : on s'arrete au lieu de taper au meme endroit
-     * (ce point pourrait etre « Le lien ne marche pas » ou « Garder la tache » sur l'ecran reel).
+     * Clic sur la page TurboAbonnes. On alterne simple clic / action d'accessibilité,
+     * et on attend que l'ecran reagisse entre deux essais (discipline regarder -> agir).
+     * Jamais de geste a deux doigts (le pincement faisait un zoom dans Chrome) et
+     * jamais d'arret automatique : on reessaie tant que la tache est activee.
      */
     private boolean clickWeb(Item it) {
         long now = SystemClock.uptimeMillis();
         String key = it.t + "@" + it.r.centerX() + "," + it.r.centerY();
-        if (key.equals(webKey) && now - webAt < 30000) {
-            if (now - webAt < 7000) return false;     // on laisse le temps au site de reagir (chargement lent)
-            webRepeat++;
-        } else { webKey = key; webRepeat = 0; }
+        if (key.equals(webKey) && now - webAt < 30000) webRepeat++; else { webKey = key; webRepeat = 0; }
         webAt = now;
-        if (webRepeat == 1) {
-            // 2e essai : tap a un autre point du meme bouton (le centre peut etre mort/masque)
-            log("Sans effet : nouveau tap sur un autre point du bouton");
-            float w = it.r.width() > 300 ? it.r.left + it.r.width() * 0.30f : it.r.centerX();
-            boolean ok = tapForce(w, it.r.centerY());
-            markAct(6000);
-            return ok;
+        boolean ok = false;
+        if (webRepeat % 2 == 1 && it.clk != null) {
+            // Essais impairs : action d'accessibilité (precise, sans coordonnees)
+            try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
+            log("Clic accessibilité « " + Rules.clip(it.t, 30) + " » : " + (ok ? "accepté" : "refusé"));
+        } else {
+            ok = click(it);
         }
-        if (webRepeat == 2) {
-            // 3e essai : action d'accessibilite
-            boolean ok = false;
-            if (it.clk != null) {
-                try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
-            }
-            log("Dernier essai par action d'accessibilité : " + (ok ? "accepté" : "refusé"));
-            markAct(6000);
-            return ok;
-        }
-        if (webRepeat >= 3) {
-            // Jamais d'arret : longue pause, puis nouveau cycle (le bot reste actif)
-            log("« " + Rules.clip(it.t, 30) + " » sans effet apres 3 essais : pause de 20 s puis nouveau cycle");
-            setStatus("Le bouton « " + Rules.clip(it.t, 24) + " » ne réagit pas : nouvelle tentative dans 20 s");
-            webKey = ""; webRepeat = 0;
-            markAct(20000);
-            return false;
-        }
-        boolean ok = click(it);
-        markAct(7000);
+        markAct(webRepeat == 0 ? 4500 : 6000);
         return ok;
     }
 

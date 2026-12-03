@@ -31,13 +31,18 @@ Tant qu'une fenêtre de tâche est ouverte, il ne touche jamais la liste derriè
 GitHub Actions construit l'APK (signature stable). Voir `setup-signing.sh` (une seule fois) puis `ship-turbo.sh`.
 Aucune donnée n'est envoyée : tout reste sur le téléphone.
 
+## Corrections (v1.4)
+- Zoom automatique supprime : plus aucun geste a deux doigts (le pincement zoomait la page Chrome).
+- Le robot ne s'arrete plus tout seul sur un bouton « sans effet » : il reessaie
+  (simple clic / action d'accessibilite) tant que la tache est activee.
+- Retour automatique a l'onglet « Taches » de la barre du bas quand la page ouverte
+  n'est pas reconnue (mauvais onglet, « Mes taches », page intermediaire).
+- « Mes taches » (historique) est reconnu comme tel : on n'y ouvre jamais de tache,
+  on revient a l'onglet « Taches ».
+- Liker : « Verifier mon like » (jamais « Annuler ») ; Suivre/Like une seule fois,
+  jamais repete ; annulation (avec scroll, sans zoom) reservee aux taches
+  partage story/profil.
+
 ## Securite des taps (v1.3)
 - Jamais deux gestes a moins de 0,9 s (evite le zoom par double-tap de Chrome).
-- Faces rouges : « Le lien ne marche pas », « Annuler la tache », « Copier », confirmations : aucun tap de coordonnees n'y est autorise.
-- Avant de toucher le lien Instagram, l'ecran est relu : si le lien a bouge, on ne touche pas.
-- Un meme bouton sans effet : 1) tap 2) pincement anti-zoom 3) action d'accessibilite 4) arret de securite.
-- Retour dans le navigateur : on attend le chargement de Chrome, on n'ouvre pas les recents tant que Chrome est au premier plan.
-- A chaque arret, le journal garde « Ecran a l'arret » (ce que le robot voyait) pour diagnostiquer.
-
-## Depannage MIUI / Xiaomi
-Demarrage automatique ON, batterie « Aucune restriction », verrouiller la carte dans les recents.
+- Faces rouges : « Le lien ne marche pas », « Annule
