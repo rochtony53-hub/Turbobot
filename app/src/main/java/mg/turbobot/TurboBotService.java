@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -258,6 +259,7 @@ public class TurboBotService extends AccessibilityService {
         linkTries = 0;
         linkWait = 0;
         verifyTries = 0;
+        intentTries = 0;
         followRetries = 0;
         igTicks = 0;
         returnTries = 0;
@@ -333,7 +335,31 @@ public class TurboBotService extends AccessibilityService {
             s = scan(root);
             computeDanger(s);
             long sig = sigOf(pkg, s);
-            if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; }
+            if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; lastProgressAt = now; }
+            boolean inBrowser = pkg.equals(prefs.browserPkg()) || s.has(MARK);
+            // Chien de garde : rien ne s'est passe depuis 20 s sur la page web -> on relance (dezoom puis relecture)
+            if (inBrowser && nextSeenAt == 0L && now - Math.max(lastProgressAt, lastGestureAt) > 20000 && now - lastWatchdogAt > 20000) {
+                lastWatchdogAt = now;
+                actPending = false;
+                needDezoom = true;
+                log("Aucune action depuis 20 s : relance (dézoom puis nouvelle lecture)");
+            }
+            // Nouvelle page (retour d'une autre appli, ou changement d'ecran de tache) : dezoom AVANT de lire / agir
+            int scrKind = s.has(NEXT) ? 3 : s.has(VERIFY) ? 2 : s.has(START) ? 1 : s.has(CONFIRM_CANCEL) ? 4 : 0;
+            if (inBrowser) {
+                if (!lastPkgSeen.equals(pkg) || scrKind != lastScreenKind) needDezoom = true;
+                lastScreenKind = scrKind;
+            }
+            lastPkgSeen = pkg;
+            if (needDezoom && inBrowser && !gestureBusy && now - lastDezoomAt > 2500 && !Rules.IG_PKG.equals(pkg)) {
+                needDezoom = false;
+                lastDezoomAt = now;
+                log("Nouvelle page : dézoom préventif");
+                setStatus("Dézoom de la page…");
+                pinchIn();
+                markAct(1500);
+                return 1300;
+            }
             if (Rules.IG_PKG.equals(pkg) && s.has(BLOCKED)) return stepInstagram(s);   // arret de securite immediat
             if (actPending) {
                 if (sig != actSig) {
@@ -372,30 +398,32 @@ public class TurboBotService extends AccessibilityService {
         waitingIgCheck();
         long now = SystemClock.uptimeMillis();
 
-        // 0. Fenetres de confirmation ("Oui, l'annuler" / "Oui, le signaler" / "Garder la tache")
+        // 0. Fenetres de confirmation (\"Oui, l'annuler\" / \"Oui, le signaler\" / \"Garder la tache\")
+        //    Le robot est le seul a toucher « Annuler la tache » : si la fenetre « Annuler cette tache ? » est la, on confirme TOUJOURS
+        //    « Oui, l'annuler ». On ne remet rien a zero tant que la fenetre est visible (un tap rate est simplement refait).
         Item it = s.first(CONFIRM_CANCEL);
         if (it != null) {
-            if (intent == 1) {
-                log("Tâche annulée (confirmation)");
-                intent = 0;
-                clickWeb(it);
-                resetTask();
-                return 1500;
-            }
-            Item keep = s.first(KEEP);
-            if (keep != null) { clickWeb(keep); return 900; }
+            if (!cancelConfirming) log("Confirmation d'annulation : « Oui, l'annuler »");
+            cancelConfirming = true;
+            intent = 1;
+            clickWeb(it);
+            return guardBlocked ? 500 : 1300;
         }
+        if (cancelConfirming) {
+            cancelConfirming = false;
+            log("Tâche annulée (fenêtre de confirmation fermée)");
+            resetTask();
+            return 1000;
+        }
+        // « Le lien ne marche pas » touche par erreur : JAMAIS « Oui, le signaler ». On ferme avec « Garder la tache »,
+        // et si le robot voulait annuler, il recommence « Annuler la tache » proprement.
         it = s.first(CONFIRM_REPORT);
         if (it != null) {
-            if (intent == 2) {
-                log("Lien signalé (confirmation)");
-                intent = 0;
-                clickWeb(it);
-                resetTask();
-                return 1500;
-            }
             Item keep = s.first(KEEP);
-            if (keep != null) { clickWeb(keep); return 900; }
+            if (intent == 1) abortTask = true;
+            log("Fenêtre « signaler » ouverte par erreur : « Garder la tâche »");
+            if (keep != null) { clickWeb(keep); return guardBlocked ? 500 : 1000; }
+            return 600;
         }
 
         // 1. Ecran "C'est note" : compter puis tache suivante
@@ -596,6 +624,18 @@ public class TurboBotService extends AccessibilityService {
         if (badLinks.contains(link.t)) return cancelTask(s, "lien déjà reconnu inutilisable");
         if (linkSeenAt == 0L) { linkSeenAt = now; return 800; }   // laisse la fenetre se stabiliser
         if (now - linkSeenAt < 800) return 400;
+        // Methode 1 (la plus fiable) : ouvrir le lien directement dans l'appli Instagram, sans taper l'icone.
+        // Deux essais au maximum ; ensuite on retombe sur les taps (icone, lien...).
+        if (intentTries < 2) {
+            intentTries++;
+            if (openLinkByIntent(link)) {
+                markAct(5000);
+                setStatus("Ouverture d'Instagram…");
+                waitingIg = true;
+                linkAt = now;
+                return 800;
+            }
+        }
         linkTries++;
         if (linkTries > 18) return cancelTask(s, "impossible d'ouvrir le lien");
         int[] sc = screen();
@@ -658,6 +698,31 @@ public class TurboBotService extends AccessibilityService {
         waitingIg = true;
         linkAt = now;
         return 500;
+    }
+
+    private int intentTries;
+
+    /** Ouvre le lien instagram.com/... directement dans l'appli Instagram (aucun tap). Retourne false si impossible. */
+    private boolean openLinkByIntent(Item link) {
+        try {
+            String raw = link.raw == null ? "" : link.raw.trim();
+            int k = raw.toLowerCase(Locale.ROOT).indexOf("instagram.com/");
+            if (k < 0) return false;
+            String rest = raw.substring(k + "instagram.com/".length()).trim();
+            if (rest.isEmpty() || rest.contains("\u2026") || rest.endsWith("...") || !rest.matches("[A-Za-z0-9_.\\-/?=&%]+")) {
+                log("Lien tronqué ou illisible, pas d'ouverture directe : " + Rules.clip(raw, 40));
+                return false;
+            }
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/" + rest));
+            i.setPackage(Rules.IG_PKG);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            log("Lien ouvert directement dans Instagram (essai " + intentTries + ") : " + Rules.clip(rest, 40));
+            return true;
+        } catch (Throwable t) {
+            log("Ouverture directe impossible : " + t.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /** Relit l'ecran : le lien est-il toujours exactement au meme endroit (a quelques pixels pres) ? */
@@ -881,6 +946,11 @@ public class TurboBotService extends AccessibilityService {
 
     private long zoomWaitUntil;
     private boolean guardBlocked;
+    private boolean cancelConfirming;
+    private String lastPkgSeen = "";
+    private int lastScreenKind = -1;
+    private boolean needDezoom;
+    private long lastDezoomAt, lastProgressAt, lastWatchdogAt;
     private String zoomWhy = "";
 
     /**
@@ -1017,6 +1087,7 @@ public class TurboBotService extends AccessibilityService {
 
     private static final class Item {
         String t;                 // texte ou description normalise ("" = icone cliquable)
+        String raw = "";          // texte brut (majuscules conservees : les liens /p/xxxx y sont sensibles)
         Rect r = new Rect();
         AccessibilityNodeInfo clk;    // ancetre cliquable (ou le noeud lui-meme)
     }
@@ -1103,6 +1174,9 @@ public class TurboBotService extends AccessibilityService {
             if ((!t.isEmpty() || icon) && b.width() > 0 && b.height() > 0) {
                 Item i = new Item();
                 i.t = t;
+                CharSequence rc = n.getText();
+                if (rc == null || rc.length() == 0) rc = n.getContentDescription();
+                i.raw = rc == null ? "" : rc.toString();
                 i.r.set(b);
                 i.clk = clk;
                 s.items.add(i);
@@ -1166,9 +1240,10 @@ public class TurboBotService extends AccessibilityService {
     private boolean clickWeb(Item it) {
         long now = SystemClock.uptimeMillis();
         guardBlocked = false;
-        // Boutons sensibles (Commencer / Verifier / Tache suivante) : on relit l'ecran juste avant de toucher.
+        // Boutons sensibles (Commencer / Verifier / Tache suivante / Annuler / confirmations) : on relit l'ecran juste avant de toucher.
         // Si la page a bouge ou est zoomee, on ne touche RIEN (le tap tomberait a cote, ex. sur « Annuler la tache »).
-        if (!it.t.isEmpty() && (Rules.isStart(it.t) || Rules.isVerify(it.t) || Rules.isNext(it.t)) && !stillThere(it)) {
+        if (!it.t.isEmpty() && (Rules.isStart(it.t) || Rules.isVerify(it.t) || Rules.isNext(it.t) || Rules.isCancelTask(it.t)
+                || Rules.isConfirmCancel(it.t) || Rules.isKeep(it.t)) && !stillThere(it)) {
             log("Bouton « " + Rules.clip(it.t, 24) + " » déplacé ou page zoomée : on relit avant de toucher");
             guardBlocked = true;
             return false;

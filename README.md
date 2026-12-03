@@ -63,3 +63,13 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Avant de toucher Commencer / Verifier / Tache suivante, le robot relit l'ecran : si le bouton a bouge ou si la page est zoomee, il ne touche rien (evite de toucher « Annuler la tache » par erreur).
 - Verification : 4 essais espaces de 8 s (le site met du temps) avant d'annuler.
 - Le journal indique maintenant pourquoi un zoom est detecte (bouton, coordonnees, largeur de l'ecran).
+
+## v1.3.10
+- « Annuler cette tache ? » : le robot confirme toujours « Oui, l'annuler » et ne remet rien a zero tant que la fenetre est visible (un tap rate est refait). Avant, la tache etait remise a zero juste apres le tap, et un tap rate menait a « Garder la tache » en boucle.
+- « Le lien ne marche pas » touche par erreur : jamais « Oui, le signaler » ; « Garder la tache » puis, si le robot voulait annuler, il recommence « Annuler la tache ».
+- Controle de position (relecture) etendu a Annuler / Oui, l'annuler / Garder la tache.
+- Dezoom preventif a chaque nouvelle page (retour d'Instagram, changement d'ecran de tache), avant de lire et d'agir.
+- Chien de garde : aucune action pendant 20 s -> dezoom puis nouvelle lecture.
+
+## v1.3.11
+- Ouverture du lien Instagram : d'abord directement par intent (appli Instagram, lien lu en casse d'origine), sans taper l'icone ni le cadre ; 2 essais, puis retour aux taps habituels. Evite les taps rates (et les taps tombes ailleurs).
