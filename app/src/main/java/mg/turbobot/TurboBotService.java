@@ -860,59 +860,68 @@ public class TurboBotService extends AccessibilityService {
 
     private long lastTabAt;
 
-    /** -1 = page dezoomee (mise en page ordinateur), +1 = page zoomee (boutons qui debordent), 0 = normale. */
+    /**
+     * 1 = page zoomee (un bouton deborde de l'ecran), 0 = normale.
+     * La mise en page "ordinateur" n'est plus traitee : on ne ZOOME JAMAIS, on ne fait que dezoomer.
+     */
     private int zoomState(Screen s) {
         int[] sc = screen();
         float w = sc[0];
-        boolean accueil = false, support = false, comment = false;
         for (Item i : s.items) {
             if (i.t.isEmpty()) continue;
-            if (i.t.equals("accueil")) accueil = true;
-            else if (i.t.equals("support")) support = true;
-            else if (i.t.startsWith("comment fonctionne")) comment = true;
-        }
-        if (accueil && support && comment) return -1;
-        for (Item i : s.items) {
-            if (i.t.isEmpty()) continue;
-            if (!(Rules.isStart(i.t) || Rules.isVerify(i.t) || Rules.isNext(i.t) || Rules.isCancelTask(i.t))) continue;
-            if (!Rules.isCancelTask(i.t) && i.r.width() > w * 1.12f) return 1;   // bouton plus large que l'ecran : page zoomee
+            if (!(Rules.isStart(i.t) || Rules.isVerify(i.t) || Rules.isNext(i.t))) continue;
+            if (i.r.width() > w * 1.12f) return 1;                     // bouton plus large que l'ecran
+            if (i.r.left < -w * 0.08f || i.r.right > w * 1.08f) return 1; // bouton coupe sur un bord
         }
         return 0;
     }
 
-    /** Remet la page a 100 % : un pincement dans le bon sens, au plus 4 fois, jamais en boucle. Retourne le delai ou 0. */
+    private long zoomWaitUntil;
+
+    /**
+     * Si la page est zoomee : pincement a deux doigts (gauche + droite qui se rapprochent) pour revenir a la normale.
+     * On n'agit pas sur une page zoomee (les taps tomberaient a cote). Apres 5 essais sans succes,
+     * on laisse le robot continuer 30 s (evite de rester bloque sur une fausse detection), puis on reessaie.
+     * Retourne le delai a attendre, ou 0 si le robot peut agir.
+     */
     private long fixZoomIfNeeded(Screen s, long now) {
         int z = zoomState(s);
-        if (z == 0) { zoomFixes = 0; return 0; }
-        if (zoomFixes >= 4) return 0;
-        if (now - lastZoomFixAt < 5000) return 0;
+        if (z == 0) { zoomFixes = 0; zoomWaitUntil = 0; return 0; }
+        if (now < zoomWaitUntil) return 0;
+        if (now - lastZoomFixAt < 2500) return 500;   // laisser la page se stabiliser apres le pincement
+        if (zoomFixes >= 5) {
+            zoomFixes = 0;
+            zoomWaitUntil = now + 30000;
+            log("Zoom persistant après 5 pincements : on continue 30 s puis on réessaie");
+            return 0;
+        }
         lastZoomFixAt = now;
         zoomFixes++;
-        log(z > 0 ? "Page zoomée détectée : retour à la taille normale (pincement)" : "Page dézoomée (mode ordinateur) détectée : retour à la taille normale");
+        log("Page zoomée détectée : pincement pour revenir à la taille normale (" + zoomFixes + "/5)");
         setStatus("Remise de la page à la taille normale…");
-        pinch(z > 0);   // pincement DOUX (ratio limite) : jamais de gros zoom
+        pinchIn();
         markAct(3000);
         return 1200;
     }
 
     /**
-     * Deux doigts au centre. together=true : ils se rapprochent (dezoomer, x0,7) ; sinon ils s'ecartent (x1,5).
-     * Le ratio est volontairement faible : un seul geste ne peut jamais produire un gros zoom, et on relit l'ecran apres.
+     * Dezoom : deux doigts a la meme hauteur (milieu de l'ecran), un a gauche et un a droite,
+     * qui se rapprochent vers le centre (distance divisee par 2). Jamais d'ecartement.
      */
-    private void pinch(boolean together) {
+    private void pinchIn() {
         int[] sc = screen();
         float cx = sc[0] * 0.5f, y = sc[1] * 0.50f;
-        float d0 = together ? sc[0] * 0.60f : sc[0] * 0.30f;
-        float d1 = together ? d0 * 0.70f : d0 * 1.50f;
+        float d0 = sc[0] * 0.72f;
+        float d1 = d0 * 0.50f;
         Path a = new Path();
         a.moveTo(cx - d0 / 2, y);
         a.lineTo(cx - d1 / 2, y);
         Path b = new Path();
-        b.moveTo(cx + d0 / 2, y + 20);
-        b.lineTo(cx + d1 / 2, y + 20);
+        b.moveTo(cx + d0 / 2, y);
+        b.lineTo(cx + d1 / 2, y);
         GestureDescription.Builder g = new GestureDescription.Builder();
-        g.addStroke(new GestureDescription.StrokeDescription(a, 0, 450));
-        g.addStroke(new GestureDescription.StrokeDescription(b, 0, 450));
+        g.addStroke(new GestureDescription.StrokeDescription(a, 0, 500));
+        g.addStroke(new GestureDescription.StrokeDescription(b, 0, 500));
         gestureBusy = true;
         gestureStartedAt = SystemClock.uptimeMillis();
         lastGestureAt = gestureStartedAt;

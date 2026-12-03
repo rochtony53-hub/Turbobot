@@ -53,3 +53,8 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 
 ## v1.3.7
 - Pincement anti-zoom : DOUX (x0,7 ou x1,5 par geste, au plus 4), declenche seulement si un bouton deborde de plus de 12 % de la largeur de l ecran, ou si la mise en page ordinateur est detectee. La v1.3.6 ecartait les doigts x4,7 : zoom enorme.
+
+## v1.3.8
+- Plus aucun zoom avant : le robot ne fait QUE dezoomer (deux doigts, gauche + droite qui se rapprochent, distance /2), uniquement quand un bouton (Commencer / Verifier / Tache suivante) deborde ou est coupe sur un bord de l'ecran.
+- La mise en page « ordinateur » ne declenche plus aucun geste.
+- Sur une page zoomee le robot n'agit pas (les taps tombaient a cote) : il dezoome d'abord, jusqu'a 5 essais espaces de 2,5 s ; puis il continue 30 s avant de reessayer.
