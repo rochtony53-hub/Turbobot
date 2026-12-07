@@ -79,3 +79,8 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Fenetre « Le lien n'ouvre pas la bonne page ? » deja ouverte : le robot va jusqu'a « Oui, le signaler ». Le robot n'ouvre jamais cette fenetre de lui-meme.
 - Dezoom plus fort (ecartement 86 % -> 30 %), 2 pincements apres le retour d'Instagram ou apres « Tache suivante ».
 - Lien : taps « appuyes » (110 ms) sur l'icone ↗ (positions mesurees d'apres tes captures), l'intent direct restant la methode 1.
+
+## v1.3.13
+- Lien Instagram : la fin du texte du lien est calculee d'apres les lettres (police du site, calee sur les captures) puis plafonnee avant « Copier » ; l'icone ↗ est visee a ~0,034 x largeur apres le texte, avec balayage (6 positions) et attente + verification entre chaque essai. Avant, l'estimation etait trop courte et les taps tombaient sur le texte, pas sur ↗.
+- Ouverture directe (intent) : si Instagram ne se lance pas (blocage Xiaomi), le robot le detecte, l'ecrit dans le journal et passe aux taps.
+- Instagram (Suivre / J'aime) : verifie d'abord si c'est deja fait ; sinon un tap, puis retour a Turbo ; si aucun changement visible apres les essais, retour a Turbo quand meme (la verification de Turbo decide au lieu d'annuler).

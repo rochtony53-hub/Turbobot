@@ -638,9 +638,15 @@ public class TurboBotService extends AccessibilityService {
         if (now - linkSeenAt < 800) return 400;
         // Methode 1 (la plus fiable) : ouvrir le lien directement dans l'appli Instagram, sans taper l'icone.
         // Deux essais au maximum ; ensuite on retombe sur les taps (icone, lien...).
-        if (intentTries < 2) {
+        if (intentLaunchedAt != 0L && now - intentLaunchedAt > 3500) {
+            intentLaunchedAt = 0L;
+            intentBroken = true;
+            log("L'ouverture directe n'a pas lancé Instagram (Xiaomi : activer « Afficher des fenêtres pop-up en arrière-plan » pour TurboBot). On passe aux taps.");
+        }
+        if (intentTries < 2 && !intentBroken) {
             intentTries++;
             if (openLinkByIntent(link)) {
+                intentLaunchedAt = now;
                 markAct(5000);
                 setStatus("Ouverture d'Instagram…");
                 waitingIg = true;
@@ -652,10 +658,15 @@ public class TurboBotService extends AccessibilityService {
         if (linkTries > 18) return cancelTask(s, "impossible d'ouvrir le lien");
         int[] sc = screen();
         float w = sc[0];
-        // Fin reelle du texte : si le noeud est trop large (englobe l'icone / Copier), on l'estime.
+        // Fin reelle du texte du lien. Le noeud englobe parfois l'icone ou tout le cadre : on calcule la largeur
+        // a partir des lettres (police du site, mesuree sur les captures : ~36 px a 1080 px de large), puis on plafonne
+        // pour rester avant « Copier » (cas du lien tronque « Dge527auWq… »).
+        Item copier = s.first(COPY);
+        float em = w * 0.0334f;
+        float modelW = textWidthEm(link.raw == null || link.raw.isEmpty() ? link.t : link.raw) * em;
         float right = link.r.right;
-        float est = link.r.left + link.t.length() * 0.0165f * w;
-        if (link.r.width() > link.t.length() * 0.026f * w) right = Math.min(right, est);
+        if (Math.abs(link.r.width() - modelW) > modelW * 0.12f) right = link.r.left + modelW;
+        if (copier != null) right = Math.min(right, copier.r.left - w * 0.13f);
         float cy = link.r.centerY();
         Item icon = null;
         for (Item x : s.items) {
@@ -665,7 +676,6 @@ public class TurboBotService extends AccessibilityService {
         }
         // Cadre entier "instagram.com/xxx ↗ ... Copier" : on clique d'abord le cadre du lien lui-meme
         // (jamais le bouton Copier), puis l'icone, puis des points voisins.
-        Item copier = s.first(COPY);
         float frameX = link.r.centerX(), frameY = cy;
         if (link.clk != null) {
             Rect cb = new Rect();
@@ -687,23 +697,12 @@ public class TurboBotService extends AccessibilityService {
         }
         linkUnstable = 0;
         tapRefused = false;
-        // Positions de l'icone ↗ : juste apres le texte du lien (0,034 a 0,05 de la largeur selon que le lien est tronque)
-        switch ((linkTries - 1) % 6 + 1) {
-            case 1:
-                if (icon != null) click(icon); else tapLong(right + w * 0.036f, cy);
-                break;
-            case 2: tapLong(right + w * 0.036f, cy); break;
-            case 3: tapLong(right + w * 0.048f, cy); break;
-            case 4:
-                if (link.clk != null) {
-                    boolean ok = false;
-                    try { ok = link.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
-                    if (ok) markAct(3500); else tapLong(right + w * 0.028f, cy);
-                } else tapLong(right + w * 0.028f, cy);
-                break;
-            case 5: tapLong(frameX, frameY); break;
-            default: tapLong(link.r.left + (right - link.r.left) * 0.5f, cy); break;
-        }
+        // Icone ↗ = environ 0,034 x largeur apres la fin du texte (37 px sur 1080). On balaie autour de ce point :
+        // chaque essai est suivi d'une attente + verification (Instagram est-il ouvert ?) avant le suivant.
+        final float[] sweep = {0.034f, 0.026f, 0.043f, 0.018f, 0.052f, 0.060f};
+        int k = (linkTries - 1) % 6;
+        if (k == 0 && icon != null) click(icon);
+        else tapLong(right + w * sweep[k], cy);
         if (tapRefused) { tapRefused = false; return 300; }   // point dangereux : on passe a la methode suivante
         markAct(4500);
         log("Lien : essai " + linkTries + " sur « " + Rules.clip(link.t, 34) + " »");
@@ -713,7 +712,40 @@ public class TurboBotService extends AccessibilityService {
         return 500;
     }
 
+    /** Largeur approchee d'un texte en « em » (police geometrique type Poppins, calee sur les captures du site). */
+    private static float textWidthEm(String t) {
+        float sum = 0f;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            float v;
+            switch (c) {
+                case 'i': case 'l': case 'j': v = 0.25f; break;
+                case 'I': v = 0.30f; break;
+                case 'f': case 't': v = 0.36f; break;
+                case 'r': v = 0.38f; break;
+                case '.': case ',': case ':': v = 0.27f; break;
+                case '/': case '-': v = 0.39f; break;
+                case 's': case 'z': case 'x': case 'k': v = 0.52f; break;
+                case 'm': v = 0.95f; break;
+                case 'w': v = 0.85f; break;
+                case 'M': case 'W': v = 0.95f; break;
+                case 'a': case 'e': case 'u': case 'n': case 'h': case 'o': case 'b': case 'd': case 'g': case 'p': case 'q': v = 0.64f; break;
+                case 'c': case 'v': case 'y': v = 0.57f; break;
+                case '_': v = 0.50f; break;
+                case '\u2026': v = 0.90f; break;
+                default:
+                    if (c >= '0' && c <= '9') v = 0.64f;
+                    else if (c >= 'A' && c <= 'Z') v = 0.74f;
+                    else v = 0.60f;
+            }
+            sum += v;
+        }
+        return sum;
+    }
+
     private int intentTries;
+    private long intentLaunchedAt;
+    private boolean intentBroken;
 
     /** Ouvre le lien instagram.com/... directement dans l'appli Instagram (aucun tap). Retourne false si impossible. */
     private boolean openLinkByIntent(Item link) {
@@ -777,6 +809,7 @@ public class TurboBotService extends AccessibilityService {
 
     private long stepInstagram(Screen s) {
         igTicks++;
+        intentLaunchedAt = 0L;   // Instagram est bien au premier plan
         waitingIg = false;
         long nowIg = SystemClock.uptimeMillis();
         if (igSince == 0L) igSince = nowIg;
@@ -814,7 +847,7 @@ public class TurboBotService extends AccessibilityService {
         if (f != null && followClicked) {
             followRetries++;
             if (followRetries < 3) followClicked = false;
-            else { abortTask = true; log("Le bouton Suivre n'a pas réagi : tâche annulée"); }
+            else { followDone = true; log("Suivre : pas de changement visible, retour à Turbo (la vérification décidera)"); }
             return 700;
         }
         if (igAge >= 8000) logSample("instagram", s);
@@ -881,7 +914,7 @@ public class TurboBotService extends AccessibilityService {
         if (h != null && followClicked) {
             followRetries++;
             if (followRetries < 3) followClicked = false;
-            else { abortTask = true; log("Le bouton J'aime n'a pas réagi : tâche annulée"); }
+            else { followDone = true; log("J'aime : pas de changement visible, retour à Turbo (la vérification décidera)"); }
             return 700;
         }
         if ((SystemClock.uptimeMillis() - igSince) >= 8000) logSample("instagram", s);
