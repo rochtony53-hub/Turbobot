@@ -172,6 +172,14 @@ final class Rules {
                 || t.startsWith("disponible maintenant") || t.equals("lier un compte");
     }
 
+    /** Boutons de relance : « Afficher d'autres tâches » / « Réessayer » (tâche deja faite, ou erreur) : on les touche toujours. */
+    static boolean isRetryBtn(String t) {
+        return t.equals("réessayer") || t.equals("reessayer") || t.equals("retry") || t.startsWith("afficher d'autres");
+    }
+
+    /** « 1–10 sur 74 » : pied de liste avec les fleches de pagination. */
+    static boolean isPageInfo(String t) { return t.matches("\\d+\\s*[\u2013\u2014-]\\s*\\d+\\s+sur\\s+\\d+.*"); }
+
     static boolean isLogout(String t) {
         return t.equals("déconnexion") || t.startsWith("se déconnecter") || t.equals("logout") || t.equals("log out") || t.equals("sign out");
     }
@@ -198,7 +206,7 @@ final class Rules {
     }
 
     static boolean isTabButtonDesc(String t) {
-        return (t.contains("onglet") && (t.startsWith("changer") || t.startsWith("passer") || t.startsWith("basculer") || t.contains("ouverts")))
+        return (t.contains("onglet") && (t.startsWith("changer") || t.startsWith("passer") || t.startsWith("basculer") || t.contains("ouvert") || t.matches(".*\\d+.*")))
                 || t.contains("switch or close tabs") || t.contains("tabs open");
     }
 

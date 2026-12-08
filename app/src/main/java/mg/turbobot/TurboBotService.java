@@ -728,6 +728,18 @@ public class TurboBotService extends AccessibilityService {
             return 1500;
         }
 
+        // 3a-bis. Boutons de relance (« Afficher d'autres tâches » / « Réessayer ») : tâche deja faite ou erreur -> on les touche
+        Item retry = s.first(RETRY);
+        if (retry != null) {
+            setStatus("« " + Rules.clip(retry.raw.isEmpty() ? retry.t : retry.raw, 28) + " »");
+            if (pr) {
+                String hh = prSheetHandle(s);
+                if (!hh.isEmpty() && skipHandles.add(hh)) pushEvent("@" + hh + " déjà envoyée : ignorée");
+            }
+            clickWeb(retry);
+            return 1500;
+        }
+
         // 3b. Une feuille de tache est ouverte mais rien d'actionnable : on attend, on ne touche JAMAIS la liste derriere
         if (s.has(pr ? PR_SHEET : SHEET)) {
             sheetStuck++;
@@ -779,6 +791,7 @@ public class TurboBotService extends AccessibilityService {
         if (best != null) {
             idleTicks = 0;
             noRowTicks = 0;
+            pageClicks = 0;
             int kk = pr ? 1 : Rules.rowKind(best.t);
             resetTask();
             curKind = kk;
@@ -838,8 +851,9 @@ public class TurboBotService extends AccessibilityService {
             swipe(sc[0] * 0.5f, sc[1] * 0.30f, sc[0] * 0.5f, sc[1] * 0.78f);
             return 700;
         }
+        if (clickNextPage(s)) return 1800;
         setStatus("Aucune tâche connue visible, en attente…");
-        return 5000;
+        return 4000;
     }
 
     private void waitingIgCheck() {
@@ -1477,6 +1491,10 @@ public class TurboBotService extends AccessibilityService {
     /** On n'est pas sur le site choisi : PR.SOCIAL -> on relance la PWA ; TurboAbonnes -> on cherche son onglet dans Chrome. */
     private long recoverSite(String pkg, Screen s, String bp, long now) {
         if (now - lastRecoverAt < 2200) return 600;
+        diagSeen++;
+        if (diagSeen % 3 == 1) logSample("non reconnue (" + pkg + ")", s);
+        if (diagSeen % 3 == 1) pushEvent("Vu : " + s.sample(4));
+        setStatus("Page non reconnue : " + s.sample(5));
         if (pr) {
             if (bp.isEmpty() || (Rules.isKnownBrowser(bp) && !prefs.browserManual())) {
                 String w = findPwaPkg();
@@ -1567,6 +1585,31 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private long lastTabAt;
+    private int pageClicks, diagSeen;
+
+    /** Pied de liste « 1–10 sur 74 » : fleche « page suivante » (la plus a droite) ; apres 3 essais sans effet, la fleche de gauche. */
+    private boolean clickNextPage(Screen s) {
+        Item info = null;
+        for (Item x : s.items) if (!x.t.isEmpty() && Rules.isPageInfo(x.t)) { info = x; break; }
+        Item best = null, left = null;
+        for (Item x : s.items) {
+            boolean byText = x.t.equals("suivant") || x.t.equals("page suivante") || x.t.equals("next") || x.t.equals(">") || x.t.equals("\u203a")
+                    || x.t.startsWith("page suivante");
+            if (byText) { best = x; break; }
+            if (info != null && x.t.isEmpty() && Math.abs(x.r.centerY() - info.r.centerY()) < info.r.height() * 2 + 60 && x.r.centerX() > info.r.right) {
+                if (best == null || x.r.centerX() > best.r.centerX()) best = x;
+                if (left == null || x.r.centerX() < left.r.centerX()) left = x;
+            }
+        }
+        if (best == null) return false;
+        Item t = (pageClicks >= 3 && left != null && left != best) ? left : best;
+        pageClicks = (pageClicks + 1) % 6;
+        setStatus("Liste épuisée : page suivante");
+        pushEvent("Liste : page suivante");
+        clickWeb(t);
+        return true;
+    }
+
     private String lastRowKey = "";
     private int rowTries;
     private int noTabTicks, tabScroll, tabSwRounds, igBacks;
@@ -1751,6 +1794,7 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred LINK = new Pred() { public boolean ok(String t) { return Rules.isLinkText(t); } };
     private static final Pred BROKEN = new Pred() { public boolean ok(String t) { return Rules.isBrokenLink(t); } };
     private static final Pred CANCEL = new Pred() { public boolean ok(String t) { return Rules.isCancelTask(t); } };
+    private static final Pred RETRY = new Pred() { public boolean ok(String t) { return Rules.isRetryBtn(t); } };
     private static final Pred T_ONLY = new Pred() { public boolean ok(String t) { return Rules.isTurboOnly(t); } };
     private static final Pred P_ONLY = new Pred() { public boolean ok(String t) { return Rules.isPrOnly(t); } };
     private static final Pred SHARED = new Pred() { public boolean ok(String t) { return Rules.isSharedMarker(t); } };

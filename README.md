@@ -128,3 +128,8 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 
 ## v1.4.8
 - Page Instagram restee ouverte : la croix X en haut a gauche est touchee d'abord, puis « Retour ».
+
+## v1.4.9
+- « Afficher d'autres tâches » / « Réessayer » touchés (la tâche déjà envoyée est ignorée).
+- Liste épuisée : flèche « page suivante » du pied de liste (1–10 sur N).
+- Diagnostic : page non reconnue -> aperçu des textes lus affiché dans le panneau.
