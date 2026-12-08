@@ -19,7 +19,8 @@ final class Rules {
 
     /** 1 = abonnement, 2 = like, 0 = autre tache (inconnue). Depuis un texte de la fenetre de tache. */
     static int kindOf(String t) {
-        if (t.contains("abonne-toi") || t.contains("confirme ton abonnement") || t.contains("mon abonnement")) return 1;
+        if (t.contains("abonne-toi") || t.contains("confirme ton abonnement") || t.contains("mon abonnement")
+                || t.contains("confirmez votre abonnement") || t.contains("suivez-le")) return 1;
         if (t.contains("like-la") || t.contains("confirme ton like") || t.contains("mon like")) return 2;
         return 0;
     }
@@ -32,8 +33,12 @@ final class Rules {
         return 0;
     }
 
-    static boolean isConfirmCancel(String t) { return t.startsWith("oui, l'annuler"); }
-    static boolean isConfirmReport(String t) { return t.startsWith("oui, le signaler"); }
+    static boolean isConfirmCancel(String t) {
+        return t.startsWith("oui, l'annuler") || (t.startsWith("oui") && t.contains("annul") && t.length() <= 40);
+    }
+    static boolean isConfirmReport(String t) {
+        return t.startsWith("oui, le signaler") || (t.startsWith("oui") && t.contains("signal") && t.length() <= 40);
+    }
     static boolean isKeep(String t) { return t.startsWith("garder la tâche") || t.startsWith("garder la tache"); }
 
     /** Bouton coeur d'Instagram pas encore aime. */
@@ -62,9 +67,10 @@ final class Rules {
     }
 
     static boolean isTasksTab(String t) { return t.equals("tâches") || t.equals("taches"); }
-    static boolean isBrokenLink(String t) { return t.startsWith("le lien ne marche pas"); }
+    /** « Le lien ne marche pas » (TurboAbonnes) / « Le lien ne fonctionne pas » (PR.SOCIAL) : INTERDIT, jamais touche. */
+    static boolean isBrokenLink(String t) { return t.startsWith("le lien ne marche pas") || t.startsWith("le lien ne fonctionne pas"); }
     static boolean isCancelTask(String t) { return t.startsWith("annuler la tâche") || t.startsWith("annuler la tache"); }
-    static boolean isCopy(String t) { return t.equals("copier"); }
+    static boolean isCopy(String t) { return t.equals("copier") || t.startsWith("copier le lien") || t.equals("copy"); }
 
     /** Page TurboAbonnes reconnaissable (liste ou fenetre de tache). */
     static boolean isTurboMarker(String t) {
@@ -73,7 +79,9 @@ final class Rules {
                 || t.equals("ouvertes") || t.startsWith("c'est noté") || t.startsWith("tous les réseaux");
     }
 
-    static boolean isFollowBtn(String t) { return t.equals("suivre") || t.equals("follow"); }
+    static boolean isFollowBtn(String t) {
+        return t.equals("suivre") || t.equals("follow") || t.equals("suivre en retour") || t.equals("follow back");
+    }
 
     /** Etat "deja suivi" ou "demande envoyee" sur le profil Instagram. */
     static boolean isFollowedText(String t) {
@@ -113,7 +121,67 @@ final class Rules {
                 || t.startsWith("ouvre le") || t.startsWith("ouvre la") || t.startsWith("envoi")
                 || t.contains("pas de capture") || t.startsWith("depuis le compte") || t.equals("places restantes")
                 || t.startsWith("commencée") || t.startsWith("c'est noté") || t.startsWith("annuler cette")
-                || t.startsWith("le lien n'ouvre pas") || t.equals("compte");
+                || t.startsWith("le lien n'ouvre pas") || t.equals("compte")
+                // PR.SOCIAL
+                || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre") || t.startsWith("en vérification")
+                || t.startsWith("nous vérifions") || t.startsWith("la vérification prend") || t.startsWith("la récompense est ajoutée");
+    }
+
+
+    // =====================================================================
+    //  PR.SOCIAL (pr.social)
+    // =====================================================================
+
+    /** Titre d'une ligne de la liste : « Abonnement sur Instagram ». */
+    static boolean isPrRowTitle(String t) { return t.startsWith("abonnement sur instagram"); }
+
+    /** Sous-titre d'une vraie tache de la liste : « @compte · places : 22,000 » (les lignes de l'historique n'ont pas « places : »). */
+    static boolean isPrPlaces(String t) { return t.matches(".*places\\s*:\\s*\\d.*"); }
+
+    static boolean isContinue(String t) { return t.equals("continuer") || t.equals("continuer \u2192"); }
+
+    /** Bandeau « Tâche en cours » (page actualisee) avec le bouton « Continuer ». */
+    static boolean isPrRunningBanner(String t) { return t.startsWith("tâche en cours") || t.startsWith("tache en cours"); }
+
+    static boolean isPrHandle(String t) { return t.matches("@[a-z0-9_.]{1,30}"); }
+
+    /** « @elenaher08 · places : 22,000 » -> « elenaher08 » ; « » si le texte ne commence pas par un @compte. */
+    static String prHandleOf(String t) {
+        if (t == null || t.length() < 2 || t.charAt(0) != '@') return "";
+        int i = 1;
+        while (i < t.length() && i <= 30) {
+            char c = t.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.') i++; else break;
+        }
+        String h = t.substring(1, i);
+        while (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+        return h;
+    }
+
+    /** « 143 tâches · @lyear60 » -> « lyear60 » (notre propre compte, a ne jamais ouvrir) ; « » sinon. */
+    static String prOwnHandle(String t) {
+        int k = t.indexOf("tâches \u00b7");
+        if (k < 0) k = t.indexOf("taches \u00b7");
+        if (k < 0) return "";
+        int a = t.indexOf('@', k);
+        return a < 0 ? "" : prHandleOf(t.substring(a));
+    }
+
+    /** Entete de la page « Tâches » (liste) : compteur, filtres Type / Tri. */
+    static boolean isPrListHead(String t) {
+        return t.contains("tâches \u00b7") || t.contains("taches \u00b7") || t.equals("tri") || t.equals("type")
+                || t.equals("les mieux payées") || t.startsWith("tri ") || t.startsWith("type ");
+    }
+
+    /** Page PR.SOCIAL reconnaissable (liste, fenetre de tache, barre du bas). Mots trop generiques (Type, Tri) exclus. */
+    static boolean isPrMarker(String t) {
+        return isPrRowTitle(t) || isNext(t) || isVerify(t) || isStart(t) || isPrRunningBanner(t)
+                || t.contains("tâches \u00b7") || t.contains("taches \u00b7")
+                || t.equals("portefeuille") || t.equals("mes tâches") || t.equals("mes taches")
+                || t.equals("récompense") || t.equals("places restantes")
+                || t.startsWith("nous vérifions nous-mêmes") || t.startsWith("en vérification")
+                || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre")
+                || isBrokenLink(t) || isCancelTask(t) || isConfirmCancel(t) || isConfirmReport(t) || isKeep(t);
     }
 
     /** Signature de contenu : les chiffres sont masques (minuteur, compteurs) pour ne pas changer a chaque seconde. */

@@ -5,11 +5,18 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -24,15 +31,19 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -49,6 +60,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+/**
+ * Interface « gamer » de TurboBot :
+ *  - ecran principal : choix du site (TURBO / PR.SOCIAL), etat en direct (etapes + dernieres actions),
+ *    gros bouton POWER pour activer / desactiver la tache ;
+ *  - bouton flottant « PARAMETRES » : vitesse, panneau flottant, protection du compte, application, outils, aide.
+ */
 public class MainActivity extends Activity {
 
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -56,20 +73,33 @@ public class MainActivity extends Activity {
 
     private Prefs prefs;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private TextView tvAccess, tvBrowser, tvStatus, tvCounters, tvLog;
+
+    // ecran principal
+    private TextView tvAccess, tvBrowser, tvStatus, tvCounters, tvPowerLabel, tvPowerHint, tvEvents;
     private TextView tvDone, tvToday, tvTime, capDone, capToday, capTime;
-    private LinearLayout logCard;
-    private Button btnToggle;
+    private final TextView[] stepChips = new TextView[5];
+    private LinearLayout modeTurbo, modePr;
+    private PowerView power;
     private ImageView logo;
     private ObjectAnimator floatAnim;
     private int toggleState = -1;
     private int pillColor = 0;
+    private int lastPhase = -2;
+    private int lastModeStyled = -1;
+
+    // parametres
+    private FrameLayout rootFrame;
+    private View settingsPanel;
+    private boolean settingsOpen;
+    private LinearLayout logCard;
+    private TextView tvLog, tvSpeedDesc, tvBrowserSet;
+    private final Button[] speedBtns = new Button[5];
     private final Map<String, EditText> fields = new LinkedHashMap<>();
 
     private final Runnable refresher = new Runnable() {
         @Override public void run() {
             refresh();
-            ui.postDelayed(this, 1000);
+            ui.postDelayed(this, 600);
         }
     };
 
@@ -86,8 +116,9 @@ public class MainActivity extends Activity {
         super.onResume();
         refresh();
         ui.removeCallbacks(refresher);
-        ui.postDelayed(refresher, 1000);
+        ui.postDelayed(refresher, 600);
         startFloat();
+        if (power != null) power.setAnimating(true);
     }
 
     @Override
@@ -95,6 +126,16 @@ public class MainActivity extends Activity {
         super.onPause();
         ui.removeCallbacks(refresher);
         stopFloat();
+        if (power != null) power.setAnimating(false);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (settingsOpen) {
+            closeSettings();
+            return;
+        }
+        super.onBackPressed();
     }
 
     private void startFloat() {
@@ -122,24 +163,219 @@ public class MainActivity extends Activity {
         return getColor(colorRes);
     }
 
+    // =====================================================================
+    //  Construction de l'interface
+    // =====================================================================
+
     private View buildUi() {
+        rootFrame = new FrameLayout(this);
+        rootFrame.setBackgroundColor(c(R.color.bg));
+
+        // ---------- ecran principal ----------
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(c(R.color.bg));
         sv.setFillViewport(false);
         sv.setVerticalScrollBarEnabled(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(20), dp(16), dp(32));
+        root.setPadding(dp(16), dp(20), dp(16), dp(110));
         root.setClipChildren(false);
         sv.addView(root, new ViewGroup.LayoutParams(MATCH, WRAP));
 
         root.addView(buildHeader());
+        root.addView(buildModeSelector());
+        root.addView(buildPowerZone());
+        root.addView(buildStateCard());
+        rootFrame.addView(sv, new FrameLayout.LayoutParams(MATCH, MATCH));
 
+        // ---------- bouton flottant Parametres ----------
+        LinearLayout fab = new LinearLayout(this);
+        fab.setOrientation(LinearLayout.HORIZONTAL);
+        fab.setGravity(Gravity.CENTER_VERTICAL);
+        fab.setPadding(dp(14), dp(10), dp(18), dp(10));
+        fab.setBackground(ripple(gradient(c(R.color.violet), c(R.color.pink), 28), 28));
+        glow(fab, c(R.color.violet));
+        IconView gear = new IconView(this, IconView.GEAR, 0xFFFFFFFF);
+        fab.addView(gear, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView fabTx = text("PARAMÈTRES", 13, R.color.text, true);
+        fabTx.setLetterSpacing(0.08f);
+        fabTx.setPadding(dp(8), 0, 0, 0);
+        fab.addView(fabTx);
+        fab.setContentDescription("Paramètres");
+        fab.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                openSettings();
+            }
+        });
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.END);
+        flp.rightMargin = dp(16);
+        flp.bottomMargin = dp(20);
+        rootFrame.addView(fab, flp);
+
+        // ---------- panneau Parametres (au-dessus) ----------
+        settingsPanel = buildSettingsPanel();
+        settingsPanel.setVisibility(View.GONE);
+        rootFrame.addView(settingsPanel, new FrameLayout.LayoutParams(MATCH, MATCH));
+        return rootFrame;
+    }
+
+    private View buildHeader() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        row.setPadding(0, 0, 0, dp(14));
+
+        logo = new ImageView(this);
+        logo.setImageResource(R.drawable.robot_logo);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setContentDescription("Robot TurboBot");
+        row.addView(logo, new LinearLayout.LayoutParams(dp(70), dp(70)));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text("TURBOBOT", 28, R.color.text, true);
+        title.setLetterSpacing(0.14f);
+        title.setShadowLayer(dp(12), 0, 0, c(R.color.cyan));
+        TextView sub = text("Abonnements Instagram automatiques · TurboAbonnes & PR.SOCIAL", 12, R.color.muted, false);
+        sub.setPadding(0, dp(2), 0, 0);
+        col.addView(title);
+        col.addView(sub);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        clp.leftMargin = dp(12);
+        row.addView(col, clp);
+        return row;
+    }
+
+    /** Deux grosses tuiles : TURBO (cyan) / PR.SOCIAL (orange). */
+    private View buildModeSelector() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        TextView cap = text("SITE À AUTOMATISER", 11, R.color.muted, true);
+        cap.setLetterSpacing(0.12f);
+        cap.setPadding(dp(4), 0, 0, dp(6));
+        wrap.addView(cap);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        modeTurbo = modeTile("TURBO", "TurboAbonnes", Prefs.SITE_TURBO);
+        modePr = modeTile("PR.SOCIAL", "pr.social", Prefs.SITE_PR);
+        LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        a.rightMargin = dp(6);
+        LinearLayout.LayoutParams b = new LinearLayout.LayoutParams(0, WRAP, 1f);
+        b.leftMargin = dp(6);
+        row.addView(modeTurbo, a);
+        row.addView(modePr, b);
+        wrap.addView(row);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(MATCH, WRAP);
+        wl.bottomMargin = dp(8);
+        wrap.setLayoutParams(wl);
+        return wrap;
+    }
+
+    private LinearLayout modeTile(String title, String sub, final String site) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(8), dp(14), dp(8), dp(12));
+        TextView a = text(title, 17, R.color.text, true);
+        a.setLetterSpacing(0.1f);
+        a.setGravity(Gravity.CENTER);
+        TextView b = text(sub, 11, R.color.muted, false);
+        b.setGravity(Gravity.CENTER);
+        t.addView(a);
+        t.addView(b);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (TurboBotService.isRunning()) {
+                    toast("Désactivez d'abord la tâche pour changer de site");
+                    return;
+                }
+                if (!site.equals(prefs.site())) {
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    prefs.setSite(site);
+                    ensureBrowserQuiet();
+                    lastModeStyled = -1;
+                    refresh();
+                }
+            }
+        });
+        return t;
+    }
+
+    private void styleModes() {
+        boolean pr = prefs.isPr();
+        int st = pr ? 1 : 0;
+        boolean running = TurboBotService.isRunning();
+        int key = st * 2 + (running ? 1 : 0);
+        if (key == lastModeStyled) return;
+        lastModeStyled = key;
+        styleTile(modeTurbo, !pr, c(R.color.cyan), c(R.color.blue), running);
+        styleTile(modePr, pr, c(R.color.orange), c(R.color.pink), running);
+    }
+
+    private void styleTile(LinearLayout t, boolean selected, int c1, int c2, boolean locked) {
+        TextView a = (TextView) t.getChildAt(0);
+        TextView b = (TextView) t.getChildAt(1);
+        if (selected) {
+            t.setBackground(ripple(gradient(alpha(c1, 0x55), alpha(c2, 0x33), 16, c1, 2), 16));
+            a.setTextColor(0xFFFFFFFF);
+            a.setShadowLayer(dp(8), 0, 0, c1);
+            b.setTextColor(c1);
+            glow(t, c1);
+        } else {
+            t.setBackground(ripple(rounded(c(R.color.card), 16, c(R.color.border), 1), 16));
+            a.setTextColor(c(R.color.muted));
+            a.setShadowLayer(0, 0, 0, 0);
+            b.setTextColor(c(R.color.muted));
+            t.setElevation(0f);
+        }
+        t.setAlpha(locked && !selected ? 0.45f : 1f);
+    }
+
+    /** Zone centrale : gros bouton POWER. */
+    private View buildPowerZone() {
+        LinearLayout z = new LinearLayout(this);
+        z.setOrientation(LinearLayout.VERTICAL);
+        z.setGravity(Gravity.CENTER_HORIZONTAL);
+        z.setPadding(0, dp(10), 0, dp(10));
+
+        power = new PowerView(this);
+        power.setContentDescription("Activer ou désactiver la tâche");
+        power.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                onToggle();
+            }
+        });
+        power.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start();
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+                return false;
+            }
+        });
+        z.addView(power, new LinearLayout.LayoutParams(dp(210), dp(210)));
+
+        tvPowerLabel = text("ACTIVER LA TÂCHE", 18, R.color.green, true);
+        tvPowerLabel.setLetterSpacing(0.1f);
+        tvPowerLabel.setGravity(Gravity.CENTER);
+        tvPowerLabel.setPadding(0, dp(6), 0, 0);
+        z.addView(tvPowerLabel);
+        tvPowerHint = text("", 12, R.color.muted, false);
+        tvPowerHint.setGravity(Gravity.CENTER);
+        tvPowerHint.setPadding(dp(8), dp(2), dp(8), 0);
+        z.addView(tvPowerHint);
+        return z;
+    }
+
+    private View buildStateCard() {
         LinearLayout stateCard = card();
         tvAccess = text("", 14, R.color.text, true);
-        tvBrowser = text("", 13, R.color.muted, false);
-        tvBrowser.setPadding(0, dp(6), 0, 0);
+        tvBrowser = text("", 12, R.color.muted, false);
+        tvBrowser.setPadding(0, dp(4), 0, 0);
         stateCard.addView(tvAccess);
         stateCard.addView(tvBrowser);
 
@@ -149,6 +385,29 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(MATCH, WRAP);
         stp.topMargin = dp(12);
         stateCard.addView(tvStatus, stp);
+
+        // etapes en direct (comme le panneau flottant)
+        LinearLayout steps = new LinearLayout(this);
+        steps.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 5; i++) {
+            TextView t = text(TurboBotService.PHASES[i], 9, R.color.muted, true);
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            t.setPadding(0, dp(7), 0, dp(7));
+            t.setBackground(rounded(0x221F2B4D, 8, 0, 0));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+            lp.leftMargin = i == 0 ? 0 : dp(4);
+            steps.addView(t, lp);
+            stepChips[i] = t;
+        }
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        slp.topMargin = dp(10);
+        stateCard.addView(steps, slp);
+
+        tvEvents = text("", 11, R.color.muted, false);
+        tvEvents.setTypeface(Typeface.MONOSPACE);
+        tvEvents.setPadding(dp(2), dp(8), 0, 0);
+        stateCard.addView(tvEvents);
 
         LinearLayout tiles = new LinearLayout(this);
         tiles.setOrientation(LinearLayout.HORIZONTAL);
@@ -178,37 +437,149 @@ public class MainActivity extends Activity {
         tvCounters.setGravity(Gravity.CENTER);
         tvCounters.setPadding(0, dp(10), 0, 0);
         stateCard.addView(tvCounters);
-        root.addView(stateCard);
+        return stateCard;
+    }
 
-        btnToggle = primaryButton("ACTIVER LA TÂCHE", R.color.green, R.color.cyan, new View.OnClickListener() {
-            @Override public void onClick(View v) { onToggle(); }
+    // =====================================================================
+    //  Panneau PARAMETRES
+    // =====================================================================
+
+    private View buildSettingsPanel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(c(R.color.bg));
+        panel.setClickable(true);   // ne laisse pas passer les touches vers l'ecran principal
+
+        // barre du haut
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(8), dp(14), dp(16), dp(10));
+        bar.setBackgroundColor(c(R.color.panel));
+        FrameLayout back = new FrameLayout(this);
+        back.setBackground(ripple(rounded(0x00000000, 24, 0, 0), 24));
+        back.addView(new IconView(this, IconView.BACK, c(R.color.cyan)), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        back.setContentDescription("Retour");
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSettings(); }
         });
-        btnToggle.setTextSize(17);
-        btnToggle.setMinimumHeight(dp(62));
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        bp.topMargin = dp(2);
-        bp.bottomMargin = dp(16);
-        btnToggle.setLayoutParams(bp);
-        root.addView(btnToggle);
+        bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout tc = new LinearLayout(this);
+        tc.setOrientation(LinearLayout.VERTICAL);
+        TextView t = text("PARAMÈTRES", 20, R.color.text, true);
+        t.setLetterSpacing(0.12f);
+        t.setShadowLayer(dp(8), 0, 0, c(R.color.violet));
+        tc.addView(t);
+        tc.addView(text("Réglages du robot", 12, R.color.muted, false));
+        bar.addView(tc, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        panel.addView(bar, new LinearLayout.LayoutParams(MATCH, WRAP));
+        View line = new View(this);
+        line.setBackground(gradient(c(R.color.cyan), c(R.color.pink), 0));
+        panel.addView(line, new LinearLayout.LayoutParams(MATCH, dp(2)));
 
-        LinearLayout help = card();
-        help.addView(sectionTitle("Mode d'emploi", R.color.amber));
-        TextView how = text("1. Activez l'accessibilité (outil ci-dessous).\n"
-                + "2. Ouvrez TurboAbonnes sur la page « Tâches ».\n"
-                + "3. Touchez « ACTIVER LA TÂCHE » puis revenez sur la page des tâches.\n"
-                + "Le robot fait : tâche → Commencer → profil Instagram → Suivre → retour → "
-                + "Vérifier mon abonnement → Tâche suivante.\n"
-                + "Le bouton rond ■ arrête tout.", 12, R.color.muted, false);
-        help.addView(how);
-        root.addView(help);
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(16), dp(16), dp(32));
+        sv.addView(root, new ViewGroup.LayoutParams(MATCH, WRAP));
+        panel.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
 
+        // ----- Vitesse -----
+        LinearLayout speed = card();
+        speed.addView(sectionTitle("Vitesse du robot", R.color.orange));
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 5; i++) {
+            final int lvl = i + 1;
+            Button b = new Button(this);
+            b.setAllCaps(false);
+            b.setText(Prefs.speedName(lvl).replace(" ", "\n"));
+            b.setTextSize(11);
+            b.setTypeface(Typeface.DEFAULT_BOLD);
+            b.setStateListAnimator(null);
+            b.setPadding(dp(2), dp(10), dp(2), dp(10));
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    prefs.setSpeed(lvl);
+                    styleSpeed();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
+            lp.leftMargin = i == 0 ? 0 : dp(5);
+            chips.addView(b, lp);
+            speedBtns[i] = b;
+        }
+        speed.addView(chips);
+        tvSpeedDesc = text("", 12, R.color.muted, false);
+        tvSpeedDesc.setPadding(0, dp(10), 0, 0);
+        speed.addView(tvSpeedDesc);
+        speed.addView(text("La vitesse règle la cadence des lectures et des appuis. L'attente entre deux tâches "
+                + "(protection du compte, réglage plus bas) ne change jamais. Prise en compte à la prochaine activation.",
+                11, R.color.muted, false));
+        root.addView(speed);
+
+        // ----- Panneau flottant -----
+        LinearLayout hud = card();
+        hud.addView(sectionTitle("Panneau de mouvement", R.color.pink));
+        LinearLayout hrow = new LinearLayout(this);
+        hrow.setOrientation(LinearLayout.HORIZONTAL);
+        hrow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView htx = text("Afficher le panneau flottant pendant la tâche : étape en cours (Commencer, Instagram, "
+                + "Vérification…), appuis, nouveaux essais, « pas entré ».", 12, R.color.muted, false);
+        hrow.addView(htx, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        Switch sw = new Switch(this);
+        sw.setChecked(prefs.hud());
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new ColorStateList(states, new int[]{c(R.color.cyan), c(R.color.muted)}));
+        sw.setTrackTintList(new ColorStateList(states, new int[]{alpha(c(R.color.cyan), 0x77), alpha(c(R.color.muted), 0x55)}));
+        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) { prefs.setHud(on); }
+        });
+        LinearLayout.LayoutParams swl = new LinearLayout.LayoutParams(WRAP, WRAP);
+        swl.leftMargin = dp(10);
+        hrow.addView(sw, swl);
+        hud.addView(hrow);
+        hud.addView(text("Le bouton rond ■ arrête tout ; il se déplace tout seul s'il gêne un appui.", 11, R.color.muted, false));
+        root.addView(hud);
+
+        // ----- Protection du compte -----
+        LinearLayout prot = card();
+        prot.addView(sectionTitle("Protection du compte Instagram", R.color.violet));
+        addField(prot, "max_day", "Limite de tâches par jour (0 = illimité)", String.valueOf(prefs.maxPerDay()), false);
+        addField(prot, "min_gap", "Attente minimale entre deux tâches (s)", String.valueOf(prefs.minGapS()), false);
+        addField(prot, "max_gap", "Attente maximale entre deux tâches (s)", String.valueOf(prefs.maxGapS()), false);
+        addField(prot, "pause_every", "Pause longue toutes les N tâches (0 = jamais)", String.valueOf(prefs.pauseEvery()), false);
+        addField(prot, "pause_min", "Durée de pause minimale (s)", String.valueOf(prefs.pauseMinS()), false);
+        addField(prot, "pause_max", "Durée de pause maximale (s)", String.valueOf(prefs.pauseMaxS()), false);
+        prot.addView(primaryButton("Enregistrer les réglages", R.color.cyan, R.color.blue, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (saveSettings()) toast("Réglages enregistrés");
+            }
+        }));
+        prot.addView(ghostButton("Valeurs par défaut", new View.OnClickListener() {
+            @Override public void onClick(View v) { resetSettings(); }
+        }));
+        root.addView(prot);
+
+        // ----- Application / navigateur -----
+        LinearLayout app = card();
+        app.addView(sectionTitle("Application du site", R.color.cyan));
+        tvBrowserSet = text("", 12, R.color.muted, false);
+        app.addView(tvBrowserSet);
+        app.addView(outlineButton("Choisir l'application (navigateur ou appli du site)", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) { pickBrowser(null); }
+        }));
+        root.addView(app);
+
+        // ----- Outils -----
         LinearLayout actions = card();
-        actions.addView(sectionTitle("Outils", R.color.cyan));
+        actions.addView(sectionTitle("Outils", R.color.blue));
         actions.addView(outlineButton("Activer l'accessibilité", R.color.blue, new View.OnClickListener() {
             @Override public void onClick(View v) { showAccessibilityDialog(); }
-        }));
-        actions.addView(outlineButton("Choisir le navigateur", R.color.cyan, new View.OnClickListener() {
-            @Override public void onClick(View v) { pickBrowser(null); }
         }));
         actions.addView(outlineButton("Autoriser l'arrière-plan (batterie)", R.color.blue, new View.OnClickListener() {
             @Override public void onClick(View v) { openBatterySettings(); }
@@ -227,24 +598,6 @@ public class MainActivity extends Activity {
         }));
         root.addView(actions);
 
-        LinearLayout settings = card();
-        settings.addView(sectionTitle("Réglages (protègent votre compte Instagram)", R.color.violet));
-        addField(settings, "max_day", "Limite de tâches par jour (0 = illimité)", String.valueOf(prefs.maxPerDay()), false);
-        addField(settings, "min_gap", "Attente minimale entre deux tâches (s)", String.valueOf(prefs.minGapS()), false);
-        addField(settings, "max_gap", "Attente maximale entre deux tâches (s)", String.valueOf(prefs.maxGapS()), false);
-        addField(settings, "pause_every", "Pause longue toutes les N tâches (0 = jamais)", String.valueOf(prefs.pauseEvery()), false);
-        addField(settings, "pause_min", "Durée de pause minimale (s)", String.valueOf(prefs.pauseMinS()), false);
-        addField(settings, "pause_max", "Durée de pause maximale (s)", String.valueOf(prefs.pauseMaxS()), false);
-        settings.addView(primaryButton("Enregistrer les réglages", R.color.cyan, R.color.blue, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (saveSettings()) toast("Réglages enregistrés");
-            }
-        }));
-        settings.addView(ghostButton("Valeurs par défaut", new View.OnClickListener() {
-            @Override public void onClick(View v) { resetSettings(); }
-        }));
-        root.addView(settings);
-
         logCard = card();
         logCard.addView(sectionTitle("Journal (récent en bas)", R.color.pink));
         tvLog = text("", 11, R.color.muted, false);
@@ -254,39 +607,81 @@ public class MainActivity extends Activity {
         logCard.setVisibility(View.GONE);
         root.addView(logCard);
 
+        // ----- Aide -----
+        LinearLayout help = card();
+        help.addView(sectionTitle("Mode d'emploi", R.color.amber));
+        help.addView(text("1. Activez l'accessibilité (Outils).\n"
+                + "2. Choisissez le site : TURBO ou PR.SOCIAL.\n"
+                + "3. Ouvrez le site sur la page « Tâches » (PR.SOCIAL : le robot touche tout seul l'onglet « Tâches » "
+                + "de la barre du bas si besoin).\n"
+                + "4. Touchez le gros bouton POWER.\n\n"
+                + "TURBO : tâche → Commencer → profil Instagram → Suivre → retour → Vérifier mon abonnement → Tâche suivante.\n\n"
+                + "PR.SOCIAL : « Abonnement sur Instagram » → Commencer → lien Instagram → Suivre → retour → "
+                + "Vérifier mon abonnement → Tâche suivante. Si la page a été actualisée (bandeau « Tâche en cours »), "
+                + "le robot touche d'abord « Continuer », puis « Vérifier ».\n\n"
+                + "Le robot ne touche jamais « Le lien ne marche pas » / « Le lien ne fonctionne pas ».", 12, R.color.muted, false));
+        root.addView(help);
+
         TextView foot = text("TurboBot " + versionName() + " · Aucune donnée n'est envoyée : tout reste sur ce téléphone.",
                 11, R.color.muted, false);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(10), 0, 0);
         root.addView(foot);
-        return sv;
+
+        styleSpeed();
+        return panel;
     }
 
-    private View buildHeader() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setClipChildren(false);
-        row.setPadding(0, 0, 0, dp(16));
+    private void styleSpeed() {
+        int cur = prefs.speed();
+        for (int i = 0; i < 5; i++) {
+            Button b = speedBtns[i];
+            if (b == null) continue;
+            boolean sel = (i + 1) == cur;
+            int accent = i >= 3 ? c(R.color.pink) : (i == 2 ? c(R.color.orange) : c(R.color.cyan));
+            if (sel) {
+                b.setTextColor(c(R.color.ink));
+                b.setBackground(ripple(gradient(accent, c(R.color.violet), 12), 12));
+                glow(b, accent);
+            } else {
+                b.setTextColor(accent);
+                b.setBackground(ripple(rounded(alpha(accent, 0x14), 12, alpha(accent, 0x77), 1), 12));
+                b.setElevation(0f);
+            }
+        }
+        float f = Prefs.speedFactor(cur);
+        String d;
+        switch (cur) {
+            case 1: d = "Plus lent : lectures espacées, idéal si le téléphone ou le réseau est lent."; break;
+            case 2: d = "Cadence d'origine (réglage éprouvé)."; break;
+            case 3: d = "Lectures et appuis plus rapprochés."; break;
+            case 4: d = "Très rapide : le site et Instagram doivent répondre vite."; break;
+            default: d = "Maximum : cadence la plus serrée, plancher de sécurité anti double-tap conservé."; break;
+        }
+        tvSpeedDesc.setText(Prefs.speedName(cur) + " · ×" + fmt(f) + " — " + d);
+    }
 
-        logo = new ImageView(this);
-        logo.setImageResource(R.drawable.robot_logo);
-        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logo.setContentDescription("Robot TurboBot");
-        row.addView(logo, new LinearLayout.LayoutParams(dp(78), dp(78)));
+    private void openSettings() {
+        if (settingsOpen) return;
+        settingsOpen = true;
+        refresh();
+        settingsPanel.setVisibility(View.VISIBLE);
+        settingsPanel.setTranslationX(rootFrame.getWidth() > 0 ? rootFrame.getWidth() : dp(400));
+        settingsPanel.animate().translationX(0f).setDuration(220).setInterpolator(new AccelerateDecelerateInterpolator()).start();
+    }
 
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        TextView title = text("TurboBot", 30, R.color.text, true);
-        title.setShadowLayer(dp(10), 0, 0, c(R.color.cyan));
-        TextView sub = text("Tâches d'abonnement automatiques pour TurboAbonnes", 13, R.color.muted, false);
-        sub.setPadding(0, dp(2), 0, 0);
-        col.addView(title);
-        col.addView(sub);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, WRAP, 1f);
-        clp.leftMargin = dp(12);
-        row.addView(col, clp);
-        return row;
+    private void closeSettings() {
+        if (!settingsOpen) return;
+        settingsOpen = false;
+        saveSettingsQuiet();
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(rootFrame.getWindowToken(), 0);
+        settingsPanel.animate().translationX(rootFrame.getWidth()).setDuration(200)
+                .setInterpolator(new AccelerateDecelerateInterpolator())
+                .withEndAction(new Runnable() {
+                    @Override public void run() { if (!settingsOpen) settingsPanel.setVisibility(View.GONE); }
+                }).start();
     }
 
     private String versionName() {
@@ -298,7 +693,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---------- Briques graphiques ----------
+    // =====================================================================
+    //  Briques graphiques
+    // =====================================================================
 
     private TextView text(String s, int sp, int colorRes, boolean bold) {
         TextView t = new TextView(this);
@@ -320,6 +717,12 @@ public class MainActivity extends Activity {
     private GradientDrawable gradient(int from, int to, int radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{from, to});
         g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private GradientDrawable gradient(int from, int to, int radiusDp, int strokeColor, int strokeDp) {
+        GradientDrawable g = gradient(from, to, radiusDp);
+        if (strokeDp > 0) g.setStroke(dp(strokeDp), strokeColor);
         return g;
     }
 
@@ -347,7 +750,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, 0, 0, dp(6));
+        row.setPadding(0, 0, 0, dp(8));
         View bar = new View(this);
         bar.setBackground(rounded(c(accentRes), 2, 0, 0));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(4), dp(18));
@@ -459,15 +862,157 @@ public class MainActivity extends Activity {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
+    // =====================================================================
+    //  Vues dessinees : bouton POWER et icones
+    // =====================================================================
 
-    /** Style du gros bouton : vert/cyan au repos, rouge/rose quand la tache tourne. */
-    private void styleToggle(boolean running) {
-        int from = c(running ? R.color.red : R.color.green);
-        int to = c(running ? R.color.pink : R.color.cyan);
-        btnToggle.setText(running ? "DÉSACTIVER LA TÂCHE" : "ACTIVER LA TÂCHE");
-        btnToggle.setTextColor(c(running ? R.color.text : R.color.ink));
-        btnToggle.setBackground(ripple(gradient(from, to, 16), 16));
-        glow(btnToggle, from);
+    /** Gros bouton rond neon avec symbole « power » : vert/cyan au repos, rouge/rose qui tourne quand la tache est active. */
+    private static final class PowerView extends View {
+        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint disc = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glyph = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF arc = new RectF();
+        private boolean on;
+        private int c1 = 0xFF19E68C, c2 = 0xFF22E4FF;
+        private float t;                 // 0..1 en boucle
+        private ValueAnimator anim;
+        private SweepGradient sweep;
+        private RadialGradient discShader;
+        private float lastW;
+
+        PowerView(Context ctx) {
+            super(ctx);
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
+            glyph.setStyle(Paint.Style.STROKE);
+            glyph.setStrokeCap(Paint.Cap.ROUND);
+            ring.setStyle(Paint.Style.STROKE);
+            rim.setStyle(Paint.Style.STROKE);
+            halo.setStyle(Paint.Style.FILL);
+        }
+
+        void setOn(boolean running, int a, int b) {
+            if (running == on && a == c1 && b == c2) return;
+            on = running;
+            c1 = a;
+            c2 = b;
+            sweep = null;
+            invalidate();
+        }
+
+        void setAnimating(boolean yes) {
+            if (!yes) {
+                if (anim != null) anim.cancel();
+                anim = null;
+                return;
+            }
+            if (anim != null) return;
+            anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(2800);
+            anim.setRepeatCount(ValueAnimator.INFINITE);
+            anim.setInterpolator(new LinearInterpolator());
+            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator va) {
+                    t = (Float) va.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            anim.start();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (anim != null) anim.cancel();
+            anim = null;
+            super.onDetachedFromWindow();
+        }
+
+        private float dpf(float v) {
+            return v * getResources().getDisplayMetrics().density;
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f;
+            float rOuter = Math.min(w, h) / 2f - dpf(16);
+            float pulse = 0.5f + 0.5f * (float) Math.sin(t * 2 * Math.PI * (on ? 2 : 1));
+
+            // halo lumineux qui respire
+            int hc = (c1 & 0x00FFFFFF);
+            int a0 = (int) ((on ? 0x66 : 0x38) + pulse * (on ? 0x44 : 0x2A));
+            halo.setShader(new RadialGradient(cx, cy, rOuter * 1.35f,
+                    new int[]{(a0 << 24) | hc, ((a0 / 3) << 24) | hc, 0x00000000},
+                    new float[]{0.55f, 0.82f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, rOuter * 1.35f, halo);
+
+            // anneau neon (tourne quand la tache est active)
+            if (sweep == null || lastW != w) {
+                lastW = w;
+                sweep = new SweepGradient(cx, cy, new int[]{c1, c2, c1}, null);
+            }
+            ring.setShader(sweep);
+            ring.setStrokeWidth(dpf(7));
+            ring.setShadowLayer(dpf(14), 0, 0, c1);
+            cv.save();
+            cv.rotate(on ? t * 360f : 0f, cx, cy);
+            cv.drawCircle(cx, cy, rOuter, ring);
+            cv.restore();
+
+            // disque interieur
+            float rIn = rOuter - dpf(12);
+            discShader = new RadialGradient(cx, cy - rIn * 0.35f, rIn * 1.2f, 0xFF1A2650, 0xFF070B16, Shader.TileMode.CLAMP);
+            disc.setShader(discShader);
+            cv.drawCircle(cx, cy, rIn, disc);
+            rim.setColor((0x55 << 24) | hc);
+            rim.setStrokeWidth(dpf(1.5f));
+            cv.drawCircle(cx, cy, rIn, rim);
+
+            // symbole power
+            float g = rIn * 0.46f;
+            glyph.setColor(on ? 0xFFFFE3EE : 0xFFE9FFF6);
+            glyph.setStrokeWidth(dpf(8));
+            glyph.setShadowLayer(dpf(12), 0, 0, on ? c2 : c1);
+            arc.set(cx - g, cy - g, cx + g, cy + g);
+            cv.drawArc(arc, -55f, 290f, false, glyph);
+            cv.drawLine(cx, cy - g * 1.18f, cx, cy - g * 0.05f, glyph);
+        }
+    }
+
+    /** Petites icones vectorielles dessinees a la main (engrenage, fleche retour). */
+    private static final class IconView extends View {
+        static final int GEAR = 0, BACK = 1;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int kind;
+        private final int color;
+
+        IconView(Context c, int kind, int color) {
+            super(c);
+            this.kind = kind;
+            this.color = color;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f;
+            p.setColor(color);
+            if (kind == GEAR) {
+                p.setStrokeWidth(r * 0.17f);
+                cv.drawCircle(cx, cy, r * 0.50f, p);
+                cv.drawCircle(cx, cy, r * 0.18f, p);
+                p.setStrokeWidth(r * 0.22f);
+                for (int i = 0; i < 8; i++) {
+                    double a = i * Math.PI / 4.0;
+                    float cs = (float) Math.cos(a), sn = (float) Math.sin(a);
+                    cv.drawLine(cx + cs * r * 0.66f, cy + sn * r * 0.66f, cx + cs * r * 0.90f, cy + sn * r * 0.90f, p);
+                }
+            } else {
+                p.setStrokeWidth(r * 0.18f);
+                cv.drawLine(cx + r * 0.72f, cy, cx - r * 0.72f, cy, p);
+                cv.drawLine(cx - r * 0.72f, cy, cx - r * 0.12f, cy - r * 0.62f, p);
+                cv.drawLine(cx - r * 0.72f, cy, cx - r * 0.12f, cy + r * 0.62f, p);
+            }
+        }
     }
 
     // =====================================================================
@@ -573,9 +1118,8 @@ public class MainActivity extends Activity {
         return false;
     }
 
-
     // =====================================================================
-    //  Navigateur (Chrome...) : detection, choix, ouverture
+    //  Navigateur / appli du site : detection, choix, ouverture
     // =====================================================================
 
     private static final class AppItem {
@@ -605,7 +1149,6 @@ public class MainActivity extends Activity {
         return out;
     }
 
-
     private String appLabel(String pkg) {
         try {
             PackageManager pm = getPackageManager();
@@ -628,15 +1171,27 @@ public class MainActivity extends Activity {
         catch (Throwable t) { return false; }
     }
 
-    /** Memorise un navigateur si on en trouve un sans ambiguite. Retourne vrai si un navigateur est connu. */
+    /** PR.SOCIAL : une appli installee depuis le site (PWA) s'appelle « PR.SOCIAL » dans la liste des applications. */
+    private String findSiteApp() {
+        String key = prefs.isPr() ? "pr.social" : "turboabonnes";
+        for (AppItem a : launcherApps()) {
+            if (a.label.toLowerCase(Locale.ROOT).contains(key)) return a.pkg;
+        }
+        return null;
+    }
+
+    /** Memorise une appli pour le site choisi si on en trouve une sans ambiguite. Retourne vrai si elle est connue. */
     private boolean ensureBrowser() {
         String cur = prefs.browserPkg();
         if (canLaunch(cur)) return true;
+        String site = findSiteApp();
+        if (site != null) { prefs.setBrowserPkg(site); return true; }
         for (String k : KNOWN_BROWSERS) {
             if (canLaunch(k)) { prefs.setBrowserPkg(k); return true; }
         }
         try {
-            Intent v = new Intent(Intent.ACTION_VIEW, Uri.parse("https://app.turboabonnes.com/tasks"));
+            Intent v = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse(prefs.isPr() ? "https://pr.social/" : "https://app.turboabonnes.com/tasks"));
             ResolveInfo ri = getPackageManager().resolveActivity(v, PackageManager.MATCH_DEFAULT_ONLY);
             if (ri != null && ri.activityInfo != null && canLaunch(ri.activityInfo.packageName)
                     && !"android".equals(ri.activityInfo.packageName)) {
@@ -660,7 +1215,7 @@ public class MainActivity extends Activity {
         CharSequence[] labels = new CharSequence[apps.size()];
         for (int i = 0; i < labels.length; i++) labels[i] = apps.get(i).label + "\n" + apps.get(i).pkg;
         new AlertDialog.Builder(this)
-                .setTitle("Choisir le navigateur où TurboAbonnes est ouvert")
+                .setTitle("Application où " + prefs.siteName() + " est ouvert")
                 .setItems(labels, (d, which) -> {
                     prefs.setBrowserPkg(apps.get(which).pkg);
                     refresh();
@@ -673,7 +1228,7 @@ public class MainActivity extends Activity {
     /** Ouvre le navigateur (retombe sur le choix manuel si aucun n'est connu). */
     private void withBrowser(final Runnable after) {
         if (!ensureBrowser()) {
-            toast("Navigateur non détecté : choisissez-le dans la liste");
+            toast("Application non détectée : choisissez-la dans la liste");
             pickBrowser(after);
             return;
         }
@@ -696,6 +1251,8 @@ public class MainActivity extends Activity {
         boolean enabled = isServiceEnabled();
         boolean connected = TurboBotService.isConnected();
         boolean running = TurboBotService.isRunning();
+        boolean pr = prefs.isPr();
+        styleModes();
 
         if (!enabled) {
             tvAccess.setText("● Accessibilité : désactivée");
@@ -708,7 +1265,12 @@ public class MainActivity extends Activity {
             tvAccess.setTextColor(c(R.color.green));
         }
         String bp = prefs.browserPkg();
-        tvBrowser.setText("Navigateur : " + (bp.isEmpty() ? "pas encore choisi" : appLabel(bp) + "\n" + bp));
+        String where = bp.isEmpty() ? "pas encore choisie" : appLabel(bp);
+        tvBrowser.setText(prefs.siteName() + " · application : " + where + " · vitesse : " + Prefs.speedName(prefs.speed()));
+        if (tvBrowserSet != null) {
+            tvBrowserSet.setText(prefs.siteName() + " s'ouvre dans : " + (bp.isEmpty() ? "pas encore choisie" : appLabel(bp) + "\n" + bp)
+                    + (pr ? "\nAstuce : si PR.SOCIAL est installé comme appli (PWA), choisissez-la ici." : ""));
+        }
 
         tvStatus.setText(running ? TurboBotService.status : (enabled ? TurboBotService.status : "Inactif"));
         int pc = c(running ? R.color.green : R.color.amber);
@@ -716,6 +1278,30 @@ public class MainActivity extends Activity {
             pillColor = pc;
             tvStatus.setTextColor(pc);
             tvStatus.setBackground(rounded(alpha(pc, 0x22), 12, alpha(pc, 0x66), 1));
+        }
+
+        // etapes + dernieres actions
+        int ph = running ? TurboBotService.phase : -1;
+        int accent = c(pr ? R.color.orange : R.color.cyan);
+        for (int i = 0; i < 5; i++) {
+            TextView t = stepChips[i];
+            GradientDrawable g = (GradientDrawable) t.getBackground();
+            if (i == ph) { g.setColor(accent); t.setTextColor(c(R.color.ink)); }
+            else if (ph >= 0 && i < ph) { g.setColor(alpha(c(R.color.green), 0x44)); t.setTextColor(c(R.color.green)); }
+            else { g.setColor(0x221F2B4D); t.setTextColor(c(R.color.muted)); }
+        }
+        if (running) {
+            String[] ev = TurboBotService.recentEvents();
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < ev.length && i < 3; i++) {
+                if (i > 0) sb.append('\n');
+                sb.append(i == 0 ? "› " : "  ").append(ev[i]);
+            }
+            tvEvents.setText(sb.toString());
+            tvEvents.setVisibility(View.VISIBLE);
+        } else {
+            tvEvents.setText("");
+            tvEvents.setVisibility(View.GONE);
         }
 
         int cap = prefs.maxPerDay();
@@ -733,12 +1319,23 @@ public class MainActivity extends Activity {
         capTime.setText("durée");
         tvCounters.setText("Total cumulé : " + prefs.total() + " tâches validées");
 
-        int st = running ? 1 : 0;
+        int st = (running ? 1 : 0) + (pr ? 2 : 0);
         if (st != toggleState) {
             toggleState = st;
-            styleToggle(running);
+            stylePower(running);
         }
-        if (logCard.getVisibility() == View.VISIBLE) tvLog.setText(TurboBotService.logText());
+        if (logCard != null && logCard.getVisibility() == View.VISIBLE) tvLog.setText(TurboBotService.logText());
+    }
+
+    /** Bouton POWER : vert/cyan au repos, rouge/rose en marche. */
+    private void stylePower(boolean running) {
+        power.setOn(running, c(running ? R.color.red : R.color.green), c(running ? R.color.pink : R.color.cyan));
+        tvPowerLabel.setText(running ? "DÉSACTIVER LA TÂCHE" : "ACTIVER LA TÂCHE");
+        tvPowerLabel.setTextColor(c(running ? R.color.pink : R.color.green));
+        tvPowerLabel.setShadowLayer(dp(10), 0, 0, c(running ? R.color.red : R.color.green));
+        tvPowerHint.setText(running
+                ? "Le robot travaille sur " + prefs.siteName() + ". Touchez pour arrêter."
+                : "Ouvrez " + prefs.siteName() + " sur la page « Tâches », puis touchez le bouton.");
     }
 
     private void onToggle() {
@@ -755,7 +1352,10 @@ public class MainActivity extends Activity {
             toast("Le service démarre, réessayez dans un instant");
             return;
         }
-        if (!saveSettings()) return;
+        if (!saveSettings()) {
+            openSettings();
+            return;
+        }
         withBrowser(new Runnable() {
             @Override public void run() {
                 if (!TurboBotService.startBot()) {
@@ -763,8 +1363,8 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (!openBrowser()) {
-                    TurboBotService.stopBot("ouverture du navigateur impossible");
-                    toast("Ouverture du navigateur impossible : choisissez-le à nouveau");
+                    TurboBotService.stopBot("ouverture de l'application impossible");
+                    toast("Ouverture impossible : choisissez l'application à nouveau");
                 }
                 refresh();
             }
@@ -776,7 +1376,7 @@ public class MainActivity extends Activity {
             toast("Activez d'abord le service d'accessibilité");
             return;
         }
-        toast("Ouverture du navigateur : dump dans 6 s");
+        toast("Ouverture de l'application : dump dans 6 s");
         if (ensureBrowser()) openBrowser();
     }
 
@@ -804,6 +1404,16 @@ public class MainActivity extends Activity {
         prefs.save((int) Math.round(maxDay), (int) Math.round(minGap), (int) Math.round(maxGap),
                 (int) Math.round(pauseEvery), (int) Math.round(pauseMin), (int) Math.round(pauseMax));
         return true;
+    }
+
+    /** A la fermeture du panneau : enregistre si les valeurs sont valides (sans message d'erreur). */
+    private void saveSettingsQuiet() {
+        try {
+            double a = num("max_day"), b = num("min_gap"), cc = num("max_gap"), d = num("pause_every"), e = num("pause_min"), f = num("pause_max");
+            if (Double.isNaN(a) || Double.isNaN(b) || Double.isNaN(cc) || Double.isNaN(d) || Double.isNaN(e) || Double.isNaN(f)) return;
+            if (a < 0 || a > 100000 || b < 1 || b > 3600 || cc < b || cc > 7200 || d < 0 || d > 10000 || e < 1 || e > 3600 || f < e || f > 7200) return;
+            prefs.save((int) Math.round(a), (int) Math.round(b), (int) Math.round(cc), (int) Math.round(d), (int) Math.round(e), (int) Math.round(f));
+        } catch (Throwable ignored) { }
     }
 
     private void resetSettings() {

@@ -1,5 +1,7 @@
 # TurboBot
 
+> v1.4.0 : deux sites (TurboAbonnes et PR.SOCIAL), interface gamer, bouton POWER, bouton flottant Paramètres, panneau de mouvement flottant, vitesse réglable.
+
 Robot d'accessibilité Android pour les tâches « S'abonner sur Instagram » de TurboAbonnes
 (site ouvert dans le navigateur). Même principe qu'AfreeBot.
 
@@ -84,3 +86,12 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Lien Instagram : la fin du texte du lien est calculee d'apres les lettres (police du site, calee sur les captures) puis plafonnee avant « Copier » ; l'icone ↗ est visee a ~0,034 x largeur apres le texte, avec balayage (6 positions) et attente + verification entre chaque essai. Avant, l'estimation etait trop courte et les taps tombaient sur le texte, pas sur ↗.
 - Ouverture directe (intent) : si Instagram ne se lance pas (blocage Xiaomi), le robot le detecte, l'ecrit dans le journal et passe aux taps.
 - Instagram (Suivre / J'aime) : verifie d'abord si c'est deja fait ; sinon un tap, puis retour a Turbo ; si aucun changement visible apres les essais, retour a Turbo quand meme (la verification de Turbo decide au lieu d'annuler).
+
+## v1.4.0
+- **PR.SOCIAL** (pr.social) : choix du site sur l'ecran principal (TURBO / PR.SOCIAL, chacun garde son application). Boucle : onglet « Taches » (touche seul si besoin) -> ligne « Abonnement sur Instagram » (avec « places : N ») -> Commencer -> Instagram (ouverture directe avec le @compte lu dans la fenetre, sinon taps sur le lien) -> Suivre -> retour -> **Verifier mon abonnement** -> Tache suivante.
+- Page actualisee (bandeau « Tache en cours ») : le robot touche d'abord **Continuer**, puis Verifier.
+- « Le lien ne fonctionne pas » : interdit, jamais touche. « Commencer » sans effet 3 fois : la tache est ignoree.
+- Instagram : profil deja suivi -> on ne touche plus jamais un « Suivre » de suggestion (correction).
+- Interface gamer : gros bouton POWER, bouton flottant PARAMETRES (vitesse, panneau, protection du compte, application, outils, aide).
+- Panneau flottant (haut de l'ecran, non touchable) : etapes TACHE / COMMENCER / INSTAGRAM / VERIFIER / SUIVANTE, appuis, nouveaux essais, « Instagram non ouvert ».
+- Vitesse : Prudent / Normal (defaut = ancien comportement) / Rapide / Turbo / Ultra Pro. L'attente entre taches (protection du compte) ne change pas.

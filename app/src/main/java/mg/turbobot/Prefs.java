@@ -28,8 +28,45 @@ final class Prefs {
     int pauseEvery() { return clamp(sp.getInt("pause_every", DEF_PAUSE_EVERY), 0, 10000); }
     int pauseMinS() { return clamp(sp.getInt("pause_min", DEF_PAUSE_MIN_S), 1, 3600); }
     int pauseMaxS() { return Math.max(pauseMinS(), clamp(sp.getInt("pause_max", DEF_PAUSE_MAX_S), 1, 7200)); }
-    String browserPkg() { return sp.getString("browser", ""); }
-    void setBrowserPkg(String p) { sp.edit().putString("browser", p == null ? "" : p).apply(); }
+    // ---- Site : TurboAbonnes ou PR.SOCIAL (chacun garde son propre navigateur / appli) ----
+    static final String SITE_TURBO = "turbo";
+    static final String SITE_PR = "pr";
+    static final int DEF_SPEED = 2;
+
+    String site() { return SITE_PR.equals(sp.getString("site", SITE_TURBO)) ? SITE_PR : SITE_TURBO; }
+    boolean isPr() { return SITE_PR.equals(site()); }
+    void setSite(String s) { sp.edit().putString("site", SITE_PR.equals(s) ? SITE_PR : SITE_TURBO).apply(); }
+    String siteName() { return isPr() ? "PR.SOCIAL" : "TurboAbonnes"; }
+
+    private String browserKey() { return isPr() ? "browser_pr" : "browser"; }
+    String browserPkg() { return sp.getString(browserKey(), ""); }
+    void setBrowserPkg(String p) { sp.edit().putString(browserKey(), p == null ? "" : p).apply(); }
+
+    // ---- Vitesse du robot (1 Prudent .. 5 Ultra Pro) ----
+    int speed() { return clamp(sp.getInt("speed", DEF_SPEED), 1, 5); }
+    void setSpeed(int v) { sp.edit().putInt("speed", clamp(v, 1, 5)).apply(); }
+    static float speedFactor(int level) {
+        switch (clamp(level, 1, 5)) {
+            case 1: return 0.65f;
+            case 2: return 1.0f;
+            case 3: return 1.5f;
+            case 4: return 2.2f;
+            default: return 3.0f;
+        }
+    }
+    static String speedName(int level) {
+        switch (clamp(level, 1, 5)) {
+            case 1: return "Prudent";
+            case 2: return "Normal";
+            case 3: return "Rapide";
+            case 4: return "Turbo";
+            default: return "Ultra Pro";
+        }
+    }
+
+    // ---- Panneau flottant (mouvement du robot) ----
+    boolean hud() { return sp.getBoolean("hud", true); }
+    void setHud(boolean v) { sp.edit().putBoolean("hud", v).apply(); }
 
     void save(int maxDay, int minGap, int maxGap, int pauseEvery, int pauseMin, int pauseMax) {
         sp.edit().putInt("max_day", maxDay).putInt("min_gap", minGap).putInt("max_gap", maxGap)

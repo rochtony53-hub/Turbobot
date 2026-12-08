@@ -18,4 +18,7 @@
     <color name="cyan">#22E4FF</color>
     <color name="pink">#FF2BD6</color>
     <color name="violet">#8B5CF6</color>
+    <!-- PR.SOCIAL -->
+    <color name="orange">#FF7A18</color>
+    <color name="panel">#0B1226</color>
 </resources>
