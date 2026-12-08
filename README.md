@@ -95,3 +95,10 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Interface gamer : gros bouton POWER, bouton flottant PARAMETRES (vitesse, panneau, protection du compte, application, outils, aide).
 - Panneau flottant (haut de l'ecran, non touchable) : etapes TACHE / COMMENCER / INSTAGRAM / VERIFIER / SUIVANTE, appuis, nouveaux essais, « Instagram non ouvert ».
 - Vitesse : Prudent / Normal (defaut = ancien comportement) / Rapide / Turbo / Ultra Pro. L'attente entre taches (protection du compte) ne change pas.
+
+## v1.4.1
+- Reconnaissance stricte de chaque site (TurboAbonnes / PR.SOCIAL) : plus de mélange au retour d'Instagram.
+- PR.SOCIAL = appli PWA relancée directement ; TurboAbonnes = Chrome, recherche de l'onglet « Tâches · TurboAbonnes » dans la grille des onglets (défilement bas/haut/bas).
+- Page web Instagram : « Ouvrir Instagram » touché automatiquement.
+- Bandeau « Tâche en cours / Continuer » géré sur les deux sites ; bandeau exclu des lignes de tâches Turbo.
+- Navigation par la barre du bas (onglet Tâches) sur les deux sites ; menu « Plus » refermé, « Déconnexion » jamais touché.

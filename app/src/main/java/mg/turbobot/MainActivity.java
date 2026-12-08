@@ -1183,8 +1183,13 @@ public class MainActivity extends Activity {
     /** Memorise une appli pour le site choisi si on en trouve une sans ambiguite. Retourne vrai si elle est connue. */
     private boolean ensureBrowser() {
         String cur = prefs.browserPkg();
-        if (canLaunch(cur)) return true;
         String site = findSiteApp();
+        if (!prefs.browserManual()) {
+            // PR.SOCIAL = appli PWA ; TurboAbonnes = navigateur (jamais la PWA PR) : on corrige une ancienne memorisation melangee
+            if (prefs.isPr() && site != null && !site.equals(cur)) { prefs.setBrowserPkg(site); return true; }
+            if (!prefs.isPr() && cur.startsWith("org.chromium.webapk")) { prefs.setBrowserPkg(""); cur = ""; }
+        }
+        if (canLaunch(cur)) return true;
         if (site != null) { prefs.setBrowserPkg(site); return true; }
         for (String k : KNOWN_BROWSERS) {
             if (canLaunch(k)) { prefs.setBrowserPkg(k); return true; }
@@ -1218,6 +1223,7 @@ public class MainActivity extends Activity {
                 .setTitle("Application où " + prefs.siteName() + " est ouvert")
                 .setItems(labels, (d, which) -> {
                     prefs.setBrowserPkg(apps.get(which).pkg);
+                    prefs.setBrowserManual(true);
                     refresh();
                     if (then != null) then.run();
                 })

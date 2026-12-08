@@ -423,8 +423,17 @@ public class TurboBotService extends AccessibilityService {
             computeDanger(s);
             long sig = sigOf(pkg, s);
             if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; lastProgressAt = now; }
-            Pred mk = mark();
-            boolean inBrowser = pkg.equals(prefs.browserPkg()) || s.has(mk);
+            // Reconnaissance STRICTE du site choisi : jamais de melange TurboAbonnes / PR.SOCIAL
+            boolean tabSw = Rules.isKnownBrowser(pkg) && s.has(TAB_SW);
+            boolean hasT = s.has(T_ONLY), hasP = s.has(P_ONLY);
+            boolean sameSite = pr ? hasP : hasT;
+            boolean otherSite = pr ? hasT : hasP;
+            if (!tabSw && sameSite && !otherSite && !pkg.equals(prefs.browserPkg()) && autoPkgOk(pkg)) {
+                prefs.setBrowserPkg(pkg);
+                log("Application du site mémorisée : " + pkg);
+            }
+            boolean ours = !tabSw && pkg.equals(prefs.browserPkg()) && ((sameSite && !otherSite) || (!hasT && !hasP && s.has(SHARED)));
+            boolean inBrowser = pkg.equals(prefs.browserPkg()) || ours;
             // Chien de garde : rien ne s'est passe depuis 20 s sur la page web -> on relance (dezoom puis relecture)
             if (inBrowser && nextSeenAt == 0L && now - Math.max(lastProgressAt, lastGestureAt) > 20000 && now - lastWatchdogAt > 20000) {
                 lastWatchdogAt = now;
@@ -468,15 +477,14 @@ public class TurboBotService extends AccessibilityService {
             }
             if (stableCount < 2) return 250;      // l'ecran bouge encore (animation) : on attend qu'il soit stable
             if (Rules.IG_PKG.equals(pkg)) return stepInstagram(s);
-            if (pkg.equals(prefs.browserPkg()) || s.has(mk)) {
+            if (ours) {
                 long zr = fixZoomIfNeeded(s, now);
                 if (zr > 0) return zr;
-            }
-            if (s.has(mk)) {
-                if (!pkg.equals(prefs.browserPkg())) prefs.setBrowserPkg(pkg);
+                tabScroll = 0;
                 return stepSite(s);
             }
-            return stepElsewhere(pkg, s);
+            if (tabSw && !pr) return stepTabSwitcher(s);
+            return stepElsewhere(pkg, s, otherSite);
         } finally {
             if (s != null) s.release();
             safeRecycle(root);
@@ -488,7 +496,11 @@ public class TurboBotService extends AccessibilityService {
     // =====================================================================
 
     /** Reconnaissance de la page selon le site choisi. */
-    private Pred mark() { return pr ? PR_MARK : MARK; }
+    private boolean autoPkgOk(String pkg) {
+        if (pkg.isEmpty() || Rules.IG_PKG.equals(pkg) || pkg.equals(getPackageName()) || prefs.browserManual()) return false;
+        if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher")) return false;
+        return pr ? !Rules.isKnownBrowser(pkg) : Rules.isKnownBrowser(pkg);
+    }
 
     private long stepSite(Screen s) {
         returnTries = 0;
@@ -660,8 +672,25 @@ public class TurboBotService extends AccessibilityService {
         }
         unkScrolls = 0;
 
+        // 3a'. Menu « Plus » ouvert (Déconnexion) : on le ferme en touchant la zone sombre au-dessus (JAMAIS « Déconnexion »)
+        if (s.has(LOGOUT)) {
+            setStatus("Menu ouvert : fermeture…");
+            int[] sc0 = screen();
+            tap(sc0[0] * 0.5f, sc0[1] * 0.17f);
+            markAct(1500);
+            return 1300;
+        }
+
+        // 3a''. Page « Mes tâches » (historique) : jamais de tache a ouvrir ici, retour a l'onglet « Tâches » du bas
+        if (s.has(HISTORY) && !s.has(START) ) {
+            Item tab = findTasksTab(s);
+            setStatus("Page historique : retour à l'onglet Tâches…");
+            if (tab != null && now - lastTabAt > 3000) { lastTabAt = now; clickWeb(tab); }
+            return 1500;
+        }
+
         // 3b. Une feuille de tache est ouverte mais rien d'actionnable : on attend, on ne touche JAMAIS la liste derriere
-        if (s.has(SHEET)) {
+        if (s.has(pr ? PR_SHEET : SHEET)) {
             sheetStuck++;
             setStatus("Fenêtre de tâche en cours de chargement…");
             if (sheetStuck == 20) logSample("fenêtre", s);
@@ -676,7 +705,7 @@ public class TurboBotService extends AccessibilityService {
 
         // 3c'. PR.SOCIAL : page actualisee -> bandeau « Tâche en cours » + « Continuer ». On continue AVANT de toucher la liste,
         //      puis « Verifier mon abonnement ».
-        if (pr && s.has(PR_BANNER)) {
+        if (s.has(PR_BANNER)) {
             Item cont = s.first(CONTINUE);
             if (cont != null) {
                 idleTicks = 0;
@@ -704,7 +733,7 @@ public class TurboBotService extends AccessibilityService {
             rowH = rowHandle;
         } else {
             for (Item x : s.items) {
-                if (!Rules.isTaskRow(x.t) || x.r.top <= 0) continue;
+                if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
                 if (best == null || x.r.top < best.r.top) best = x;
             }
         }
@@ -722,20 +751,28 @@ public class TurboBotService extends AccessibilityService {
         }
 
         // 4b. PR.SOCIAL : pas sur la page « Tâches » (Accueil, Mes tâches, Portefeuille...) : onglet « Tâches » de la barre du bas
-        if (pr && !s.has(PR_HEAD)) {
+        if (!s.has(pr ? PR_HEAD : T_HEAD)) {
             Item tab = findTasksTab(s);
             if (tab != null) {
-                if (now - lastTabAt > 4000) {
+                noTabTicks = 0;
+                if (now - lastTabAt > 3500) {
                     lastTabAt = now;
                     setStatus("Retour à l'onglet Tâches…");
                     clickWeb(tab);
                 }
                 return 1200;
             }
-            setStatus("PR.SOCIAL : onglet Tâches introuvable, ouvrez la page Tâches");
-            logSample("pr.social", s);
+            noTabTicks++;
+            setStatus(prefs.siteName() + " : onglet Tâches introuvable…");
+            if (noTabTicks == 3) logSample("page", s);
+            if (noTabTicks >= 4 && noTabTicks % 4 == 0) {
+                int[] sc1 = screen();
+                tap(sc1[0] * 0.5f, sc1[1] * 0.17f);     // ferme une fenetre ouverte par erreur (zone sombre)
+                markAct(1500);
+            }
             return 1500;
         }
+        noTabTicks = 0;
 
         // 5. Aucune tache connue visible : on fait defiler la liste
         idleTicks++;
@@ -1232,56 +1269,188 @@ public class TurboBotService extends AccessibilityService {
         return tab;
     }
 
-    private long stepElsewhere(String pkg, Screen s) {
+    private long stepElsewhere(String pkg, Screen s, boolean otherSite) {
         String bp = prefs.browserPkg();
-        if ((followDone || failedLink || abortTask) && pkg.equals(bp)) {
-            // Deja de retour dans le navigateur : la page web se charge, on attend (ne JAMAIS rouvrir les recents)
-            returnTries = 0;
-            returnWait++;
-            setStatus("Retour effectué, chargement de " + prefs.siteName() + "…");
-            if (returnWait == 6) logSample("retour", s);
-            if (returnWait > 40) { returnWait = 0; return goBack(); }
-            return 1000;
-        }
-        if (followDone || failedLink || abortTask) return goBack();
         long now = SystemClock.uptimeMillis();
-        if (pkg.equals(getPackageName()) && !bp.isEmpty()) {
-            // Ecran de TurboBot lui-meme : on ouvre le navigateur tout seul
-            if (now - lastLaunchAt > 6000) {
-                lastLaunchAt = now;
-                try {
-                    Intent i = getPackageManager().getLaunchIntentForPackage(bp);
-                    if (i != null) {
-                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(i);
-                        log("Ouverture du navigateur");
-                    }
-                } catch (Throwable t) {
-                    log("Ouverture du navigateur impossible : " + t.getClass().getSimpleName());
-                }
+        boolean returning = followDone || failedLink || abortTask;
+        boolean browserPkg = Rules.isKnownBrowser(pkg);
+        boolean igWeb = s.has(OPEN_IG) || s.has(IG_URL);
+
+        // Page web Instagram dans Chrome (« Découvrez le profil complet dans l'application ») : on ouvre l'appli, sauf au retour
+        if (browserPkg && !returning && s.has(OPEN_IG) && (waitingIg || now - linkAt < 90000)) {
+            Item o = null;
+            for (Item x : s.items) {
+                if (x.t.equals("ouvrir instagram") || x.t.equals("open instagram")) { o = x; break; }
             }
-            setStatus("Ouverture du navigateur…");
+            if (o == null) o = s.first(OPEN_IG);
+            if (o != null && now - lastIgOpenAt > 3500) {
+                lastIgOpenAt = now;
+                setStatus("Page web Instagram : « Ouvrir Instagram »");
+                clickWeb(o);
+                waitingIg = false;
+                linkAt = now;
+                return 2000;
+            }
+            return 800;
+        }
+
+        if (returning) {
+            if (pkg.equals(bp) && !igWeb && !otherSite) {
+                // Navigateur au premier plan, page pas encore lisible : on laisse le temps de charger
+                returnTries = 0;
+                returnWait++;
+                setStatus("Retour effectué, chargement de " + prefs.siteName() + "…");
+                if (returnWait == 6) logSample("retour", s);
+                if (returnWait < 9) return 1000;
+            }
+            if (pkg.equals(bp) || browserPkg) {
+                returnWait++;
+                return recoverSite(pkg, s, bp, now);
+            }
+            return goBack();      // Instagram ou autre appli : retour direct vers le site
+        }
+
+        if (pkg.equals(getPackageName()) && !bp.isEmpty()) {
+            if (now - lastLaunchAt > 6000) { lastLaunchAt = now; launchSiteApp(bp); }
+            setStatus("Ouverture de " + prefs.siteName() + "…");
             return 1500;
         }
-        if (pkg.equals(bp)) {
-            // Le site est ouvert mais la page n'est pas reconnue (mauvais onglet, « Mes tâches », page intermédiaire) :
-            // on appuie sur l'onglet « Tâches » de la barre du bas, au plus une fois toutes les 6 s.
-            Item tab = findTasksTab(s);
-            if (tab != null && now - lastTabAt > 6000) {
-                lastTabAt = now;
-                setStatus("Retour à l'onglet Tâches…");
-                clickWeb(tab);
-                return 1500;
-            }
-            setStatus("Page " + prefs.siteName() + " non reconnue (" + s.items.size() + " éléments lus) : ouvrez la page Tâches");
-            logSample("navigateur", s);
-        } else {
-            setStatus("En pause : ouvrez " + prefs.siteName() + " (page Tâches). Écran lu : " + pkg);
+        if (pkg.equals(bp) || browserPkg) {
+            // Le navigateur / la PWA est ouvert mais sur une autre page
+            return recoverSite(pkg, s, bp, now);
         }
+        if (now - lastLaunchAt > 8000 && !bp.isEmpty() && !pkg.equals(Rules.IG_PKG)) {
+            // Autre appli au premier plan : on ouvre le site choisi
+            lastLaunchAt = now;
+            launchSiteApp(bp);
+            setStatus("Ouverture de " + prefs.siteName() + "…");
+            return 1500;
+        }
+        setStatus("En pause : ouvrez " + prefs.siteName() + " (page Tâches). Écran lu : " + pkg);
         return 1500;
     }
 
+    private void launchSiteApp(String bp) {
+        try {
+            Intent i = getPackageManager().getLaunchIntentForPackage(bp);
+            if (i != null) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                startActivity(i);
+                log("Ouverture de " + prefs.siteName());
+                markAct(2500);
+            }
+        } catch (Throwable t) {
+            log("Ouverture impossible : " + t.getClass().getSimpleName());
+        }
+    }
+
+    /** Appli PWA « PR.SOCIAL » installee (WebAPK) retrouvee par son nom. */
+    private String findPwaPkg() {
+        try {
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (android.content.pm.ResolveInfo ri : getPackageManager().queryIntentActivities(q, 0)) {
+                CharSequence lb = ri.loadLabel(getPackageManager());
+                if (lb != null && lb.toString().toLowerCase(java.util.Locale.ROOT).contains("pr.social")) return ri.activityInfo.packageName;
+            }
+        } catch (Throwable ignored) { }
+        return "";
+    }
+
+    /** On n'est pas sur le site choisi : PR.SOCIAL -> on relance la PWA ; TurboAbonnes -> on cherche son onglet dans Chrome. */
+    private long recoverSite(String pkg, Screen s, String bp, long now) {
+        if (now - lastRecoverAt < 2200) return 600;
+        if (pr) {
+            if (bp.isEmpty() || (Rules.isKnownBrowser(bp) && !prefs.browserManual())) {
+                String w = findPwaPkg();
+                if (!w.isEmpty()) { prefs.setBrowserPkg(w); bp = w; }
+            }
+            lastRecoverAt = now;
+            setStatus("Ouverture de l'appli PR.SOCIAL…");
+            pushEvent("Ouverture de PR.SOCIAL (appli)");
+            if (!bp.isEmpty() && !pkg.equals(bp)) { launchSiteApp(bp); return 1800; }
+            // deja dans l'appli mais page inconnue : onglet Tâches
+            Item tab = findTasksTab(s);
+            if (tab != null) { clickWeb(tab); return 1500; }
+            launchSiteApp(bp);
+            return 1800;
+        }
+        // TurboAbonnes (Chrome)
+        if (!Rules.isKnownBrowser(pkg)) {
+            lastRecoverAt = now;
+            if (!bp.isEmpty()) launchSiteApp(bp);
+            return 1800;
+        }
+        Item tb = findTabButton(s);
+        if (tb != null) {
+            lastRecoverAt = now;
+            tabScroll = 0;
+            setStatus("Chrome : ouverture des onglets pour trouver TurboAbonnes…");
+            pushEvent("Chrome : liste des onglets");
+            clickWeb(tb);
+            return 1800;
+        }
+        lastRecoverAt = now;
+        setStatus("Chrome : bouton des onglets introuvable");
+        int[] sc = screen();
+        swipe(sc[0] * 0.5f, sc[1] * 0.35f, sc[0] * 0.5f, sc[1] * 0.70f);    // refait apparaitre la barre d'adresse
+        return 1200;
+    }
+
+    private Item findTabButton(Screen s) {
+        int[] sc = screen();
+        Item num = null;
+        for (Item x : s.items) {
+            if (x.t.isEmpty()) continue;
+            if (x.r.centerY() > sc[1] * 0.13f) continue;
+            if (Rules.isTabButtonDesc(x.t)) return x;
+            if (x.t.matches("\\d{1,3}") && x.r.centerX() > sc[0] * 0.5f && (num == null || x.r.centerX() > num.r.centerX())) num = x;
+        }
+        return num;
+    }
+
+    /** Grille des onglets de Chrome : on cherche « Tâches · TurboAbonnes » (defilement bas, haut, bas...). */
+    private long stepTabSwitcher(Screen s) {
+        int[] sc = screen();
+        Item best = null;
+        for (Item x : s.items) {
+            if (x.t.isEmpty() || !x.t.contains("turboab")) continue;
+            if (x.t.contains("ferm") || x.t.contains("close") || x.t.contains("recherch")) continue;
+            if (x.r.centerY() < sc[1] * 0.17f || x.r.centerY() > sc[1] * 0.93f) continue;
+            if (best == null || x.t.startsWith("tâches") || x.t.startsWith("taches")) {
+                if (best == null || !(best.t.startsWith("tâches") || best.t.startsWith("taches"))) best = x;
+            }
+        }
+        if (best != null) {
+            setStatus("Onglet TurboAbonnes trouvé");
+            pushEvent("Onglet TurboAbonnes trouvé");
+            tabScroll = 0;
+            clickWeb(best);
+            return 1800;
+        }
+        int p = tabScroll % 40;
+        tabScroll++;
+        if (tabScroll > 130) {
+            // Onglet introuvable apres 3 tours : on ouvre la page Tâches dans un nouvel onglet
+            tabScroll = 0;
+            try {
+                Intent v = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://app.turboabonnes.com/tasks"));
+                if (!prefs.browserPkg().isEmpty()) v.setPackage(prefs.browserPkg());
+                v.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(v);
+                log("Onglet TurboAbonnes introuvable : ouverture de la page Tâches");
+                pushEvent("Nouvel onglet TurboAbonnes");
+            } catch (Throwable t) { log("Ouverture de la page impossible"); }
+            return 2500;
+        }
+        setStatus("Recherche de l'onglet TurboAbonnes (défilement)…");
+        if (p < 10 || p >= 26) swipe(sc[0] * 0.5f, sc[1] * 0.80f, sc[0] * 0.5f, sc[1] * 0.38f);
+        else swipe(sc[0] * 0.5f, sc[1] * 0.36f, sc[0] * 0.5f, sc[1] * 0.82f);
+        return 900;
+    }
+
     private long lastTabAt;
+    private int noTabTicks, tabScroll, tabSwRounds;
+    private long lastRecoverAt, lastIgOpenAt;
 
     /**
      * 1 = page zoomee (un bouton deborde de l'ecran), 0 = normale.
@@ -1461,6 +1630,15 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred LINK = new Pred() { public boolean ok(String t) { return Rules.isLinkText(t); } };
     private static final Pred BROKEN = new Pred() { public boolean ok(String t) { return Rules.isBrokenLink(t); } };
     private static final Pred CANCEL = new Pred() { public boolean ok(String t) { return Rules.isCancelTask(t); } };
+    private static final Pred T_ONLY = new Pred() { public boolean ok(String t) { return Rules.isTurboOnly(t); } };
+    private static final Pred P_ONLY = new Pred() { public boolean ok(String t) { return Rules.isPrOnly(t); } };
+    private static final Pred SHARED = new Pred() { public boolean ok(String t) { return Rules.isSharedMarker(t); } };
+    private static final Pred TAB_SW = new Pred() { public boolean ok(String t) { return Rules.isTabSwitcher(t); } };
+    private static final Pred OPEN_IG = new Pred() { public boolean ok(String t) { return Rules.isOpenIgBtn(t); } };
+    private static final Pred IG_URL = new Pred() { public boolean ok(String t) { return t.contains("instagram.com"); } };
+    private static final Pred LOGOUT = new Pred() { public boolean ok(String t) { return Rules.isLogout(t); } };
+    private static final Pred T_HEAD = new Pred() { public boolean ok(String t) { return Rules.isTurboListHead(t); } };
+    private static final Pred PR_SHEET = new Pred() { public boolean ok(String t) { return Rules.isPrSheetText(t); } };
     private static final Pred MARK = new Pred() { public boolean ok(String t) { return Rules.isTurboMarker(t); } };
     private static final Pred PR_MARK = new Pred() { public boolean ok(String t) { return Rules.isPrMarker(t); } };
     private static final Pred PR_HEAD = new Pred() { public boolean ok(String t) { return Rules.isPrListHead(t); } };
@@ -1574,7 +1752,7 @@ public class TurboBotService extends AccessibilityService {
      */
     private boolean click(Item it) {
         // INTERDIT ABSOLU : « Le lien ne marche pas » (et ses confirmations) ne sont jamais touches, quel que soit le cas.
-        if (!it.t.isEmpty() && (Rules.isBrokenLink(it.t) || (Rules.isConfirmReport(it.t) && !allowReport))) {
+        if (!it.t.isEmpty() && (Rules.isBrokenLink(it.t) || Rules.isLogout(it.t) || (Rules.isConfirmReport(it.t) && !allowReport))) {
             log("Clic refusé : « " + Rules.clip(it.t, 30) + " » est interdit");
             return false;
         }

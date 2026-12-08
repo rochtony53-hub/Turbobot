@@ -63,7 +63,8 @@ final class Rules {
     /** Page « Mes taches » (historique) : les lignes « S'abonner sur Instagram » y sont des resultats, jamais des taches a ouvrir. */
     static boolean isHistoryMarker(String t) {
         return t.equals("approuvées") || t.equals("refusées") || t.startsWith("gagné :") || t.startsWith("gagné:")
-                || t.equals("7 derniers jours") || t.equals("30 derniers jours");
+                || t.equals("7 derniers jours") || t.equals("30 derniers jours") || t.equals("payée") || t.equals("rejetée")
+                || t.equals("toutes les tâches") || t.equals("depuis le début");
     }
 
     static boolean isTasksTab(String t) { return t.equals("tâches") || t.equals("taches"); }
@@ -115,18 +116,90 @@ final class Rules {
         return i >= 0 ? cls.substring(i + 1) : cls;
     }
 
-    /** Texte propre a une fenetre (feuille) de tache : tant qu'elle est la, on ne touche pas la liste. */
+    /** Texte propre a une fenetre (feuille) de tache TurboAbonnes : tant qu'elle est la, on ne touche pas la liste. */
     static boolean isSheetText(String t) {
         return t.startsWith("en cours") || t.equals("récompense") || t.startsWith("confirme ton")
                 || t.startsWith("ouvre le") || t.startsWith("ouvre la") || t.startsWith("envoi")
                 || t.contains("pas de capture") || t.startsWith("depuis le compte") || t.equals("places restantes")
                 || t.startsWith("commencée") || t.startsWith("c'est noté") || t.startsWith("annuler cette")
+                || t.startsWith("le lien n'ouvre pas") || t.equals("compte");
+    }
+
+    /** Idem pour PR.SOCIAL (sans « en vérification » ni « en cours », qui sont des filtres de la page « Mes tâches »). */
+    static boolean isPrSheetText(String t) {
+        return t.equals("récompense") || t.startsWith("confirme ton")
+                || t.startsWith("ouvre le") || t.startsWith("ouvre la") || t.startsWith("envoi")
+                || t.contains("pas de capture") || t.startsWith("depuis le compte") || t.equals("places restantes")
+                || t.startsWith("commencée") || t.startsWith("annuler cette")
                 || t.startsWith("le lien n'ouvre pas") || t.equals("compte")
-                // PR.SOCIAL
-                || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre") || t.startsWith("en vérification")
+                || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre")
                 || t.startsWith("nous vérifions") || t.startsWith("la vérification prend") || t.startsWith("la récompense est ajoutée");
     }
 
+    // ---- Distinction des deux sites : jamais de melange ----
+    /** Ligne de tache TurboAbonnes (le bandeau « Tâche en cours » contient « · @compte » : exclu). */
+    static boolean isTurboRow(String t) { return rowKind(t) != 0 && !t.contains("@"); }
+
+    /** Textes qu'on ne voit QUE sur TurboAbonnes. */
+    static boolean isTurboOnly(String t) {
+        return isUnknownSheetText(t) || isTurboRow(t) || t.startsWith("c'est noté") || t.startsWith("confirme ton")
+                || t.contains("abonne-toi") || t.contains("like-la")
+                || t.startsWith("le lien ne marche pas") || t.equals("ouvertes") || t.equals("acheter")
+                || t.equals("tous les types") || t.startsWith("meilleure récompense") || t.matches(".*\\d[\\s\u00a0\u202f]*restantes.*")
+                || t.equals("déconnexion") || t.equals("top membres") || t.startsWith("inviter des membres")
+                || t.contains("turboabonnes.com");
+    }
+
+    /** Textes qu'on ne voit QUE sur PR.SOCIAL. */
+    static boolean isPrOnly(String t) {
+        return isPrRowTitle(t) || isPrPlaces(t) || t.startsWith("le lien ne fonctionne pas")
+                || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre") || t.startsWith("nous vérifions")
+                || t.startsWith("la récompense est ajoutée") || t.equals("les mieux payées") || t.equals("accueil")
+                || t.matches(".*\\d+ tâches sur \\d+ réseaux.*") || t.contains("tâches \u00b7 @") || t.contains("taches \u00b7 @")
+                || t.startsWith("se déconnecter") || t.equals("parrainage") || t.equals("classement")
+                || t.startsWith("pr.social");
+    }
+
+    /** Textes communs aux deux sites (ne prouvent pas quel site est affiche). */
+    static boolean isSharedMarker(String t) {
+        return isNext(t) || isVerify(t) || isStart(t) || isCancelTask(t) || isConfirmCancel(t) || isConfirmReport(t) || isKeep(t)
+                || isPrRunningBanner(t) || t.equals("portefeuille") || t.equals("mes tâches") || t.equals("mes taches")
+                || t.equals("récompense") || t.equals("places restantes") || t.startsWith("tous les réseaux") || isContinue(t);
+    }
+
+    static boolean isTurboListHead(String t) {
+        return t.startsWith("tous les réseaux") || t.equals("tous les types") || t.startsWith("meilleure récompense");
+    }
+
+    static boolean isLogout(String t) {
+        return t.equals("déconnexion") || t.startsWith("se déconnecter") || t.equals("logout") || t.equals("log out") || t.equals("sign out");
+    }
+
+    /** Fenetre de choix d'onglets de Chrome (grille des onglets). */
+    static boolean isTabSwitcher(String t) {
+        return t.contains("rechercher dans vos onglets") || t.contains("fermer l'onglet") || t.startsWith("close tab")
+                || t.contains("search your tabs") || t.equals("nouvel onglet") || t.equals("new tab")
+                || t.startsWith("fermer tous les onglets") || t.contains("onglets incognito");
+    }
+
+    /** Bouton « Ouvrir Instagram » / « Ouvrir l'application » de la page web Instagram. */
+    static boolean isOpenIgBtn(String t) {
+        return t.equals("ouvrir instagram") || t.equals("ouvrir l'application") || t.equals("open instagram")
+                || t.equals("open app") || t.equals("ouvrir l’application");
+    }
+
+    static boolean isKnownBrowser(String p) {
+        if (p == null) return false;
+        return p.equals("com.android.chrome") || p.startsWith("com.chrome.") || p.equals("com.google.android.apps.chrome")
+                || p.equals("com.sec.android.app.sbrowser") || p.startsWith("org.mozilla.") || p.startsWith("com.brave.")
+                || p.equals("com.microsoft.emmx") || p.startsWith("com.opera.") || p.equals("com.kiwibrowser.browser")
+                || p.equals("com.vivaldi.browser") || p.equals("com.duckduckgo.mobile.android");
+    }
+
+    static boolean isTabButtonDesc(String t) {
+        return (t.contains("onglet") && (t.startsWith("changer") || t.startsWith("passer") || t.startsWith("basculer") || t.contains("ouverts")))
+                || t.contains("switch or close tabs") || t.contains("tabs open");
+    }
 
     // =====================================================================
     //  PR.SOCIAL (pr.social)

@@ -40,6 +40,8 @@ final class Prefs {
 
     private String browserKey() { return isPr() ? "browser_pr" : "browser"; }
     String browserPkg() { return sp.getString(browserKey(), ""); }
+    boolean browserManual() { return sp.getBoolean(browserKey() + "_manual", false); }
+    void setBrowserManual(boolean v) { sp.edit().putBoolean(browserKey() + "_manual", v).apply(); }
     void setBrowserPkg(String p) { sp.edit().putString(browserKey(), p == null ? "" : p).apply(); }
 
     // ---- Vitesse du robot (1 Prudent .. 5 Ultra Pro) ----
