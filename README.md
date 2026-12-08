@@ -110,3 +110,21 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 ## v1.4.3
 - Correctif : le bouton « + / Nouvel onglet » de Chrome faisait croire à la grille des onglets (le robot défilait au lieu de toucher les tâches).
 - PR.SOCIAL : la PWA est reconnue même si une ancienne application était mémorisée.
+
+## v1.4.4
+- Turbo : nouvelle disposition (lignes « S'abonner » / « Instagram » séparées, « Disponible maintenant »), onglet Tâches touché même sans zone cliquable.
+
+## v1.4.5
+- PR.SOCIAL (PWA) s'affiche dans le paquet de Chrome : le site est maintenant reconnu par son CONTENU, plus par le nom du paquet.
+- Bouton des onglets Chrome : les pastilles de la page (chiffre 1) ne sont plus prises pour le compteur d'onglets.
+- « Ouvrir Instagram » touché dès que la page web Instagram apparaît ; au retour, la page Instagram est fermée par « Retour ».
+
+## v1.4.6
+- Récupération progressive : écran figé 30 s -> onglet Tâches, Retour, réouverture du site, nouvelle tâche (journal détaillé à chaque étape).
+
+## v1.4.7
+- Onglet Tâches deduit de « Mes tâches » / « Portefeuille » s'il n'est pas lisible.
+- Ligne de tâche : si le toucher du titre ne réagit pas, le montant (€ / $) est touché.
+
+## v1.4.8
+- Page Instagram restee ouverte : la croix X en haut a gauche est touchee d'abord, puis « Retour ».

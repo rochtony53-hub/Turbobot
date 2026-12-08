@@ -28,8 +28,8 @@ final class Rules {
     static int verifyKind(String t) { return kindOf(t); }
 
     static int rowKind(String t) {
-        if (t.startsWith("s'abonner sur instagram")) return 1;
-        if (t.startsWith("liker sur instagram")) return 2;
+        if (t.startsWith("s'abonner sur instagram") || t.equals("s'abonner")) return 1;
+        if (t.startsWith("liker sur instagram") || t.equals("liker")) return 2;
         return 0;
     }
 
@@ -168,7 +168,8 @@ final class Rules {
     }
 
     static boolean isTurboListHead(String t) {
-        return t.startsWith("tous les réseaux") || t.equals("tous les types") || t.startsWith("meilleure récompense");
+        return t.startsWith("tous les réseaux") || t.equals("tous les types") || t.startsWith("meilleure récompense")
+                || t.startsWith("disponible maintenant") || t.equals("lier un compte");
     }
 
     static boolean isLogout(String t) {

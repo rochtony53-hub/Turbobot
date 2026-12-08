@@ -423,7 +423,7 @@ public class TurboBotService extends AccessibilityService {
             s = scan(root);
             computeDanger(s);
             long sig = sigOf(pkg, s);
-            if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; lastProgressAt = now; }
+            if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; lastProgressAt = now; stuckLevel = 0; }
             // Reconnaissance STRICTE du site choisi : jamais de melange TurboAbonnes / PR.SOCIAL
             boolean tabSw = Rules.isKnownBrowser(pkg) && s.has(TAB_SW);
             boolean hasT = s.has(T_ONLY), hasP = s.has(P_ONLY);
@@ -443,6 +443,35 @@ public class TurboBotService extends AccessibilityService {
                 needDezoom = !pr;      // PR.SOCIAL : pas de pincement preventif, seulement une nouvelle lecture
                 log("Aucune action depuis 20 s : relance (" + (pr ? "nouvelle lecture" : "dézoom puis nouvelle lecture") + ")");
                 pushEvent("Aucune action depuis 20 s : relance");
+            }
+            // Recuperation progressive : l'ecran n'a PAS change depuis 30 s (hors Instagram) -> on monte d'un cran a chaque fois
+            if (!Rules.IG_PKG.equals(pkg) && nextSeenAt == 0L && now - lastProgressAt > 30000 && now - lastStuckAt > 20000) {
+                lastStuckAt = now;
+                stuckLevel++;
+                actPending = false;
+                logSample("blocage " + stuckLevel, s);
+                pushEvent("Écran figé : récupération " + ((stuckLevel - 1) % 4 + 1) + "/4");
+                switch ((stuckLevel - 1) % 4) {
+                    case 0: {
+                        Item tab = findTasksTab(s);
+                        if (tab != null) { setStatus("Récupération : onglet Tâches"); clickWeb(tab); return 1500; }
+                        break;
+                    }
+                    case 1:
+                        setStatus("Récupération : touche Retour");
+                        performGlobalAction(GLOBAL_ACTION_BACK);
+                        markAct(1500);
+                        return 1500;
+                    case 2:
+                        setStatus("Récupération : réouverture de " + prefs.siteName());
+                        launchSiteApp(prefs.browserPkg());
+                        return 2000;
+                    default:
+                        setStatus("Récupération : nouvelle tâche");
+                        resetTask();
+                        skipHandles.clear();
+                        return 1000;
+                }
             }
             // Nouvelle page (retour d'une autre appli, ou changement d'ecran de tache) : dezoom AVANT de lire / agir
             int scrKind = s.has(NEXT) ? 3 : s.has(VERIFY) ? 2 : s.has(START) ? 1 : s.has(CONFIRM_CANCEL) ? 4 : 0;
@@ -483,6 +512,7 @@ public class TurboBotService extends AccessibilityService {
                 long zr = fixZoomIfNeeded(s, now);
                 if (zr > 0) return zr;
                 tabScroll = 0;
+                igBacks = 0;
                 return stepSite(s);
             }
             if (tabSw && !pr) return stepTabSwitcher(s);
@@ -502,7 +532,7 @@ public class TurboBotService extends AccessibilityService {
     private boolean hostKindOk(String pkg) {
         if (pkg.isEmpty() || Rules.IG_PKG.equals(pkg) || pkg.equals(getPackageName())) return false;
         if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher")) return false;
-        return pr ? !Rules.isKnownBrowser(pkg) : Rules.isKnownBrowser(pkg);
+        return true;   // une PWA (WebAPK) s'affiche dans le paquet de Chrome : c'est le CONTENU qui decide du site
     }
 
     private boolean autoPkgOk(String pkg) {
@@ -755,7 +785,18 @@ public class TurboBotService extends AccessibilityService {
             taskHandle = rowH;
             setPhase(0);
             setStatus(pr && !rowH.isEmpty() ? "Ouverture de la tâche @" + rowH : "Ouverture d'une tâche…");
-            clickWeb(best);
+            String rk = best.t + "@" + best.r.top;
+            if (rk.equals(lastRowKey)) rowTries++; else { lastRowKey = rk; rowTries = 1; }
+            Item target = best;
+            if (rowTries >= 3) {
+                // La ligne ne reagit pas au toucher du titre : on touche le montant (€ / $) de la meme ligne
+                for (Item x : s.items) {
+                    if (x.t.isEmpty() || !x.t.matches(".*(\\d[,.]\\d+\\s*[€$]|[€$]\\s*\\d[,.]?\\d*).*")) continue;
+                    if (Math.abs(x.r.centerY() - best.r.centerY()) < best.r.height() * 2 + 40) { target = x; break; }
+                }
+                if (rowTries >= 6) rowTries = 0;
+            }
+            clickWeb(target);
             return 900;
         }
 
@@ -821,7 +862,8 @@ public class TurboBotService extends AccessibilityService {
         if (x != null) clickWeb(x); else tap(sc[0] * 0.5f, sc[1] * 0.20f);
     }
 
-    private int softRetries;
+    private int softRetries, stuckLevel;
+    private long lastStuckAt;
 
     /**
      * On n'annule JAMAIS une tache connue : on refait le cycle (lien -> Instagram -> verifier).
@@ -1304,11 +1346,28 @@ public class TurboBotService extends AccessibilityService {
         int[] sc = screen();
         Item tab = null;
         for (Item x : s.items) {
-            if (x.t.isEmpty() || !Rules.isTasksTab(x.t) || x.clk == null) continue;
+            if (x.t.isEmpty() || !Rules.isTasksTab(x.t)) continue;
             if (x.r.centerY() < sc[1] * 0.80f) continue;
             if (tab == null || x.r.centerY() > tab.r.centerY()) tab = x;
         }
-        return tab;
+        if (tab != null) return tab;
+        // Repli : « Tâches » est le 2e des 5 onglets du bas : on le deduit de « Mes tâches » (3e) et « Portefeuille » (4e)
+        Item mes = null, port = null;
+        for (Item x : s.items) {
+            if (x.t.isEmpty() || x.r.centerY() < sc[1] * 0.80f) continue;
+            if (x.t.equals("mes tâches") || x.t.equals("mes taches")) mes = x;
+            else if (x.t.equals("portefeuille")) port = x;
+        }
+        if (mes != null && port != null && port.r.centerX() > mes.r.centerX()) {
+            int dx = port.r.centerX() - mes.r.centerX();
+            Item f = new Item();
+            f.t = "tâches";
+            f.raw = "Tâches";
+            int cx = mes.r.centerX() - dx, cy = mes.r.centerY();
+            f.r.set(cx - 40, cy - 40, cx + 40, cy + 40);
+            return f;
+        }
+        return null;
     }
 
     private long stepElsewhere(String pkg, Screen s, boolean otherSite) {
@@ -1319,7 +1378,7 @@ public class TurboBotService extends AccessibilityService {
         boolean igWeb = s.has(OPEN_IG) || s.has(IG_URL);
 
         // Page web Instagram dans Chrome (« Découvrez le profil complet dans l'application ») : on ouvre l'appli, sauf au retour
-        if (browserPkg && !returning && s.has(OPEN_IG) && (waitingIg || now - linkAt < 90000)) {
+        if (browserPkg && !returning && s.has(OPEN_IG)) {
             Item o = null;
             for (Item x : s.items) {
                 if (x.t.equals("ouvrir instagram") || x.t.equals("open instagram")) { o = x; break; }
@@ -1344,6 +1403,23 @@ public class TurboBotService extends AccessibilityService {
                 setStatus("Retour effectué, chargement de " + prefs.siteName() + "…");
                 if (returnWait == 6) logSample("retour", s);
                 if (returnWait < 9) return 1000;
+            }
+            if (browserPkg && igWeb && igBacks < 3 && now - lastBackAt > 2500) {
+                // Page web Instagram (onglet / fenetre Chrome) restee ouverte : on la ferme avec « Retour »
+                igBacks++;
+                lastBackAt = now;
+                setStatus("Fermeture de la page web Instagram…");
+                pushEvent("Retour : fermeture de la page Instagram");
+                int[] scx = screen();
+                Item xBtn = null;
+                for (Item x : s.items) {
+                    if (x.r.centerY() > scx[1] * 0.12f || x.r.centerX() > scx[0] * 0.25f) continue;
+                    if (x.t.equals("fermer") || x.t.equals("close") || x.t.equals("fermer l'onglet") || x.t.equals("x") || x.t.equals("\u00d7")) { xBtn = x; break; }
+                }
+                if (xBtn != null && igBacks == 1) { clickWeb(xBtn); return 1500; }     // la croix X en haut a gauche
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                markAct(2000);
+                return 1500;
             }
             if (pkg.equals(bp) || browserPkg) {
                 returnWait++;
@@ -1443,7 +1519,7 @@ public class TurboBotService extends AccessibilityService {
         Item num = null;
         for (Item x : s.items) {
             if (x.t.isEmpty()) continue;
-            if (x.r.centerY() > sc[1] * 0.13f) continue;
+            if (x.r.centerY() > sc[1] * 0.105f) continue;     // barre Chrome seulement (pas les pastilles de la page)
             if (Rules.isTabButtonDesc(x.t)) return x;
             if (x.t.matches("\\d{1,3}") && x.r.centerX() > sc[0] * 0.5f && (num == null || x.r.centerX() > num.r.centerX())) num = x;
         }
@@ -1491,7 +1567,10 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private long lastTabAt;
-    private int noTabTicks, tabScroll, tabSwRounds;
+    private String lastRowKey = "";
+    private int rowTries;
+    private int noTabTicks, tabScroll, tabSwRounds, igBacks;
+    private long lastBackAt;
     private long lastRecoverAt, lastIgOpenAt;
 
     /**
