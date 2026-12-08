@@ -148,3 +148,6 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 
 ### 1.4.13
 - Turbo : ordre de touche du lien Instagram (noeud, centre du texte, icone, points voisins) ; texte HUD fidele ; echantillon dans le Journal si le lien est introuvable.
+- Vérifier jamais pressé sans visite réelle d Instagram depuis Commencer.
+- Bug J aime : « J aime déjà » n etait pas reconnu comme deja aime -> le bot re-cliquait (unlike). Corrige.
+- Turbo : plus de pincement preventif a chaque changement de page ; réveil de la page si « Sans réaction ».

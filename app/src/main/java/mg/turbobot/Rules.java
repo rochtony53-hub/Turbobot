@@ -51,12 +51,13 @@ final class Rules {
     /** Bouton coeur d'Instagram pas encore aime. */
     static boolean isLikeBtn(String t) {
         if (t.isEmpty() || t.length() > 22) return false;
-        if (t.contains("n'aime plus") || t.contains("unlike") || t.contains("aimé")) return false;
+        if (t.contains("n'aime plus") || t.contains("unlike") || t.contains("aimé") || t.contains("déjà") || t.contains("deja")
+                || t.contains("already") || t.equals("liked")) return false;
         return t.equals("j'aime") || t.equals("like") || t.equals("aimer") || t.startsWith("j'aime ") || t.startsWith("like ");
     }
 
     static boolean isLikedIg(String t) {
-        return t.contains("n'aime plus") || t.contains("unlike") || t.equals("aimé") || t.equals("aimé(e)")
+        return t.contains("n'aime plus") || t.contains("unlike") || t.contains("j'aime déjà") || t.contains("déjà aimé") || t.equals("aimé") || t.equals("aimé(e)")
                 || t.equals("liked") || t.contains("vous aimez");
     }
     static boolean isStart(String t) { return t.startsWith("commencer") && t.length() <= 30; }

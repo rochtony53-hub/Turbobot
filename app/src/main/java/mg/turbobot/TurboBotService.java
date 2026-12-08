@@ -108,6 +108,7 @@ public class TurboBotService extends AccessibilityService {
     private final java.util.HashSet<String> skipHandles = new java.util.HashSet<>();
 
     // Etat de la tache en cours
+    private boolean igVisited;       // Instagram reellement ouvert depuis « Commencer »
     private boolean followDone;      // Suivre effectue (ou deja suivi) : il faut verifier
     private boolean followClicked;
     private boolean failedLink;      // lien/profil inutilisable : declarer "le lien ne marche pas"
@@ -334,6 +335,7 @@ public class TurboBotService extends AccessibilityService {
     private void resetTask() {
         softRetries = 0;
         followDone = false;
+        igVisited = false;
         followClicked = false;
         failedLink = false;
         waitingIg = false;
@@ -442,7 +444,7 @@ public class TurboBotService extends AccessibilityService {
             if (inBrowser && nextSeenAt == 0L && now - Math.max(lastProgressAt, lastGestureAt) > 20000 && now - lastWatchdogAt > 20000) {
                 lastWatchdogAt = now;
                 actPending = false;
-                needDezoom = !pr;      // PR.SOCIAL : pas de pincement preventif, seulement une nouvelle lecture
+                needDezoom = false;      // PR.SOCIAL : pas de pincement preventif, seulement une nouvelle lecture
                 log("Aucune action depuis 20 s : relance (" + (pr ? "nouvelle lecture" : "dézoom puis nouvelle lecture") + ")");
                 pushEvent("Aucune action depuis 20 s : relance");
             }
@@ -479,7 +481,7 @@ public class TurboBotService extends AccessibilityService {
             int scrKind = s.has(NEXT) ? 3 : s.has(VERIFY) ? 2 : s.has(START) ? 1 : s.has(CONFIRM_CANCEL) ? 4 : 0;
             if (inBrowser && !pr) {
                 boolean pkgChanged = !lastPkgSeen.equals(pkg);
-                if (pkgChanged || scrKind != lastScreenKind) {
+                if (false && (pkgChanged || scrKind != lastScreenKind)) {   // v1.4.13 : plus de pincement preventif (comme PR) ; fixZoomIfNeeded corrige un vrai zoom
                     needDezoom = true;
                     dezoomLeft = (pkgChanged || lastScreenKind == 3) ? 2 : 1;   // apres Instagram / Tache suivante : 2 pincements
                 }
@@ -507,6 +509,13 @@ public class TurboBotService extends AccessibilityService {
                 actPending = false;               // pas de reaction : nouvel essai (autre methode)
                 log("Sans réaction, nouvel essai");
                 pushEvent("Sans réaction : nouvel essai");
+                if (!pr && inBrowser && !gestureBusy) {
+                    // Chrome n'a pas mis a jour son arbre d'acces : un petit defilement le reveille, puis on relit avant de retaper
+                    int[] scw = screen();
+                    swipe(scw[0] * 0.5f, scw[1] * 0.64f, scw[0] * 0.5f, scw[1] * 0.56f);
+                    log("Réveil de la page (petit défilement)");
+                    return 900;
+                }
             }
             if (stableCount < 2) return 250;      // l'ecran bouge encore (animation) : on attend qu'il soit stable
             if (Rules.IG_PKG.equals(pkg)) return stepInstagram(s);
@@ -624,6 +633,10 @@ public class TurboBotService extends AccessibilityService {
             if (k != 0) curKind = k;
             if (curKind == 0) return cancelTask(s, "tâche inconnue");
             if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
+            if (followDone && !igVisited) {
+                followDone = false;
+                log("Vérifier ignoré : Instagram pas encore ouvert pour cette tâche");
+            }
             if (followDone) {
                 setPhase(3);
                 if (s.has(TOOFAST)) {
@@ -773,7 +786,7 @@ public class TurboBotService extends AccessibilityService {
             if (cont != null) {
                 idleTicks = 0;
                 noRowTicks = 0;
-                setPhase(followDone ? 3 : 1);
+                setPhase(followDone && igVisited ? 3 : 1);
                 setStatus("Page actualisée : « Continuer » la tâche en cours");
                 clickWeb(cont);
                 return 1100;
@@ -909,6 +922,7 @@ public class TurboBotService extends AccessibilityService {
         log("Reprise de la tâche (" + softRetries + "/3) : " + why);
         pushEvent("Reprise : " + why);
         followDone = false;
+        igVisited = false;
         followClicked = false;
         failedLink = false;
         abortTask = false;
@@ -1264,6 +1278,7 @@ public class TurboBotService extends AccessibilityService {
 
     private long stepInstagram(Screen s) {
         igTicks++;
+        igVisited = true;
         setPhase(2);
         intentLaunchedAt = 0L;   // Instagram est bien au premier plan
         waitingIg = false;
