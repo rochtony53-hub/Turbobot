@@ -332,6 +332,7 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private void resetTask() {
+        softRetries = 0;
         followDone = false;
         followClicked = false;
         failedLink = false;
@@ -812,8 +813,41 @@ public class TurboBotService extends AccessibilityService {
         if (x != null) clickWeb(x); else tap(sc[0] * 0.5f, sc[1] * 0.20f);
     }
 
-    /** Annule proprement la tache : "Annuler la tache" puis "Oui, l'annuler". */
+    private int softRetries;
+
+    /**
+     * On n'annule JAMAIS une tache connue : on refait le cycle (lien -> Instagram -> verifier).
+     * Seule une tache inconnue est annulee ; derniere extremite apres 3 reprises complètes.
+     */
     private long cancelTask(Screen s, String why) {
+        if (curKind == 0 || softRetries >= 3) return hardCancel(s, why);
+        softRetries++;
+        log("Reprise de la tâche (" + softRetries + "/3) : " + why);
+        pushEvent("Reprise : " + why);
+        followDone = false;
+        followClicked = false;
+        failedLink = false;
+        abortTask = false;
+        waitingIg = false;
+        linkAt = 0L;
+        linkTries = 0;
+        linkWait = 0;
+        verifyTries = 0;
+        intentTries = 0;
+        intentBroken = false;
+        intentLaunchedAt = 0L;
+        followRetries = 0;
+        igTicks = 0;
+        linkSeenAt = 0L;
+        linkUnstable = 0;
+        igSince = 0L;
+        intent = 0;
+        setPhase(1);
+        return 1500;
+    }
+
+    /** Annule proprement la tache : "Annuler la tache" puis "Oui, l'annuler". */
+    private long hardCancel(Screen s, String why) {
         log("Annulation de la tâche : " + why);
         pushEvent("Annulation : " + why);
         intent = 1;

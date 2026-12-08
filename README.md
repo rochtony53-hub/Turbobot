@@ -102,3 +102,7 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Page web Instagram : « Ouvrir Instagram » touché automatiquement.
 - Bandeau « Tâche en cours / Continuer » géré sur les deux sites ; bandeau exclu des lignes de tâches Turbo.
 - Navigation par la barre du bas (onglet Tâches) sur les deux sites ; menu « Plus » refermé, « Déconnexion » jamais touché.
+
+## v1.4.2
+- Nouvelle icône TurboPR.
+- Plus aucune annulation de tâche connue : en cas de problème, reprise du cycle (lien -> Instagram -> vérifier) ; seules les tâches inconnues sont annulées.
