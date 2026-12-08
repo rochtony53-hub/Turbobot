@@ -435,6 +435,8 @@ public class TurboBotService extends AccessibilityService {
                 log("Application du site mémorisée : " + pkg);
             }
             boolean ours = !tabSw && hostOk && ((sameSite && !otherSite) || (!hasT && !hasP && s.has(SHARED) && pkg.equals(prefs.browserPkg())));
+            // Chrome met 2 a 5 s a reconstruire la page apres un changement d'onglet : « non reconnu » ne vaut pas « mauvaise page »
+            if (ours || tabSw) notOursSince = 0L; else if (notOursSince == 0L) notOursSince = now;
             boolean inBrowser = pkg.equals(prefs.browserPkg()) || ours;
             // Chien de garde : rien ne s'est passe depuis 20 s sur la page web -> on relance (dezoom puis relecture)
             if (inBrowser && nextSeenAt == 0L && now - Math.max(lastProgressAt, lastGestureAt) > 20000 && now - lastWatchdogAt > 20000) {
@@ -1409,6 +1411,12 @@ public class TurboBotService extends AccessibilityService {
             return 800;
         }
 
+        // Page du navigateur pas (encore) reconnue, sans preuve que ce soit un autre site : on laisse 7 s a la page pour se lire
+        if ((pkg.equals(bp) || browserPkg) && !igWeb && !otherSite && notOursSince != 0L && now - notOursSince < 7000) {
+            setStatus("Lecture de la page " + prefs.siteName() + "…");
+            return 800;
+        }
+
         if (returning) {
             if (pkg.equals(bp) && !igWeb && !otherSite) {
                 // Navigateur au premier plan, page pas encore lisible : on laisse le temps de charger
@@ -1586,6 +1594,7 @@ public class TurboBotService extends AccessibilityService {
 
     private long lastTabAt;
     private int pageClicks, diagSeen;
+    private long notOursSince;
 
     /** Pied de liste « 1–10 sur 74 » : fleche « page suivante » (la plus a droite) ; apres 3 essais sans effet, la fleche de gauche. */
     private boolean clickNextPage(Screen s) {

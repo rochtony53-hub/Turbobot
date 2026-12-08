@@ -133,3 +133,6 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - « Afficher d'autres tâches » / « Réessayer » touchés (la tâche déjà envoyée est ignorée).
 - Liste épuisée : flèche « page suivante » du pied de liste (1–10 sur N).
 - Diagnostic : page non reconnue -> aperçu des textes lus affiché dans le panneau.
+
+## v1.4.10
+- Turbo : boucle « page Tâches -> liste des onglets -> page Tâches ». Une page non reconnue pendant moins de 7 s (Chrome reconstruit la page) ne déclenche plus la recherche d'onglet.
