@@ -106,3 +106,7 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 ## v1.4.2
 - Nouvelle icône TurboPR.
 - Plus aucune annulation de tâche connue : en cas de problème, reprise du cycle (lien -> Instagram -> vérifier) ; seules les tâches inconnues sont annulées.
+
+## v1.4.3
+- Correctif : le bouton « + / Nouvel onglet » de Chrome faisait croire à la grille des onglets (le robot défilait au lieu de toucher les tâches).
+- PR.SOCIAL : la PWA est reconnue même si une ancienne application était mémorisée.

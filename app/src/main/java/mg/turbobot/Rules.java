@@ -177,9 +177,9 @@ final class Rules {
 
     /** Fenetre de choix d'onglets de Chrome (grille des onglets). */
     static boolean isTabSwitcher(String t) {
-        return t.contains("rechercher dans vos onglets") || t.contains("fermer l'onglet") || t.startsWith("close tab")
-                || t.contains("search your tabs") || t.equals("nouvel onglet") || t.equals("new tab")
-                || t.startsWith("fermer tous les onglets") || t.contains("onglets incognito");
+        // « Nouvel onglet » (bouton + de la barre Chrome) est present sur TOUTES les pages : ne surtout pas l'utiliser ici
+        return t.contains("rechercher dans vos onglets") || t.startsWith("fermer l'onglet") || t.startsWith("close tab")
+                || t.contains("search your tabs");
     }
 
     /** Bouton « Ouvrir Instagram » / « Ouvrir l'application » de la page web Instagram. */

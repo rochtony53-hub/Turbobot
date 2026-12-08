@@ -429,11 +429,12 @@ public class TurboBotService extends AccessibilityService {
             boolean hasT = s.has(T_ONLY), hasP = s.has(P_ONLY);
             boolean sameSite = pr ? hasP : hasT;
             boolean otherSite = pr ? hasT : hasP;
-            if (!tabSw && sameSite && !otherSite && !pkg.equals(prefs.browserPkg()) && autoPkgOk(pkg)) {
+            boolean hostOk = pkg.equals(prefs.browserPkg()) || hostKindOk(pkg);
+            if (!tabSw && sameSite && !otherSite && !pkg.equals(prefs.browserPkg()) && hostOk && autoPkgOk(pkg)) {
                 prefs.setBrowserPkg(pkg);
                 log("Application du site mémorisée : " + pkg);
             }
-            boolean ours = !tabSw && pkg.equals(prefs.browserPkg()) && ((sameSite && !otherSite) || (!hasT && !hasP && s.has(SHARED)));
+            boolean ours = !tabSw && hostOk && ((sameSite && !otherSite) || (!hasT && !hasP && s.has(SHARED) && pkg.equals(prefs.browserPkg())));
             boolean inBrowser = pkg.equals(prefs.browserPkg()) || ours;
             // Chien de garde : rien ne s'est passe depuis 20 s sur la page web -> on relance (dezoom puis relecture)
             if (inBrowser && nextSeenAt == 0L && now - Math.max(lastProgressAt, lastGestureAt) > 20000 && now - lastWatchdogAt > 20000) {
@@ -497,6 +498,13 @@ public class TurboBotService extends AccessibilityService {
     // =====================================================================
 
     /** Reconnaissance de la page selon le site choisi. */
+    /** Le paquet est du bon type pour le site choisi : PR.SOCIAL = appli PWA (pas un navigateur), Turbo = navigateur. */
+    private boolean hostKindOk(String pkg) {
+        if (pkg.isEmpty() || Rules.IG_PKG.equals(pkg) || pkg.equals(getPackageName())) return false;
+        if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher")) return false;
+        return pr ? !Rules.isKnownBrowser(pkg) : Rules.isKnownBrowser(pkg);
+    }
+
     private boolean autoPkgOk(String pkg) {
         if (pkg.isEmpty() || Rules.IG_PKG.equals(pkg) || pkg.equals(getPackageName()) || prefs.browserManual()) return false;
         if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher")) return false;
