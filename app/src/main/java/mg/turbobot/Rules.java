@@ -15,13 +15,20 @@ final class Rules {
     }
 
     static boolean isNext(String t) { return t.startsWith("tâche suivante") || t.startsWith("tache suivante"); }
-    static boolean isVerify(String t) { return (t.startsWith("vérifier mon") || t.startsWith("verifier mon")) && t.length() <= 40; }
+    static boolean isVerify(String t) {
+        return ((t.startsWith("vérifier mon") || t.startsWith("verifier mon")) && t.length() <= 40)
+                || t.equals("revérifier") || t.equals("reverifier") || t.equals("re-vérifier");
+    }
+
+    /** Avertissement PR.SOCIAL « Un peu trop vite : patientez quelques secondes puis vérifiez de nouveau ». */
+    static boolean isTooFast(String t) { return t.startsWith("un peu trop vite"); }
 
     /** 1 = abonnement, 2 = like, 0 = autre tache (inconnue). Depuis un texte de la fenetre de tache. */
     static int kindOf(String t) {
         if (t.contains("abonne-toi") || t.contains("confirme ton abonnement") || t.contains("mon abonnement")
                 || t.contains("confirmez votre abonnement") || t.contains("suivez-le")) return 1;
-        if (t.contains("like-la") || t.contains("confirme ton like") || t.contains("mon like")) return 2;
+        if (t.contains("like-la") || t.contains("confirme ton like") || t.contains("mon like")
+                || t.contains("aimez-la") || t.contains("confirmez votre j'aime") || t.contains("mon j'aime")) return 2;
         return 0;
     }
 
@@ -154,7 +161,7 @@ final class Rules {
     static boolean isPrOnly(String t) {
         return isPrRowTitle(t) || isPrPlaces(t) || t.startsWith("le lien ne fonctionne pas")
                 || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre") || t.startsWith("nous vérifions")
-                || t.startsWith("la récompense est ajoutée") || t.equals("les mieux payées") || t.equals("accueil")
+                || t.startsWith("la récompense est ajoutée") || t.equals("les mieux payées")
                 || t.matches(".*\\d+ tâches sur \\d+ réseaux.*") || t.contains("tâches \u00b7 @") || t.contains("taches \u00b7 @")
                 || t.startsWith("se déconnecter") || t.equals("parrainage") || t.equals("classement")
                 || t.startsWith("pr.social");
@@ -215,7 +222,7 @@ final class Rules {
     // =====================================================================
 
     /** Titre d'une ligne de la liste : « Abonnement sur Instagram ». */
-    static boolean isPrRowTitle(String t) { return t.startsWith("abonnement sur instagram"); }
+    static boolean isPrRowTitle(String t) { return t.startsWith("abonnement sur instagram") || t.startsWith("j'aime sur instagram"); }
 
     /** Sous-titre d'une vraie tache de la liste : « @compte · places : 22,000 » (les lignes de l'historique n'ont pas « places : »). */
     static boolean isPrPlaces(String t) { return t.matches(".*places\\s*:\\s*\\d.*"); }

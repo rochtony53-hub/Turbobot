@@ -626,6 +626,15 @@ public class TurboBotService extends AccessibilityService {
             if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
             if (followDone) {
                 setPhase(3);
+                if (s.has(TOOFAST)) {
+                    long tn = SystemClock.uptimeMillis();
+                    if (tooFastAt == 0L) tooFastAt = tn;
+                    if (tn - tooFastAt < 6500) {
+                        setStatus("« Un peu trop vite » : attente avant de revérifier…");
+                        return 600;
+                    }
+                    tooFastAt = 0L;
+                }
                 verifyTries++;
                 if (verifyTries > 4) return cancelTask(s, "vérification sans résultat après 4 essais");
                 setStatus("Vérification… (essai " + verifyTries + "/4)");
@@ -666,13 +675,14 @@ public class TurboBotService extends AccessibilityService {
                 // Le @compte a suivre est lu dans la fenetre (jamais le « COMPTE » = notre propre compte).
                 String h = prSheetHandle(s);
                 if (!h.isEmpty()) taskHandle = h;
-                if (!taskHandle.isEmpty()) {
-                    if (taskHandle.equals(lastStartKey)) startTries++; else { lastStartKey = taskHandle; startTries = 1; }
+                String stKey = !taskHandle.isEmpty() ? taskHandle : rowKeyL;
+                if (!stKey.isEmpty()) {
+                    if (stKey.equals(lastStartKey)) startTries++; else { lastStartKey = stKey; startTries = 1; }
                     if (startTries > 3) {
                         // « Commencer » ne fait rien (plus de places, tache prise...) : on ferme et on ignore cette tache
-                        skipHandles.add(taskHandle);
-                        log("« Commencer » sans effet sur @" + taskHandle + " : tâche ignorée");
-                        pushEvent("@" + taskHandle + " indisponible : ignorée");
+                        skipHandles.add(stKey);
+                        log("« Commencer » sans effet sur " + stKey + " : tâche ignorée");
+                        pushEvent(stKey + " indisponible : ignorée");
                         startTries = 0;
                         lastStartKey = "";
                         resetTask();
@@ -830,6 +840,14 @@ public class TurboBotService extends AccessibilityService {
             noTabTicks++;
             setStatus(prefs.siteName() + " : onglet Tâches introuvable…");
             if (noTabTicks == 3) logSample("page", s);
+            if (noTabTicks == 2 || (noTabTicks >= 5 && noTabTicks % 3 == 2)) {
+                // Contenu de la page non expose par Chrome : un petit defilement le reveille
+                int[] sc1 = screen();
+                if ((noTabTicks / 3) % 2 == 0) swipe(sc1[0] * 0.5f, sc1[1] * 0.62f, sc1[0] * 0.5f, sc1[1] * 0.48f);
+                else swipe(sc1[0] * 0.5f, sc1[1] * 0.48f, sc1[0] * 0.5f, sc1[1] * 0.62f);
+                setStatus(prefs.siteName() + " : lecture de la page (défilement)…");
+                return 1200;
+            }
             if (noTabTicks >= 4 && noTabTicks % 4 == 0) {
                 int[] sc1 = screen();
                 tap(sc1[0] * 0.5f, sc1[1] * 0.17f);     // ferme une fenetre ouverte par erreur (zone sombre)
@@ -1148,7 +1166,7 @@ public class TurboBotService extends AccessibilityService {
         int[] sc = screen();
         float k = sc[0] / 1080f;
         Item best = null;
-        String bestH = "";
+        String bestH = "", bestL = "";
         for (Item x : s.items) {
             if (!Rules.isPrRowTitle(x.t)) continue;
             if (x.r.top <= sc[1] * 0.10f || x.r.centerY() > sc[1] * 0.86f) continue;
@@ -1164,10 +1182,22 @@ public class TurboBotService extends AccessibilityService {
                 if (h.isEmpty()) h = Rules.prHandleOf(y.t);
             }
             if (!places) continue;
+            String lk = "";
+            if (h.isEmpty()) {
+                // « J'aime sur Instagram » : pas de @compte, on identifie la ligne par son nombre de places
+                for (Item y : s.items) {
+                    if (y == x || !Rules.isPrPlaces(y.t)) continue;
+                    if (Math.abs(y.r.centerY() - x.r.centerY()) > 110 * k) continue;
+                    lk = "#" + y.t.replaceAll("[^0-9]", "");
+                    break;
+                }
+                if (skipHandles.contains(lk)) continue;
+            }
             if (!h.isEmpty() && (h.equals(ownHandle) || skipHandles.contains(h))) continue;
-            if (best == null || x.r.top < best.r.top) { best = x; bestH = h; }
+            if (best == null || x.r.top < best.r.top) { best = x; bestH = h; bestL = lk; }
         }
         rowHandle = bestH;
+        rowKeyL = bestL;
         return best;
     }
 
@@ -1594,7 +1624,8 @@ public class TurboBotService extends AccessibilityService {
 
     private long lastTabAt;
     private int pageClicks, diagSeen;
-    private long notOursSince;
+    private long notOursSince, tooFastAt;
+    private String rowKeyL = "";
 
     /** Pied de liste « 1–10 sur 74 » : fleche « page suivante » (la plus a droite) ; apres 3 essais sans effet, la fleche de gauche. */
     private boolean clickNextPage(Screen s) {
@@ -1803,6 +1834,7 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred LINK = new Pred() { public boolean ok(String t) { return Rules.isLinkText(t); } };
     private static final Pred BROKEN = new Pred() { public boolean ok(String t) { return Rules.isBrokenLink(t); } };
     private static final Pred CANCEL = new Pred() { public boolean ok(String t) { return Rules.isCancelTask(t); } };
+    private static final Pred TOOFAST = new Pred() { public boolean ok(String t) { return Rules.isTooFast(t); } };
     private static final Pred RETRY = new Pred() { public boolean ok(String t) { return Rules.isRetryBtn(t); } };
     private static final Pred T_ONLY = new Pred() { public boolean ok(String t) { return Rules.isTurboOnly(t); } };
     private static final Pred P_ONLY = new Pred() { public boolean ok(String t) { return Rules.isPrOnly(t); } };

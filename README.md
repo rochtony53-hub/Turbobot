@@ -136,3 +136,12 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 
 ## v1.4.10
 - Turbo : boucle « page Tâches -> liste des onglets -> page Tâches ». Une page non reconnue pendant moins de 7 s (Chrome reconstruit la page) ne déclenche plus la recherche d'onglet.
+
+## v1.4.11
+- Icône : logo entier dans la zone sûre (rien de coupé).
+- PR.SOCIAL : tâches « J'aime sur Instagram », bouton « Revérifier », avertissement « Un peu trop vite » (attente 6 s avant de revérifier).
+- Turbo : si Chrome n'expose pas le contenu de la page, petit défilement pour le réveiller (au lieu de chercher l'onglet).
+
+## v1.4.12
+- Turbo : le bouton « Accueil » de la barre Chrome était pris pour un texte PR.SOCIAL (le robot croyait être sur un autre site et cherchait l'onglet). Corrigé.
+- Logo du robot dans l'application = icône installée.
