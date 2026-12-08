@@ -962,6 +962,7 @@ public class TurboBotService extends AccessibilityService {
                     return 800;
                 }
             }
+            if (linkWait == 3) logSample("Lien introuvable", s);
             if (linkWait > 6) return cancelTask(s, "lien introuvable");
             return 1000;
         }
@@ -1045,12 +1046,26 @@ public class TurboBotService extends AccessibilityService {
             if (k == 0 && icon != null) click(icon);
             else if (k <= 2) tapLong(link.r.left + link.r.width() * (k == 0 ? 0.5f : prx[k]), cy);
             else tapLong(Math.min(right + w * prx[k], w * 0.82f), cy);
-        } else if (k == 0 && icon != null) click(icon);
-        else tapLong(right + w * sweep[k], cy);
+        } else {
+            // TurboAbonnes : on essaie dans l'ordre le noeud du lien (ACTION_CLICK), le centre du texte, l'icone, puis des points voisins.
+            float tl = link.r.left, tw = Math.max(link.r.width(), 1f);
+            switch (k) {
+                case 0:
+                    if (icon != null) click(icon);
+                    else if (link.clk != null) click(link);
+                    else tapLong(tl + tw * 0.5f, cy);
+                    break;
+                case 1: tapLong(tl + Math.min(tw, right - tl) * 0.5f, cy); break;
+                case 2: tapLong(right + w * 0.034f, cy); break;
+                case 3: if (link.clk != null) click(link); else tapLong(tl + tw * 0.3f, cy); break;
+                case 4: tapLong(right + w * 0.026f, cy); break;
+                default: tapLong(right + w * 0.043f, cy); break;
+            }
+        }
         if (tapRefused) { tapRefused = false; return 300; }   // point dangereux : on passe a la methode suivante
         markAct(4500);
         log("Lien : essai " + linkTries + " sur « " + Rules.clip(link.t, 34) + " »");
-        setStatus("Ouverture d'Instagram… (essai " + linkTries + ")");
+        setStatus("Je touche le lien Instagram (essai " + linkTries + ")");
         waitingIg = true;
         linkAt = now;
         return 500;

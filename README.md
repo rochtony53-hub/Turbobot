@@ -145,3 +145,6 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 ## v1.4.12
 - Turbo : le bouton « Accueil » de la barre Chrome était pris pour un texte PR.SOCIAL (le robot croyait être sur un autre site et cherchait l'onglet). Corrigé.
 - Logo du robot dans l'application = icône installée.
+
+### 1.4.13
+- Turbo : ordre de touche du lien Instagram (noeud, centre du texte, icone, points voisins) ; texte HUD fidele ; echantillon dans le Journal si le lien est introuvable.
