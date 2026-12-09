@@ -163,3 +163,7 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Panneau de mouvement + bouton ■ réunis en UN bloc flottant déplaçable (glisser) ; position mémorisée ; il s'écarte seul s'il gêne un appui.
 - Curseur « souris » : une flèche glisse vers chaque appui du robot et « clique » (désactivable dans Paramètres).
 - HUD plus réactif (rafraîchi toutes les 120 ms, « Tâche suivante… » affiché au moment du clic).
+
+### 1.5.1
+- Curseur souris : il suit maintenant TOUS les appuis (les appuis simples n'avaient pas de position -> il restait au centre) et les clics d'accessibilité.
+- ■ ARRÊT, II pause/▶ reprise et ×N vitesse (Prudent, Normal, Rapide, Turbo, Ultra Pro, en direct) sont DANS le panneau.

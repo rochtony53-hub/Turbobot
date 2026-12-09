@@ -535,7 +535,7 @@ public class MainActivity extends Activity {
         swl.leftMargin = dp(10);
         hrow.addView(sw, swl);
         hud.addView(hrow);
-        hud.addView(text("Le panneau et le bouton ■ forment un seul bloc : glissez-le où vous voulez. Un appui sur ■ arrête tout ; le bloc s'écarte seul s'il gêne un appui du robot.", 11, R.color.muted, false));
+        hud.addView(text("Tout est dans le panneau : II pause, ×N vitesse (Prudent à Ultra Pro, en direct) et ■ ARRÊT. Glissez le panneau où vous voulez ; il s'écarte seul s'il gêne un appui du robot.", 11, R.color.muted, false));
         LinearLayout crow = new LinearLayout(this);
         crow.setOrientation(LinearLayout.HORIZONTAL);
         crow.setGravity(Gravity.CENTER_VERTICAL);

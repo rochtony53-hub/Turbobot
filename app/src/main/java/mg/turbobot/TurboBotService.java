@@ -101,6 +101,7 @@ public class TurboBotService extends AccessibilityService {
     // Site (TurboAbonnes / PR.SOCIAL) et vitesse
     private boolean pr;
     private float speedF = 1f;
+    private boolean paused;
     private boolean noScaleNext;
     private String taskHandle = "";      // @compte a suivre (PR.SOCIAL), sans le @
     private String ownHandle = "";       // notre propre compte PR.SOCIAL (jamais ouvert)
@@ -217,6 +218,29 @@ public class TurboBotService extends AccessibilityService {
         hudRefresh(true);
     }
 
+    /** Pause / reprise (bouton du bloc flottant). */
+    private void togglePause() {
+        paused = !paused;
+        long now = SystemClock.uptimeMillis();
+        if (!paused) {
+            actPending = false;
+            lastProgressAt = now;
+            lastGestureAt = now;
+            lastWatchdogAt = now;
+        }
+        log(paused ? "Pause" : "Reprise");
+        pushEvent(paused ? "⏸ En pause : touchez ▶ pour reprendre" : "▶ Reprise");
+        hudRefresh(true);
+    }
+
+    /** Change la vitesse en direct (bouton du bloc flottant) ; memorisee aussi dans les parametres. */
+    private void setSpeedLevel(int lv) {
+        prefs.setSpeed(lv);
+        speedF = Prefs.speedFactor(prefs.speed());
+        pushEvent("Vitesse : " + Prefs.speedName(prefs.speed()) + " (×" + speedF + ")");
+        hudRefresh(true);
+    }
+
     private void setPhase(int p) {
         if (phase != p) {
             phase = p;
@@ -300,6 +324,7 @@ public class TurboBotService extends AccessibilityService {
         sessionStartMs = SystemClock.elapsedRealtime();
         showOverlay();
         status = "Démarrage…";
+        paused = false;
         log("Tâche activée : " + prefs.siteName() + ", vitesse " + Prefs.speedName(prefs.speed()) + " (x" + speedF + ")");
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, 800);
@@ -374,6 +399,12 @@ public class TurboBotService extends AccessibilityService {
 
     private void onTick() {
         if (!running) return;
+        if (paused) {            // PAUSE : on ne lit ni n'agit ; l'ecran reste allume et le bloc flottant reste actif
+            lastProgressAt = SystemClock.uptimeMillis();
+            hudRefresh(false);
+            handler.postDelayed(tick, 400);
+            return;
+        }
         long next;
         try {
             next = step();
@@ -2027,6 +2058,7 @@ public class TurboBotService extends AccessibilityService {
         boolean tapFirst = clickRepeat % 2 == 0;
         boolean ok = false;
         if (!tapFirst && it.clk != null) {
+            showCursor(it.r.centerX(), it.r.centerY(), it.r.centerX(), it.r.centerY(), Math.max(110L, Math.round(240 / Math.max(1f, speedF))), 0L, true);
             try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
             if (ok) markAct(2200);
         }
@@ -2061,6 +2093,7 @@ public class TurboBotService extends AccessibilityService {
         boolean ok = false;
         if (webRepeat % 2 == 1 && it.clk != null) {
             // Essais impairs : action d'accessibilité (precise, sans coordonnees)
+            showCursor(it.r.centerX(), it.r.centerY(), it.r.centerX(), it.r.centerY(), Math.max(110L, Math.round(240 / Math.max(1f, speedF))), 0L, true);
             try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
             log("Clic accessibilité « " + Rules.clip(it.t, 30) + " » : " + (ok ? "accepté" : "refusé"));
         } else {
@@ -2193,7 +2226,15 @@ public class TurboBotService extends AccessibilityService {
             try {
                 PathMeasure pm = new PathMeasure(p, false);
                 float[] a0 = new float[2], a1 = new float[2];
-                if (pm.getPosTan(0f, a0, null) && pm.getPosTan(pm.getLength(), a1, null)) {
+                boolean okPos = pm.getPosTan(0f, a0, null) && pm.getPosTan(pm.getLength(), a1, null);
+                if (!okPos) {   // simple appui (moveTo seul) : longueur nulle -> on prend le point du chemin
+                    android.graphics.RectF bb = new android.graphics.RectF();
+                    p.computeBounds(bb, true);
+                    a0[0] = a1[0] = bb.centerX();
+                    a0[1] = a1[1] = bb.centerY();
+                    okPos = true;
+                }
+                if (okPos) {
                     final long glide = Math.max(110L, Math.round(240 / Math.max(1f, speedF)));
                     showCursor(a0[0], a0[1], a1[0], a1[1], glide, durationMs, true);
                     gestureBusy = true;
@@ -2285,10 +2326,29 @@ public class TurboBotService extends AccessibilityService {
      * Bloc flottant UNIQUE et deplacable : panneau de mouvement + bouton rond ■ (arret) toujours ensemble.
      * On le glisse avec un doigt n'importe ou sur le panneau ; un simple appui sur ■ arrete le robot.
      */
+    private final ArrayList<View> ctlViews = new ArrayList<>();
+    private final ArrayList<Runnable> ctlActs = new ArrayList<>();
+    private TextView hudPauseTv, hudSpeedTv;
+    private LinearLayout hudSpeedRow;
+    private final TextView[] hudSpeedChips = new TextView[5];
+
+    private TextView hudButton(String label, int color, int borderColor, Runnable act) {
+        TextView b = hudText(label, 12f, color, true);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setBackground(rounded(0x33000000, 8, borderColor, 1));
+        b.setPadding(dp(8), 0, dp(8), 0);
+        ctlViews.add(b);
+        ctlActs.add(act);
+        return b;
+    }
+
     private void showOverlay() {
         if (stopBtn != null) return;
         final WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         hudAccent = pr ? 0xFFFF7A18 : 0xFF22E4FF;     // PR.SOCIAL : orange, TurboAbonnes : cyan
+        ctlViews.clear();
+        ctlActs.clear();
         try {
             final LinearLayout dock = new LinearLayout(this);
             dock.setOrientation(LinearLayout.HORIZONTAL);
@@ -2302,24 +2362,25 @@ public class TurboBotService extends AccessibilityService {
                     withHud = true;
                 } catch (Throwable t) {
                     hudPanel = null;
+                    ctlViews.clear();
+                    ctlActs.clear();
                     log("Panneau de mouvement indisponible : " + t.getMessage());
                 }
             }
-            final TextView stop = new TextView(this);
-            stop.setText("■");
-            stop.setTextColor(0xFFFF4D8D);
-            stop.setShadowLayer(dp(6), 0, 0, 0xFFFF2BD6);
-            stop.setTextSize(18);
-            stop.setGravity(Gravity.CENTER);
-            stop.setContentDescription("Arrêter TurboBot");
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(0xF20B1220);
-            bg.setStroke(dp(2), 0xFFFF2BD6);
-            stop.setBackground(bg);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(48), dp(48));
-            if (withHud) slp.leftMargin = dp(6);
-            dock.addView(stop, slp);
+            if (!withHud) {
+                // Panneau desactive dans les parametres : seul le bouton rond ■ reste
+                TextView stop = hudText("■", 18f, 0xFFFF4D8D, true);
+                stop.setGravity(Gravity.CENTER);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.OVAL);
+                bg.setColor(0xF20B1220);
+                bg.setStroke(dp(2), 0xFFFF2BD6);
+                stop.setBackground(bg);
+                stop.setContentDescription("Arrêter TurboBot");
+                ctlViews.add(stop);
+                ctlActs.add(new Runnable() { @Override public void run() { stopInternal("arrêt manuel (bouton flottant)"); } });
+                dock.addView(stop, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            }
 
             int sw = screen()[0];
             final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
@@ -2347,7 +2408,20 @@ public class TurboBotService extends AccessibilityService {
             dock.setOnTouchListener(new View.OnTouchListener() {
                 private float downX, downY;
                 private int startX, startY;
-                private boolean moved, onStop;
+                private boolean moved;
+                private int hit = -1;
+
+                private int controlAt(float rx, float ry) {
+                    int[] l = new int[2];
+                    int pad = dp(5);
+                    for (int i = 0; i < ctlViews.size(); i++) {
+                        View c = ctlViews.get(i);
+                        if (c.getVisibility() != View.VISIBLE) continue;
+                        c.getLocationOnScreen(l);
+                        if (rx >= l[0] - pad && rx <= l[0] + c.getWidth() + pad && ry >= l[1] - pad && ry <= l[1] + c.getHeight() + pad) return i;
+                    }
+                    return -1;
+                }
 
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     switch (e.getActionMasked()) {
@@ -2357,8 +2431,7 @@ public class TurboBotService extends AccessibilityService {
                             startX = lp.x;
                             startY = lp.y;
                             moved = false;
-                            onStop = e.getX() >= stop.getLeft() - dp(6) && e.getX() <= stop.getRight() + dp(6)
-                                    && e.getY() >= stop.getTop() - dp(6) && e.getY() <= stop.getBottom() + dp(6);
+                            hit = controlAt(downX, downY);
                             return true;
                         case MotionEvent.ACTION_MOVE: {
                             float dx = e.getRawX() - downX;
@@ -2375,10 +2448,9 @@ public class TurboBotService extends AccessibilityService {
                         case MotionEvent.ACTION_UP:
                             if (moved) {
                                 prefs.setDock(lp.x, lp.y);
-                            } else if (onStop) {
-                                handler.post(new Runnable() {
-                                    @Override public void run() { stopInternal("arrêt manuel (bouton flottant)"); }
-                                });
+                            } else if (hit >= 0 && hit < ctlActs.size()) {
+                                final Runnable act = ctlActs.get(hit);
+                                handler.post(act);
                             }
                             return true;
                         default:
@@ -2396,7 +2468,7 @@ public class TurboBotService extends AccessibilityService {
         hudRefresh(true);
     }
 
-    /** Panneau d'information (etape en cours, message, compteur). */
+    /** Panneau d'information + commandes (pause, vitesse, arret) : tout est DANS le panneau. */
     private View buildHudBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -2413,6 +2485,23 @@ public class TurboBotService extends AccessibilityService {
         top.addView(hudMode, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
         top.addView(hudCount, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        hudPauseTv = hudButton("II", 0xFFFFB020, 0xAAFFB020, new Runnable() { @Override public void run() { togglePause(); } });
+        hudSpeedTv = hudButton("×1", 0xFF22E4FF, 0xAA22E4FF, new Runnable() {
+            @Override public void run() {
+                if (hudSpeedRow != null) hudSpeedRow.setVisibility(hudSpeedRow.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                hudRefresh(true);
+            }
+        });
+        TextView stopTv = hudButton("■ ARRÊT", 0xFFFF4D8D, 0xFFFF2BD6, new Runnable() {
+            @Override public void run() { stopInternal("arrêt manuel (bouton flottant)"); }
+        });
+        stopTv.setContentDescription("Arrêter TurboBot");
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26));
+        bl.leftMargin = dp(6);
+        top.addView(hudPauseTv, bl);
+        top.addView(hudSpeedTv, bl);
+        top.addView(stopTv, bl);
         box.addView(top);
 
         LinearLayout steps = new LinearLayout(this);
@@ -2430,6 +2519,26 @@ public class TurboBotService extends AccessibilityService {
             hudSteps[i] = t;
         }
         box.addView(steps, slp0);
+
+        // Reglage de la vitesse (cache ; s'ouvre avec le bouton ×N)
+        hudSpeedRow = new LinearLayout(this);
+        hudSpeedRow.setOrientation(LinearLayout.HORIZONTAL);
+        hudSpeedRow.setVisibility(View.GONE);
+        LinearLayout.LayoutParams srl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        srl.topMargin = dp(5);
+        for (int i = 0; i < 5; i++) {
+            final int lv = i + 1;
+            TextView c = hudButton(Prefs.speedName(lv), 0xFF8FA0C0, 0x551F2B4D, new Runnable() {
+                @Override public void run() { setSpeedLevel(lv); }
+            });
+            c.setTextSize(10f);
+            c.setPadding(0, 0, 0, 0);
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, dp(26), 1f);
+            cl.leftMargin = i == 0 ? 0 : dp(3);
+            hudSpeedRow.addView(c, cl);
+            hudSpeedChips[i] = c;
+        }
+        box.addView(hudSpeedRow, srl);
 
         hudMsg = hudText("", 13f, 0xFFFFFFFF, true);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2457,8 +2566,21 @@ public class TurboBotService extends AccessibilityService {
                 else if (i < p) { g.setColor(0x5519E68C); t.setTextColor(0xFF19E68C); }
                 else { g.setColor(0x221F2B4D); t.setTextColor(0xFF8FA0C0); }
             }
+            if (hudPauseTv != null) {
+                hudPauseTv.setText(paused ? "▶" : "II");
+                hudPauseTv.setTextColor(paused ? 0xFF19E68C : 0xFFFFB020);
+            }
+            if (hudSpeedTv != null) hudSpeedTv.setText("×" + Prefs.speedFactor(prefs.speed()));
+            int curSp = prefs.speed();
+            for (int i = 0; i < 5; i++) {
+                TextView c = hudSpeedChips[i];
+                if (c == null) continue;
+                boolean on = i + 1 == curSp;
+                c.setTextColor(on ? 0xFF04121C : 0xFF8FA0C0);
+                ((GradientDrawable) c.getBackground()).setColor(on ? hudAccent : 0x33000000);
+            }
             String[] ev = recentEvents();
-            hudMsg.setText(ev.length > 0 ? ev[0] : status);
+            hudMsg.setText(paused ? "⏸ En pause" : ev.length > 0 ? ev[0] : status);
             hudMsg2.setText(ev.length > 1 ? ev[1] : "");
         } catch (Throwable ignored) { }
     }
