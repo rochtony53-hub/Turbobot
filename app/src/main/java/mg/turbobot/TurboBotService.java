@@ -108,6 +108,8 @@ public class TurboBotService extends AccessibilityService {
     private final java.util.HashSet<String> skipHandles = new java.util.HashSet<>();
 
     // Etat de la tache en cours
+    private boolean taskStarted;     // « Commencer » touche pour la tache en cours (fenetre ouverte)
+    private int startWakes;
     private boolean igVisited;       // Instagram reellement ouvert depuis « Commencer »
     private boolean followDone;      // Suivre effectue (ou deja suivi) : il faut verifier
     private boolean followClicked;
@@ -336,6 +338,7 @@ public class TurboBotService extends AccessibilityService {
         softRetries = 0;
         followDone = false;
         igVisited = false;
+        taskStarted = false;
         followClicked = false;
         failedLink = false;
         waitingIg = false;
@@ -512,9 +515,16 @@ public class TurboBotService extends AccessibilityService {
                 if (!pr && inBrowser && !gestureBusy) {
                     // Chrome n'a pas mis a jour son arbre d'acces : un petit defilement le reveille, puis on relit avant de retaper
                     int[] scw = screen();
-                    swipe(scw[0] * 0.5f, scw[1] * 0.64f, scw[0] * 0.5f, scw[1] * 0.56f);
-                    log("Réveil de la page (petit défilement)");
-                    return 900;
+                    if (webKey.startsWith("vérifier") || webKey.startsWith("verifier")) {
+                        // Fenetre « Verifier » / « C'est note » : un appui sur du texte neutre (jamais un bouton) reveille l'arbre de Chrome
+                        tapForce(scw[0] * 0.5f, scw[1] * 0.69f);
+                        log("Réveil de la page (appui neutre)");
+                    } else {
+                        swipe(scw[0] * 0.5f, scw[1] * 0.64f, scw[0] * 0.5f, scw[1] * 0.56f);
+                        log("Réveil de la page (petit défilement)");
+                    }
+                    actPending = false;   // le reveil ne doit pas relancer « Sans reaction » en boucle
+                    return 1200;
                 }
             }
             if (stableCount < 2) return 250;      // l'ecran bouge encore (animation) : on attend qu'il soit stable
@@ -710,6 +720,8 @@ public class TurboBotService extends AccessibilityService {
             setPhase(1);
             setStatus(pr ? "Commencer" + (taskHandle.isEmpty() ? "" : " : @" + taskHandle)
                     : curKind == 2 ? "Début d'une tâche « Liker »…" : "Début d'une tâche « S'abonner »…");
+            taskStarted = true;
+            startWakes = 0;
             clickWeb(it);
             if (pr && guardBlocked && startTries > 0) startTries--;
             return 1100;
@@ -870,6 +882,18 @@ public class TurboBotService extends AccessibilityService {
         }
         noTabTicks = 0;
 
+        // 4c. Turbo : la fenetre de la tache est ouverte (Commencer touche) mais Chrome ne l'expose pas encore.
+        //     On NE fait JAMAIS defiler la liste derriere : un appui neutre sur du texte de la fenetre reveille l'arbre, puis on relit.
+        if (!pr && taskStarted && startWakes < 5) {
+            startWakes++;
+            int[] scn = screen();
+            setStatus("Fenêtre de la tâche : lecture en cours…");
+            log("Fenêtre de tâche non lue : réveil (appui neutre) " + startWakes + "/5");
+            tapForce(scn[0] * 0.5f, scn[1] * 0.69f);
+            actPending = false;
+            return 1800;
+        }
+
         // 5. Aucune tache connue visible : on fait defiler la liste
         idleTicks++;
         noRowTicks++;
@@ -923,6 +947,7 @@ public class TurboBotService extends AccessibilityService {
         pushEvent("Reprise : " + why);
         followDone = false;
         igVisited = false;
+        taskStarted = false;
         followClicked = false;
         failedLink = false;
         abortTask = false;

@@ -151,3 +151,9 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Vérifier jamais pressé sans visite réelle d Instagram depuis Commencer.
 - Bug J aime : « J aime déjà » n etait pas reconnu comme deja aime -> le bot re-cliquait (unlike). Corrige.
 - Turbo : plus de pincement preventif a chaque changement de page ; réveil de la page si « Sans réaction ».
+
+### 1.4.15
+- Corrige la boucle « Réveil de la page » (le swipe relançait Sans réaction) ; réveil par appui neutre sur la fenêtre Vérifier.
+
+### 1.4.16
+- Turbo : tant que la fenetre de la tache est ouverte (Commencer touche) le robot ne fait plus defiler la liste ; il reveille Chrome par un appui neutre puis relit.
