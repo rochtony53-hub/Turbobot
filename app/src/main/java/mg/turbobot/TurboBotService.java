@@ -102,6 +102,7 @@ public class TurboBotService extends AccessibilityService {
     private boolean pr;
     private float speedF = 1f;
     private boolean paused;
+    private int verifyWakes;
     private boolean noScaleNext;
     private String taskHandle = "";      // @compte a suivre (PR.SOCIAL), sans le @
     private String ownHandle = "";       // notre propre compte PR.SOCIAL (jamais ouvert)
@@ -540,6 +541,18 @@ public class TurboBotService extends AccessibilityService {
                     actPending = false;           // l'ecran a reagi : on regarde d'abord, sans agir
                     return 250;
                 }
+                if (!pr && inBrowser && !gestureBusy && verifyWakes < 3 && (webKey.startsWith("vérifier") || webKey.startsWith("verifier"))
+                        && now - actAt > 1500L + verifyWakes * 1800L) {
+                    // Apres « Verifier » Chrome tarde a publier la nouvelle fenetre (« C'est note / Tache suivante ») : appui neutre = relecture
+                    verifyWakes++;
+                    int[] scv = screen();
+                    long keepAt = actAt, keepT = actTimeout;
+                    log("Réveil de la page après Vérifier (" + verifyWakes + "/3)");
+                    tapForce(scv[0] * 0.5f, scv[1] * 0.69f);
+                    markAct(Math.max(1500L, keepT - (SystemClock.uptimeMillis() - keepAt)));
+                    actAt = keepAt;
+                    return 400;
+                }
                 if (now - actAt < actTimeout) return 250;
                 actPending = false;               // pas de reaction : nouvel essai (autre methode)
                 log("Sans réaction, nouvel essai");
@@ -694,6 +707,7 @@ public class TurboBotService extends AccessibilityService {
                 verifyTries++;
                 if (verifyTries > 4) return cancelTask(s, "vérification sans résultat après 4 essais");
                 setStatus("Vérification… (essai " + verifyTries + "/4)");
+                verifyWakes = 0;
                 clickWeb(it);
                 if (guardBlocked) { verifyTries--; return 500; }   // bouton deplace / page zoomee : on relit sans compter l'essai
                 markAct(8000);                              // le site met plusieurs secondes a verifier
@@ -1078,6 +1092,16 @@ public class TurboBotService extends AccessibilityService {
         if (copier != null) right = Math.min(right, copier.r.left - w * 0.13f);
         if (pr) right = Math.min(right, w * 0.78f);   // PR.SOCIAL : l'icone « copier » (a droite) n'a pas de texte, on reste a gauche
         float cy = link.r.centerY();
+        {
+            // Le noeud du lien englobe parfois tout le cadre (« Ouvre la publication... » + ligne du lien) : le centre tomberait
+            // sur le texte d'instruction. On cale la hauteur sur la ligne « lien + Copier » ou sur le bas du noeud.
+            float lineH = Math.max(w * 0.05f, 40f);
+            if (copier != null && Math.abs(copier.r.centerY() - link.r.centerY()) <= link.r.height()) {
+                cy = copier.r.centerY();
+            } else if (link.r.height() > lineH * 1.7f) {
+                cy = link.r.bottom - lineH * 0.8f;
+            }
+        }
         Item icon = null;
         for (Item x : s.items) {
             if (!x.t.isEmpty() || x.clk == null) continue;
@@ -2062,7 +2086,15 @@ public class TurboBotService extends AccessibilityService {
             try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
             if (ok) markAct(2200);
         }
-        if (!ok) ok = it.t.isEmpty() ? tap(it.r.centerX(), it.r.centerY()) : tapForce(it.r.centerX(), it.r.centerY());
+        if (!ok) {
+            float px = it.r.centerX(), py = it.r.centerY();
+            if (!it.t.isEmpty() && Rules.isStart(it.t) && it.r.width() > screen()[0] * 0.6f) {
+                // Apres « Commencer » la fenetre change : « Le lien ne marche pas » / « Annuler » apparaissent a cet endroit.
+                // On touche donc la partie GAUCHE du bouton, qui devient un espace vide si un 2e appui arrive trop tard.
+                px = it.r.left + it.r.width() * 0.07f;
+            }
+            ok = it.t.isEmpty() ? tap(px, py) : tapForce(px, py);
+        }
         return ok;
     }
 

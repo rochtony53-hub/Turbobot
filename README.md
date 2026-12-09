@@ -167,3 +167,8 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 ### 1.5.1
 - Curseur souris : il suit maintenant TOUS les appuis (les appuis simples n'avaient pas de position -> il restait au centre) et les clics d'accessibilité.
 - ■ ARRÊT, II pause/▶ reprise et ×N vitesse (Prudent, Normal, Rapide, Turbo, Ultra Pro, en direct) sont DANS le panneau.
+
+### 1.5.2
+- « Commencer » : appui sur la partie gauche du bouton (un 2e appui tardif ne tombe plus sur « Le lien ne marche pas » / « Annuler »).
+- Lien Instagram (Turbo) : hauteur d'appui calée sur la ligne « lien + Copier » ; plus d'appui sur « Ouvre la publication et like-la depuis… ».
+- Après « Vérifier » : réveil précoce de Chrome (3 appuis neutres max) pour lire « Tâche suivante » sans attendre 8 s.
