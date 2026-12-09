@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.graphics.Canvas;
 import android.graphics.Path;
 import android.graphics.PathMeasure;
 import android.graphics.PixelFormat;
@@ -629,6 +630,7 @@ public class TurboBotService extends AccessibilityService {
             nextSeenAt = 0L;
             resetTask();
             taskHandle = "";
+            setStatus("Tâche suivante…");
             clickWeb(it);
             return gapAfterTask();
         }
@@ -2186,6 +2188,29 @@ public class TurboBotService extends AccessibilityService {
                 }
             } catch (Throwable ignored) { }
         }
+        if (prefs.cursor() && !cursorReady && running) {
+            // Le curseur glisse d'abord jusqu'au point, puis le geste est envoye (comme une souris qui va cliquer)
+            try {
+                PathMeasure pm = new PathMeasure(p, false);
+                float[] a0 = new float[2], a1 = new float[2];
+                if (pm.getPosTan(0f, a0, null) && pm.getPosTan(pm.getLength(), a1, null)) {
+                    final long glide = Math.max(110L, Math.round(240 / Math.max(1f, speedF)));
+                    showCursor(a0[0], a0[1], a1[0], a1[1], glide, durationMs, true);
+                    gestureBusy = true;
+                    gestureStartedAt = SystemClock.uptimeMillis();
+                    lastGestureAt = gestureStartedAt;
+                    handler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            gestureBusy = false;
+                            if (!running) return;
+                            cursorReady = true;
+                            try { gesture(p, durationMs); } finally { cursorReady = false; }
+                        }
+                    }, glide + 40L);
+                    return true;
+                }
+            } catch (Throwable ignored) { }
+        }
         GestureDescription.Builder b = new GestureDescription.Builder();
         b.addStroke(new GestureDescription.StrokeDescription(p, 0, Math.max(1L, durationMs)));
         gestureBusy = true;
@@ -2256,41 +2281,73 @@ public class TurboBotService extends AccessibilityService {
         return v;
     }
 
+    /**
+     * Bloc flottant UNIQUE et deplacable : panneau de mouvement + bouton rond ■ (arret) toujours ensemble.
+     * On le glisse avec un doigt n'importe ou sur le panneau ; un simple appui sur ■ arrete le robot.
+     */
     private void showOverlay() {
-        if (stopBtn != null || hudPanel != null) return;
+        if (stopBtn != null) return;
         final WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         hudAccent = pr ? 0xFFFF7A18 : 0xFF22E4FF;     // PR.SOCIAL : orange, TurboAbonnes : cyan
         try {
-            TextView tv = new TextView(this);
-            tv.setText("■");
-            tv.setTextColor(0xFFFF4D8D);
-            tv.setShadowLayer(dp(6), 0, 0, 0xFFFF2BD6);
-            tv.setTextSize(18);
-            tv.setGravity(Gravity.CENTER);
-            tv.setContentDescription("Arrêter TurboBot");
+            final LinearLayout dock = new LinearLayout(this);
+            dock.setOrientation(LinearLayout.HORIZONTAL);
+            dock.setGravity(Gravity.CENTER_VERTICAL);
+            boolean withHud = false;
+            if (prefs.hud()) {
+                try {
+                    View box = buildHudBox();
+                    dock.addView(box, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                    hudPanel = box;
+                    withHud = true;
+                } catch (Throwable t) {
+                    hudPanel = null;
+                    log("Panneau de mouvement indisponible : " + t.getMessage());
+                }
+            }
+            final TextView stop = new TextView(this);
+            stop.setText("■");
+            stop.setTextColor(0xFFFF4D8D);
+            stop.setShadowLayer(dp(6), 0, 0, 0xFFFF2BD6);
+            stop.setTextSize(18);
+            stop.setGravity(Gravity.CENTER);
+            stop.setContentDescription("Arrêter TurboBot");
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(0xE60B1220);
+            bg.setColor(0xF20B1220);
             bg.setStroke(dp(2), 0xFFFF2BD6);
-            tv.setBackground(bg);
+            stop.setBackground(bg);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            if (withHud) slp.leftMargin = dp(6);
+            dock.addView(stop, slp);
 
+            int sw = screen()[0];
             final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    dp(48), dp(48),
+                    withHud ? Math.min(sw - dp(12), dp(470)) : WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                             | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.START;
-            lp.x = screen()[0] - dp(48) - dp(6);
-            lp.y = Math.round(screen()[1] * 0.50f);
+            int dw = withHud ? lp.width : dp(48);
+            lp.x = (sw - dw) / 2;
+            lp.y = dp(4);
+            if (prefs.dockX() >= 0 && prefs.dockY() >= 0) {
+                lp.x = Math.max(0, Math.min(prefs.dockX(), sw - dw));
+                lp.y = Math.max(0, Math.min(prefs.dockY(), screen()[1] - dp(80)));
+            } else if (!withHud) {
+                lp.x = sw - dp(48) - dp(6);
+                lp.y = Math.round(screen()[1] * 0.50f);
+            }
             stopLp = lp;
 
             final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
-            tv.setOnTouchListener(new View.OnTouchListener() {
+            dock.setOnTouchListener(new View.OnTouchListener() {
                 private float downX, downY;
                 private int startX, startY;
-                private boolean moved;
+                private boolean moved, onStop;
 
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     switch (e.getActionMasked()) {
@@ -2300,20 +2357,25 @@ public class TurboBotService extends AccessibilityService {
                             startX = lp.x;
                             startY = lp.y;
                             moved = false;
+                            onStop = e.getX() >= stop.getLeft() - dp(6) && e.getX() <= stop.getRight() + dp(6)
+                                    && e.getY() >= stop.getTop() - dp(6) && e.getY() <= stop.getBottom() + dp(6);
                             return true;
                         case MotionEvent.ACTION_MOVE: {
                             float dx = e.getRawX() - downX;
                             float dy = e.getRawY() - downY;
                             if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved = true;
                             if (moved) {
-                                lp.x = startX + Math.round(dx);
-                                lp.y = startY + Math.round(dy);
+                                int[] sc = screen();
+                                lp.x = Math.max(0, Math.min(startX + Math.round(dx), sc[0] - v.getWidth()));
+                                lp.y = Math.max(0, Math.min(startY + Math.round(dy), sc[1] - v.getHeight()));
                                 try { wm.updateViewLayout(v, lp); } catch (Throwable ignored) { }
                             }
                             return true;
                         }
                         case MotionEvent.ACTION_UP:
-                            if (!moved) {
+                            if (moved) {
+                                prefs.setDock(lp.x, lp.y);
+                            } else if (onStop) {
                                 handler.post(new Runnable() {
                                     @Override public void run() { stopInternal("arrêt manuel (bouton flottant)"); }
                                 });
@@ -2324,25 +2386,18 @@ public class TurboBotService extends AccessibilityService {
                     }
                 }
             });
-            wm.addView(tv, lp);
-            stopBtn = tv;
+            wm.addView(dock, lp);
+            stopBtn = dock;
         } catch (Throwable t) {
             stopBtn = null;
-            log("Bouton flottant indisponible : " + t.getMessage());
-        }
-        if (prefs.hud()) {
-            try {
-                buildHud(wm);
-            } catch (Throwable t) {
-                hudPanel = null;
-                log("Panneau de mouvement indisponible : " + t.getMessage());
-            }
+            hudPanel = null;
+            log("Bloc flottant indisponible : " + t.getMessage());
         }
         hudRefresh(true);
     }
 
-    /** Panneau d'information en haut de l'ecran (NON touchable : il ne bloque jamais un tap du robot). */
-    private void buildHud(WindowManager wm) {
+    /** Panneau d'information (etape en cours, message, compteur). */
+    private View buildHudBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(10), dp(6), dp(10), dp(7));
@@ -2382,26 +2437,14 @@ public class TurboBotService extends AccessibilityService {
         box.addView(hudMsg, mlp);
         hudMsg2 = hudText("", 10.5f, 0xFF8FA0C0, false);
         box.addView(hudMsg2);
-
-        int w = Math.min(screen()[0] - dp(16), dp(430));
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                w, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-                PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        lp.y = statusBarH() + dp(2);
-        wm.addView(box, lp);
-        hudPanel = box;
+        return box;
     }
 
     /** Met a jour le panneau (au plus 3 fois par seconde, sauf changement d'etape ou nouvelle action). */
     private void hudRefresh(boolean force) {
         if (hudPanel == null) return;
         long now = SystemClock.uptimeMillis();
-        if (!force && now - lastHudAt < 350) return;
+        if (!force && now - lastHudAt < 120) return;
         lastHudAt = now;
         try {
             long sec = Math.max(0L, (SystemClock.elapsedRealtime() - sessionStartMs) / 1000);
@@ -2420,33 +2463,47 @@ public class TurboBotService extends AccessibilityService {
         } catch (Throwable ignored) { }
     }
 
-    /** Le point (x, y) est-il sous le bouton d'arret (marge 8 dp) ? */
-    private boolean overlayCovers(float x, float y) {
-        if (stopBtn == null || stopLp == null) return false;
-        int m = dp(8);
-        return x >= stopLp.x - m && x <= stopLp.x + dp(48) + m && y >= stopLp.y - m && y <= stopLp.y + dp(48) + m;
+    /** Rectangle du bloc flottant a l'ecran (coordonnees ecran reelles, comme les gestes). */
+    private Rect dockRect() {
+        if (stopBtn == null) return null;
+        int[] loc = new int[2];
+        try { stopBtn.getLocationOnScreen(loc); } catch (Throwable t) { return null; }
+        int w = stopBtn.getWidth() > 0 ? stopBtn.getWidth() : dp(300);
+        int h = stopBtn.getHeight() > 0 ? stopBtn.getHeight() : dp(60);
+        return new Rect(loc[0], loc[1], loc[0] + w, loc[1] + h);
     }
 
-    /** Deplace le bouton d'arret loin du point (x, y) qu'on va toucher. */
+    /** Le point (x, y) est-il sous le bloc flottant (marge 8 dp) ? */
+    private boolean overlayCovers(float x, float y) {
+        Rect r = dockRect();
+        if (r == null) return false;
+        int m = dp(8);
+        return x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m;
+    }
+
+    /** Deplace le bloc flottant loin du point (x, y) qu'on va toucher (temporaire : la position choisie par l'utilisateur reste memorisee). */
     private void parkStop(float x, float y) {
+        Rect r = dockRect();
+        if (r == null || stopLp == null) return;
         int[] sc = screen();
-        int d = dp(48);
-        int[][] spots = {
-                {sc[0] - d - dp(6), Math.round(sc[1] * 0.50f)},
-                {dp(6), Math.round(sc[1] * 0.50f)},
-                {sc[0] - d - dp(6), Math.round(sc[1] * 0.22f)},
-                {dp(6), Math.round(sc[1] * 0.76f)},
-                {sc[0] - d - dp(6), Math.round(sc[1] * 0.70f)}
+        int w = r.width(), h = r.height();
+        int offY = r.top - stopLp.y;      // decalage entre repere de la fenetre et repere ecran (barre d'etat)
+        int offX = r.left - stopLp.x;
+        int[][] spots = {                  // positions ecran (x, y du coin haut-gauche)
+                {(sc[0] - w) / 2, statusBarH() + dp(4)},
+                {(sc[0] - w) / 2, sc[1] - h - dp(110)},
+                {(sc[0] - w) / 2, Math.round(sc[1] * 0.40f)},
+                {(sc[0] - w) / 2, Math.round(sc[1] * 0.62f)}
         };
+        int m = dp(8);
         for (int[] sp : spots) {
-            int m = dp(8);
-            boolean hit = x >= sp[0] - m && x <= sp[0] + d + m && y >= sp[1] - m && y <= sp[1] + d + m;
+            boolean hit = x >= sp[0] - m && x <= sp[0] + w + m && y >= sp[1] - m && y <= sp[1] + h + m;
             if (hit) continue;
-            stopLp.x = sp[0];
-            stopLp.y = sp[1];
+            stopLp.x = Math.max(0, sp[0] - offX);
+            stopLp.y = Math.max(0, sp[1] - offY);
             try {
                 ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(stopBtn, stopLp);
-                log("Bouton d'arrêt déplacé (il couvrait le point à toucher)");
+                log("Bloc flottant déplacé (il couvrait le point à toucher)");
             } catch (Throwable ignored) { }
             return;
         }
@@ -2454,13 +2511,154 @@ public class TurboBotService extends AccessibilityService {
 
     private void hideOverlay() {
         View o = stopBtn;
-        View h = hudPanel;
         stopBtn = null;
         hudPanel = null;
         stopLp = null;
         WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         if (o != null) { try { wm.removeViewImmediate(o); } catch (Throwable ignored) { } }
-        if (h != null) { try { wm.removeViewImmediate(h); } catch (Throwable ignored) { } }
+        hideCursor();
+    }
+
+    // =====================================================================
+    //  Curseur « souris » : une fleche visible qui glisse vers le point touche puis « clique »
+    // =====================================================================
+
+    private static final class CursorView extends View {
+        private final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint edge = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint wave = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final Path arrow = new Path();
+        private final float d;
+        float ripple = 0f;       // 0 = pas d'onde ; 0..1 = onde du clic
+
+        CursorView(Context c) {
+            super(c);
+            d = c.getResources().getDisplayMetrics().density;
+            fill.setStyle(android.graphics.Paint.Style.FILL);
+            fill.setColor(0xFFFFFFFF);
+            edge.setStyle(android.graphics.Paint.Style.STROKE);
+            edge.setStrokeWidth(1.4f * d);
+            edge.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            edge.setColor(0xFF05070D);
+            wave.setStyle(android.graphics.Paint.Style.STROKE);
+            wave.setStrokeWidth(3f * d);
+            float k = 1.35f * d;
+            arrow.moveTo(0, 0);
+            arrow.lineTo(0, 17 * k);
+            arrow.lineTo(4.3f * k, 13.2f * k);
+            arrow.lineTo(7.4f * k, 20.2f * k);
+            arrow.lineTo(10f * k, 19f * k);
+            arrow.lineTo(6.9f * k, 12.3f * k);
+            arrow.lineTo(12.2f * k, 12.3f * k);
+            arrow.close();
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float cx = 32f * d, cy = 32f * d;      // pointe de la fleche = centre de la vue
+            if (ripple > 0f) {
+                wave.setColor(((int) (200 * (1f - ripple)) << 24) | 0x00FF2BD6);
+                cv.drawCircle(cx, cy, (6f + 24f * ripple) * d, wave);
+                fill.setColor(((int) (90 * (1f - ripple)) << 24) | 0x0022E4FF);
+                cv.drawCircle(cx, cy, (4f + 14f * ripple) * d, fill);
+                fill.setColor(0xFFFFFFFF);
+            }
+            cv.save();
+            cv.translate(cx, cy);
+            cv.drawPath(arrow, fill);
+            cv.drawPath(arrow, edge);
+            cv.restore();
+        }
+    }
+
+    private boolean cursorReady;
+    private CursorView cursorView;
+    private WindowManager.LayoutParams cursorLp;
+    private float curX = -1f, curY = -1f;
+    private android.animation.ValueAnimator cursorAnim;
+
+    /** Fait glisser le curseur jusqu'a (x0, y0), puis (balayage) jusqu'a (x1, y1), avec une onde au moment du clic. */
+    private void showCursor(final float x0, final float y0, final float x1, final float y1, final long glide, final long dur, final boolean click) {
+        if (!prefs.cursor()) return;
+        handler.post(new Runnable() {
+            @Override public void run() {
+                if (!running) return;
+                try {
+                    WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+                    if (cursorView == null) {
+                        cursorView = new CursorView(TurboBotService.this);
+                        cursorLp = new WindowManager.LayoutParams(dp(64), dp(64),
+                                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                                PixelFormat.TRANSLUCENT);
+                        cursorLp.gravity = Gravity.TOP | Gravity.START;
+                        cursorLp.x = Math.round(x0) - dp(32);
+                        cursorLp.y = Math.round(y0) - dp(32);
+                        wm.addView(cursorView, cursorLp);
+                        curX = x0;
+                        curY = y0;
+                    }
+                    if (cursorAnim != null) cursorAnim.cancel();
+                    final float sx = curX < 0 ? x0 : curX, sy = curY < 0 ? y0 : curY;
+                    final boolean swipe = Math.abs(x1 - x0) + Math.abs(y1 - y0) > dp(24);
+                    final float tx = swipe ? x1 : x0, ty = swipe ? y1 : y0;
+                    // 1) glisse jusqu'au point de depart ; 2) si balayage : suit le doigt ; 3) onde de clic
+                    final android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                    va.setDuration(glide + (swipe ? Math.max(120L, dur) : 0L));
+                    va.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                    final float split = swipe ? (float) glide / (glide + Math.max(120L, dur)) : 1f;
+                    va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                        @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                            float f = (Float) a.getAnimatedValue();
+                            float px, py;
+                            if (f <= split) { float g = f / split; px = sx + (x0 - sx) * g; py = sy + (y0 - sy) * g; }
+                            else { float g = (f - split) / (1f - split); px = x0 + (tx - x0) * g; py = y0 + (ty - y0) * g; }
+                            if (cursorView == null) return;
+                            cursorLp.x = Math.round(px) - dp(32);
+                            cursorLp.y = Math.round(py) - dp(32);
+                            curX = px;
+                            curY = py;
+                            
+                            try { ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(cursorView, cursorLp); } catch (Throwable ignored) { }
+                            cursorView.invalidate();
+                        }
+                    });
+                    final boolean[] cancelled = {false};
+                    va.addListener(new android.animation.AnimatorListenerAdapter() {
+                        @Override public void onAnimationCancel(android.animation.Animator an) { cancelled[0] = true; }
+                        @Override public void onAnimationEnd(android.animation.Animator an) {
+                            if (!click || cancelled[0] || cursorView == null) return;
+                            final android.animation.ValueAnimator rv = android.animation.ValueAnimator.ofFloat(0.5f, 1f);
+                            rv.setDuration(260L);
+                            rv.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                                @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                                    if (cursorView == null) return;
+                                    float v = (Float) a.getAnimatedValue();
+                                    cursorView.ripple = v >= 1f ? 0f : v;
+                                    cursorView.invalidate();
+                                }
+                            });
+                            rv.start();
+                        }
+                    });
+                    cursorAnim = va;
+                    va.start();
+                } catch (Throwable t) {
+                    log("Curseur indisponible : " + t.getMessage());
+                }
+            }
+        });
+    }
+
+    private void hideCursor() {
+        final CursorView v = cursorView;
+        cursorView = null;
+        curX = -1f;
+        curY = -1f;
+        if (v == null) return;
+        try { if (cursorAnim != null) cursorAnim.cancel(); } catch (Throwable ignored) { }
+        try { ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).removeViewImmediate(v); } catch (Throwable ignored) { }
     }
 
     // =====================================================================

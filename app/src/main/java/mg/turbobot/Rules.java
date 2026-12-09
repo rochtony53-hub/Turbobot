@@ -57,7 +57,7 @@ final class Rules {
     }
 
     static boolean isLikedIg(String t) {
-        return t.contains("n'aime plus") || t.contains("unlike") || t.contains("j'aime déjà") || t.contains("déjà aimé") || t.equals("aimé") || t.equals("aimé(e)")
+        return t.contains("n'aime plus") || t.contains("unlike") || t.contains("j'aime déjà") || t.contains("j'aime deja") || t.contains("déjà aimé") || t.contains("already liked") || t.equals("aimé") || t.equals("aimé(e)")
                 || t.equals("liked") || t.contains("vous aimez");
     }
     static boolean isStart(String t) { return t.startsWith("commencer") && t.length() <= 30; }

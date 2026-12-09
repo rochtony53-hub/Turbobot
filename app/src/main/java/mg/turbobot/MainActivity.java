@@ -70,6 +70,8 @@ public class MainActivity extends Activity {
 
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+    private static final Typeface GX = Typeface.create("sans-serif-condensed", Typeface.NORMAL);
+    private static final Typeface GX_BOLD = Typeface.create("sans-serif-condensed", Typeface.BOLD);
 
     private Prefs prefs;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -79,7 +81,8 @@ public class MainActivity extends Activity {
     private TextView tvDone, tvToday, tvTime, capDone, capToday, capTime;
     private final TextView[] stepChips = new TextView[5];
     private LinearLayout modeTurbo, modePr;
-    private PowerView power;
+    private GxViews.PowerButton power;
+    private View fabView;
     private ImageView logo;
     private ObjectAnimator floatAnim;
     private int toggleState = -1;
@@ -118,7 +121,6 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(refresher);
         ui.postDelayed(refresher, 600);
         startFloat();
-        if (power != null) power.setAnimating(true);
     }
 
     @Override
@@ -126,7 +128,6 @@ public class MainActivity extends Activity {
         super.onPause();
         ui.removeCallbacks(refresher);
         stopFloat();
-        if (power != null) power.setAnimating(false);
     }
 
     @Override
@@ -188,19 +189,8 @@ public class MainActivity extends Activity {
         root.addView(buildStateCard());
         rootFrame.addView(sv, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        // ---------- bouton flottant Parametres ----------
-        LinearLayout fab = new LinearLayout(this);
-        fab.setOrientation(LinearLayout.HORIZONTAL);
-        fab.setGravity(Gravity.CENTER_VERTICAL);
-        fab.setPadding(dp(14), dp(10), dp(18), dp(10));
-        fab.setBackground(ripple(gradient(c(R.color.violet), c(R.color.pink), 28), 28));
-        glow(fab, c(R.color.violet));
-        IconView gear = new IconView(this, IconView.GEAR, 0xFFFFFFFF);
-        fab.addView(gear, new LinearLayout.LayoutParams(dp(24), dp(24)));
-        TextView fabTx = text("PARAMÈTRES", 13, R.color.text, true);
-        fabTx.setLetterSpacing(0.08f);
-        fabTx.setPadding(dp(8), 0, 0, 0);
-        fab.addView(fabTx);
+        // ---------- bouton flottant Parametres (engrenage, en bas a gauche comme AfreeBot) ----------
+        GxViews.GearButton fab = new GxViews.GearButton(this);
         fab.setContentDescription("Paramètres");
         fab.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -208,10 +198,11 @@ public class MainActivity extends Activity {
                 openSettings();
             }
         });
-        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.END);
-        flp.rightMargin = dp(16);
-        flp.bottomMargin = dp(20);
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM | Gravity.START);
+        flp.leftMargin = dp(18);
+        flp.bottomMargin = dp(22);
         rootFrame.addView(fab, flp);
+        fabView = fab;
 
         // ---------- panneau Parametres (au-dessus) ----------
         settingsPanel = buildSettingsPanel();
@@ -235,10 +226,11 @@ public class MainActivity extends Activity {
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView title = text("TURBOBOT", 28, R.color.text, true);
-        title.setLetterSpacing(0.14f);
+        TextView title = text("TURBOBOT", 30, R.color.text, true);
+        title.setLetterSpacing(0.16f);
         title.setShadowLayer(dp(12), 0, 0, c(R.color.cyan));
-        TextView sub = text("Abonnements Instagram automatiques · TurboAbonnes & PR.SOCIAL", 12, R.color.muted, false);
+        TextView sub = text("ABONNER · LIKER · TURBOABONNES & PR.SOCIAL " + versionName().toUpperCase(Locale.ROOT), 11, R.color.cyan, true);
+        sub.setLetterSpacing(0.12f);
         sub.setPadding(0, dp(2), 0, 0);
         col.addView(title);
         col.addView(sub);
@@ -341,7 +333,7 @@ public class MainActivity extends Activity {
         z.setGravity(Gravity.CENTER_HORIZONTAL);
         z.setPadding(0, dp(10), 0, dp(10));
 
-        power = new PowerView(this);
+        power = new GxViews.PowerButton(this);
         power.setContentDescription("Activer ou désactiver la tâche");
         power.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -543,7 +535,28 @@ public class MainActivity extends Activity {
         swl.leftMargin = dp(10);
         hrow.addView(sw, swl);
         hud.addView(hrow);
-        hud.addView(text("Le bouton rond ■ arrête tout ; il se déplace tout seul s'il gêne un appui.", 11, R.color.muted, false));
+        hud.addView(text("Le panneau et le bouton ■ forment un seul bloc : glissez-le où vous voulez. Un appui sur ■ arrête tout ; le bloc s'écarte seul s'il gêne un appui du robot.", 11, R.color.muted, false));
+        LinearLayout crow = new LinearLayout(this);
+        crow.setOrientation(LinearLayout.HORIZONTAL);
+        crow.setGravity(Gravity.CENTER_VERTICAL);
+        crow.setPadding(0, dp(10), 0, 0);
+        TextView ctx = text("Curseur souris visible : une flèche glisse vers chaque appui du robot et « clique ».", 12, R.color.muted, false);
+        crow.addView(ctx, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        Switch csw = new Switch(this);
+        csw.setChecked(prefs.cursor());
+        int[][] cst = {{android.R.attr.state_checked}, {}};
+        csw.setThumbTintList(new ColorStateList(cst, new int[]{c(R.color.cyan), c(R.color.muted)}));
+        csw.setTrackTintList(new ColorStateList(cst, new int[]{alpha(c(R.color.cyan), 0x77), alpha(c(R.color.muted), 0x55)}));
+        csw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) { prefs.setCursor(on); }
+        });
+        LinearLayout.LayoutParams cswl = new LinearLayout.LayoutParams(WRAP, WRAP);
+        cswl.leftMargin = dp(10);
+        crow.addView(csw, cswl);
+        hud.addView(crow);
+        hud.addView(outlineButton("Remettre le bloc flottant en haut", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) { prefs.resetDock(); toast("Position remise : prise en compte à la prochaine activation"); }
+        }));
         root.addView(hud);
 
         // ----- Protection du compte -----
@@ -664,6 +677,7 @@ public class MainActivity extends Activity {
     private void openSettings() {
         if (settingsOpen) return;
         settingsOpen = true;
+        if (fabView != null) fabView.setVisibility(View.GONE);
         refresh();
         settingsPanel.setVisibility(View.VISIBLE);
         settingsPanel.setTranslationX(rootFrame.getWidth() > 0 ? rootFrame.getWidth() : dp(400));
@@ -673,6 +687,7 @@ public class MainActivity extends Activity {
     private void closeSettings() {
         if (!settingsOpen) return;
         settingsOpen = false;
+        if (fabView != null) fabView.setVisibility(View.VISIBLE);
         saveSettingsQuiet();
         android.view.inputmethod.InputMethodManager imm =
                 (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -702,7 +717,8 @@ public class MainActivity extends Activity {
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(c(colorRes));
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(bold ? GX_BOLD : GX);
+        t.setLetterSpacing(bold ? 0.05f : 0.03f);
         return t;
     }
 
@@ -726,10 +742,17 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    /** Forme gamer a coins coupes (haut-gauche / bas-droit), comme AfreeBot. */
+    private Drawable cut(int fill, int strokeColor, int strokeDp, int cutDp) {
+        return new GxViews.CutDrawable(fill, fill, strokeColor, dp(strokeDp), dp(cutDp));
+    }
+
+    private Drawable cutGradient(int from, int to, int cutDp) {
+        return new GxViews.CutDrawable(from, to, 0, 0f, dp(cutDp));
+    }
+
     private Drawable ripple(Drawable content, int radiusDp) {
-        GradientDrawable mask = new GradientDrawable();
-        mask.setColor(0xFFFFFFFF);
-        mask.setCornerRadius(dp(radiusDp));
+        Drawable mask = new GxViews.CutDrawable(0xFFFFFFFF, 0xFFFFFFFF, 0, 0f, dp(Math.min(radiusDp, 10)));
         return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, mask);
     }
 
@@ -756,14 +779,17 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(4), dp(18));
         blp.rightMargin = dp(10);
         row.addView(bar, blp);
-        row.addView(text(s, 16, R.color.text, true));
+        TextView st = text(s, 15, R.color.text, true);
+        st.setAllCaps(true);
+        st.setLetterSpacing(0.14f);
+        row.addView(st);
         return row;
     }
 
     private LinearLayout card() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(c(R.color.card), 18, c(R.color.border), 1));
+        card.setBackground(cut(c(R.color.card), c(R.color.border), 1, 16));
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
         lp.bottomMargin = dp(14);
@@ -775,7 +801,7 @@ public class MainActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(rounded(c(R.color.field), 14, c(R.color.border), 1));
+        t.setBackground(cut(c(R.color.field), c(R.color.border), 1, 8));
         t.setPadding(dp(6), dp(12), dp(6), dp(10));
         TextView v = text("0", 22, accentRes, true);
         v.setGravity(Gravity.CENTER);
@@ -792,8 +818,10 @@ public class MainActivity extends Activity {
     private Button baseButton(String label, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(label);
-        b.setAllCaps(false);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setAllCaps(true);
+        b.setTypeface(GX_BOLD);
+        b.setLetterSpacing(0.08f);
+        b.setTextSize(14);
         b.setStateListAnimator(null);
         b.setPadding(dp(16), dp(12), dp(16), dp(12));
         b.setOnClickListener(l);
@@ -808,7 +836,7 @@ public class MainActivity extends Activity {
     private Button primaryButton(String label, int fromRes, int toRes, View.OnClickListener l) {
         Button b = baseButton(label, l);
         b.setTextColor(c(R.color.ink));
-        b.setBackground(ripple(gradient(c(fromRes), c(toRes), 14), 14));
+        b.setBackground(ripple(cutGradient(c(fromRes), c(toRes), 10), 10));
         glow(b, c(fromRes));
         return b;
     }
@@ -818,7 +846,7 @@ public class MainActivity extends Activity {
         Button b = baseButton(label, l);
         int a = c(accentRes);
         b.setTextColor(a);
-        b.setBackground(ripple(rounded(alpha(a, 0x14), 14, alpha(a, 0x99), 1), 14));
+        b.setBackground(ripple(cut(alpha(a, 0x14), alpha(a, 0x99), 1, 10), 10));
         return b;
     }
 
@@ -826,7 +854,7 @@ public class MainActivity extends Activity {
     private Button ghostButton(String label, View.OnClickListener l) {
         Button b = baseButton(label, l);
         b.setTextColor(c(R.color.muted));
-        b.setBackground(ripple(rounded(0x00000000, 14, c(R.color.border), 1), 14));
+        b.setBackground(ripple(cut(0x00000000, c(R.color.border), 1, 10), 10));
         return b;
     }
 
@@ -865,117 +893,6 @@ public class MainActivity extends Activity {
     // =====================================================================
     //  Vues dessinees : bouton POWER et icones
     // =====================================================================
-
-    /** Gros bouton rond neon avec symbole « power » : vert/cyan au repos, rouge/rose qui tourne quand la tache est active. */
-    private static final class PowerView extends View {
-        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint disc = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glyph = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF arc = new RectF();
-        private boolean on;
-        private int c1 = 0xFF19E68C, c2 = 0xFF22E4FF;
-        private float t;                 // 0..1 en boucle
-        private ValueAnimator anim;
-        private SweepGradient sweep;
-        private RadialGradient discShader;
-        private float lastW;
-
-        PowerView(Context ctx) {
-            super(ctx);
-            setLayerType(LAYER_TYPE_SOFTWARE, null);
-            glyph.setStyle(Paint.Style.STROKE);
-            glyph.setStrokeCap(Paint.Cap.ROUND);
-            ring.setStyle(Paint.Style.STROKE);
-            rim.setStyle(Paint.Style.STROKE);
-            halo.setStyle(Paint.Style.FILL);
-        }
-
-        void setOn(boolean running, int a, int b) {
-            if (running == on && a == c1 && b == c2) return;
-            on = running;
-            c1 = a;
-            c2 = b;
-            sweep = null;
-            invalidate();
-        }
-
-        void setAnimating(boolean yes) {
-            if (!yes) {
-                if (anim != null) anim.cancel();
-                anim = null;
-                return;
-            }
-            if (anim != null) return;
-            anim = ValueAnimator.ofFloat(0f, 1f);
-            anim.setDuration(2800);
-            anim.setRepeatCount(ValueAnimator.INFINITE);
-            anim.setInterpolator(new LinearInterpolator());
-            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override public void onAnimationUpdate(ValueAnimator va) {
-                    t = (Float) va.getAnimatedValue();
-                    invalidate();
-                }
-            });
-            anim.start();
-        }
-
-        @Override protected void onDetachedFromWindow() {
-            if (anim != null) anim.cancel();
-            anim = null;
-            super.onDetachedFromWindow();
-        }
-
-        private float dpf(float v) {
-            return v * getResources().getDisplayMetrics().density;
-        }
-
-        @Override protected void onDraw(Canvas cv) {
-            float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f;
-            float rOuter = Math.min(w, h) / 2f - dpf(16);
-            float pulse = 0.5f + 0.5f * (float) Math.sin(t * 2 * Math.PI * (on ? 2 : 1));
-
-            // halo lumineux qui respire
-            int hc = (c1 & 0x00FFFFFF);
-            int a0 = (int) ((on ? 0x66 : 0x38) + pulse * (on ? 0x44 : 0x2A));
-            halo.setShader(new RadialGradient(cx, cy, rOuter * 1.35f,
-                    new int[]{(a0 << 24) | hc, ((a0 / 3) << 24) | hc, 0x00000000},
-                    new float[]{0.55f, 0.82f, 1f}, Shader.TileMode.CLAMP));
-            cv.drawCircle(cx, cy, rOuter * 1.35f, halo);
-
-            // anneau neon (tourne quand la tache est active)
-            if (sweep == null || lastW != w) {
-                lastW = w;
-                sweep = new SweepGradient(cx, cy, new int[]{c1, c2, c1}, null);
-            }
-            ring.setShader(sweep);
-            ring.setStrokeWidth(dpf(7));
-            ring.setShadowLayer(dpf(14), 0, 0, c1);
-            cv.save();
-            cv.rotate(on ? t * 360f : 0f, cx, cy);
-            cv.drawCircle(cx, cy, rOuter, ring);
-            cv.restore();
-
-            // disque interieur
-            float rIn = rOuter - dpf(12);
-            discShader = new RadialGradient(cx, cy - rIn * 0.35f, rIn * 1.2f, 0xFF1A2650, 0xFF070B16, Shader.TileMode.CLAMP);
-            disc.setShader(discShader);
-            cv.drawCircle(cx, cy, rIn, disc);
-            rim.setColor((0x55 << 24) | hc);
-            rim.setStrokeWidth(dpf(1.5f));
-            cv.drawCircle(cx, cy, rIn, rim);
-
-            // symbole power
-            float g = rIn * 0.46f;
-            glyph.setColor(on ? 0xFFFFE3EE : 0xFFE9FFF6);
-            glyph.setStrokeWidth(dpf(8));
-            glyph.setShadowLayer(dpf(12), 0, 0, on ? c2 : c1);
-            arc.set(cx - g, cy - g, cx + g, cy + g);
-            cv.drawArc(arc, -55f, 290f, false, glyph);
-            cv.drawLine(cx, cy - g * 1.18f, cx, cy - g * 0.05f, glyph);
-        }
-    }
 
     /** Petites icones vectorielles dessinees a la main (engrenage, fleche retour). */
     private static final class IconView extends View {
@@ -1335,7 +1252,7 @@ public class MainActivity extends Activity {
 
     /** Bouton POWER : vert/cyan au repos, rouge/rose en marche. */
     private void stylePower(boolean running) {
-        power.setOn(running, c(running ? R.color.red : R.color.green), c(running ? R.color.pink : R.color.cyan));
+        power.setOn(running);
         tvPowerLabel.setText(running ? "DÉSACTIVER LA TÂCHE" : "ACTIVER LA TÂCHE");
         tvPowerLabel.setTextColor(c(running ? R.color.pink : R.color.green));
         tvPowerLabel.setShadowLayer(dp(10), 0, 0, c(running ? R.color.red : R.color.green));

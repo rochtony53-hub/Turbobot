@@ -157,3 +157,9 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 
 ### 1.4.16
 - Turbo : tant que la fenetre de la tache est ouverte (Commencer touche) le robot ne fait plus defiler la liste ; il reveille Chrome par un appui neutre puis relit.
+
+### 1.5.0
+- Interface alignée sur AfreeBot : cartes à coins coupés, bouton POWER animé, engrenage Paramètres en bas à gauche, police condensée.
+- Panneau de mouvement + bouton ■ réunis en UN bloc flottant déplaçable (glisser) ; position mémorisée ; il s'écarte seul s'il gêne un appui.
+- Curseur « souris » : une flèche glisse vers chaque appui du robot et « clique » (désactivable dans Paramètres).
+- HUD plus réactif (rafraîchi toutes les 120 ms, « Tâche suivante… » affiché au moment du clic).

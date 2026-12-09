@@ -69,6 +69,12 @@ final class Prefs {
     // ---- Panneau flottant (mouvement du robot) ----
     boolean hud() { return sp.getBoolean("hud", true); }
     void setHud(boolean v) { sp.edit().putBoolean("hud", v).apply(); }
+    boolean cursor() { return sp.getBoolean("cursor", true); }
+    void setCursor(boolean v) { sp.edit().putBoolean("cursor", v).apply(); }
+    int dockX() { return sp.getInt("dock_x", -1); }
+    int dockY() { return sp.getInt("dock_y", -1); }
+    void setDock(int x, int y) { sp.edit().putInt("dock_x", x).putInt("dock_y", y).apply(); }
+    void resetDock() { sp.edit().remove("dock_x").remove("dock_y").apply(); }
 
     void save(int maxDay, int minGap, int maxGap, int pauseEvery, int pauseMin, int pauseMax) {
         sp.edit().putInt("max_day", maxDay).putInt("min_gap", minGap).putInt("max_gap", maxGap)
