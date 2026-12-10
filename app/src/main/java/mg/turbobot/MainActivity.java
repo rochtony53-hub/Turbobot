@@ -4,6 +4,8 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -74,11 +76,19 @@ public class MainActivity extends Activity {
     private static final Typeface GX_BOLD = Typeface.create("sans-serif-condensed", Typeface.BOLD);
 
     private Prefs prefs;
+    private LicenseManager license;
+    private ScrollView scroll;
+    private View licenseCardView;
+    private TextView tvLicStatus, tvLicInfo, tvDevice;
+    private EditText etToken;
+    // Contact de l'administrateur : WhatsApp par numero (sans le « + »), Telegram par nom d'utilisateur
+    private static final String CONTACT_NUMBER = "261322064574";
+    private static final String TELEGRAM_USER = "afreebotelegram";
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     // ecran principal
     private TextView tvAccess, tvBrowser, tvStatus, tvCounters, tvPowerLabel, tvPowerHint, tvEvents;
-    private TextView tvDone, tvToday, tvTime, capDone, capToday, capTime;
+    private TextView tvDone, tvToday, tvTime, capDone, capToday, capTime, statsTv;
     private final TextView[] stepChips = new TextView[5];
     private LinearLayout modeTurbo, modePr;
     private GxViews.PowerButton power;
@@ -110,6 +120,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
+        license = new LicenseManager(this);
         setContentView(buildUi());
         refresh();
     }
@@ -174,6 +185,7 @@ public class MainActivity extends Activity {
 
         // ---------- ecran principal ----------
         ScrollView sv = new ScrollView(this);
+        scroll = sv;
         sv.setFillViewport(false);
         sv.setVerticalScrollBarEnabled(false);
 
@@ -187,6 +199,8 @@ public class MainActivity extends Activity {
         root.addView(buildModeSelector());
         root.addView(buildPowerZone());
         root.addView(buildStateCard());
+        licenseCardView = buildLicenseCard();
+        root.addView(licenseCardView);
         rootFrame.addView(sv, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         // ---------- bouton flottant Parametres (engrenage, en bas a gauche comme AfreeBot) ----------
@@ -578,6 +592,52 @@ public class MainActivity extends Activity {
         }));
         root.addView(prot);
 
+        // ----- Commentaires Instagram (taches « Commenter ») -----
+        LinearLayout cm = card();
+        cm.addView(sectionTitle("Commentaires Instagram", R.color.pink));
+        TextView cml = text("Un commentaire par ligne : le robot en colle un au hasard sur les tâches « Commenter ». Vide = ces tâches sont ignorées. Positif ou neutre, sans lien.", 12, R.color.muted, false);
+        cml.setPadding(0, 0, 0, dp(6));
+        cm.addView(cml);
+        final EditText cme = new EditText(this);
+        cme.setText(prefs.comments());
+        cme.setTextColor(c(R.color.text));
+        cme.setHintTextColor(c(R.color.muted));
+        cme.setHint("Super contenu !\nTrès beau 👌\nMerci pour le partage");
+        cme.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        cme.setMinLines(4);
+        cme.setGravity(Gravity.TOP | Gravity.START);
+        cme.setBackground(rounded(c(R.color.field), 12, c(R.color.border), 1));
+        cme.setPadding(dp(14), dp(11), dp(14), dp(11));
+        cme.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence x, int a1, int b1, int c1) { }
+            @Override public void onTextChanged(CharSequence x, int a1, int b1, int c1) { }
+            @Override public void afterTextChanged(android.text.Editable e) { prefs.setComments(e.toString()); }
+        });
+        cm.addView(cme, new LinearLayout.LayoutParams(MATCH, WRAP));
+        root.addView(cm);
+
+        // ----- Outils : notifications, mode test, statistiques -----
+        LinearLayout tl = card();
+        tl.addView(sectionTitle("Outils", R.color.cyan));
+        tl.addView(switchRow("Notifications : arrêt du robot, plus de tâche pendant 10 min, mode test.", prefs.notif(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                prefs.setNotif(on);
+                if (on && Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 77);
+                }
+            }
+        }));
+        tl.addView(switchRow("Mode test : le robot s'arrête juste avant d'envoyer (commentaire collé, capture jointe, « Vérifier »). Pour vérifier un flux sans rien valider.", prefs.testMode(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) { prefs.setTestMode(on); }
+        }));
+        tl.addView(text("Dump automatique : à chaque annulation ou arrêt, l'écran et le journal sont enregistrés. Utilisez « Partager le dernier dump ».", 11, R.color.muted, false));
+        TextView stTitle = text("Statistiques (7 derniers jours, site choisi)", 12, R.color.text, true);
+        stTitle.setPadding(0, dp(12), 0, dp(4));
+        tl.addView(stTitle);
+        statsTv = text(prefs.statsText(), 11, R.color.muted, false);
+        tl.addView(statsTv);
+        root.addView(tl);
+
         // ----- Application / navigateur -----
         LinearLayout app = card();
         app.addView(sectionTitle("Application du site", R.color.cyan));
@@ -635,7 +695,7 @@ public class MainActivity extends Activity {
                 + "Le robot ne touche jamais « Le lien ne marche pas » / « Le lien ne fonctionne pas ».", 12, R.color.muted, false));
         root.addView(help);
 
-        TextView foot = text("TurboBot " + versionName() + " · Aucune donnée n'est envoyée : tout reste sur ce téléphone.",
+        TextView foot = text("TurboBot " + versionName() + " · Aucune donnée personnelle n'est envoyée : seule l'heure en ligne est lue pour vérifier la licence.",
                 11, R.color.muted, false);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(10), 0, 0);
@@ -783,6 +843,24 @@ public class MainActivity extends Activity {
         st.setAllCaps(true);
         st.setLetterSpacing(0.14f);
         row.addView(st);
+        return row;
+    }
+
+    private View switchRow(String label, boolean on, android.widget.CompoundButton.OnCheckedChangeListener l) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(4));
+        row.addView(text(label, 12, R.color.muted, false), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        Switch sw = new Switch(this);
+        sw.setChecked(on);
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new ColorStateList(st, new int[]{c(R.color.cyan), c(R.color.muted)}));
+        sw.setTrackTintList(new ColorStateList(st, new int[]{alpha(c(R.color.cyan), 0x77), alpha(c(R.color.muted), 0x55)}));
+        sw.setOnCheckedChangeListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.leftMargin = dp(10);
+        row.addView(sw, lp);
         return row;
     }
 
@@ -1241,6 +1319,9 @@ public class MainActivity extends Activity {
         capDone.setText("tâches · session");
         capTime.setText("durée");
         tvCounters.setText("Total cumulé : " + prefs.total() + " tâches validées");
+        if (statsTv != null) statsTv.setText(prefs.statsText());
+
+        updateLicenseCard();
 
         int st = (running ? 1 : 0) + (pr ? 2 : 0);
         if (st != toggleState) {
@@ -1265,6 +1346,11 @@ public class MainActivity extends Activity {
         if (TurboBotService.isRunning()) {
             TurboBotService.stopBot("arrêt manuel");
             refresh();
+            return;
+        }
+        if (!license.isActive()) {
+            toast("Licence requise : entrez un jeton (ou demandez-en un sur WhatsApp ou Telegram)");
+            if (scroll != null && licenseCardView != null) scroll.smoothScrollTo(0, licenseCardView.getTop());
             return;
         }
         if (!isServiceEnabled()) {
@@ -1292,6 +1378,192 @@ public class MainActivity extends Activity {
                 refresh();
             }
         });
+    }
+
+    // =====================================================================
+    //  Licence : jeton, code appareil, contact WhatsApp / Telegram
+    // =====================================================================
+
+    private View buildLicenseCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("Licence", R.color.green));
+
+        tvLicStatus = text("", 14, R.color.amber, true);
+        tvLicInfo = text("", 12, R.color.muted, false);
+        tvLicInfo.setPadding(0, dp(4), 0, 0);
+        card.addView(tvLicStatus);
+        card.addView(tvLicInfo);
+
+        tvDevice = text("", 13, R.color.cyan, true);
+        tvDevice.setPadding(0, dp(8), 0, 0);
+        tvDevice.setTextIsSelectable(true);
+        card.addView(tvDevice);
+
+        etToken = new EditText(this);
+        etToken.setHint("Collez votre jeton ici");
+        etToken.setHintTextColor(c(R.color.muted));
+        etToken.setTextColor(c(R.color.text));
+        etToken.setTextSize(12);
+        etToken.setTypeface(Typeface.MONOSPACE);
+        etToken.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        etToken.setMinLines(3);
+        etToken.setGravity(Gravity.TOP | Gravity.START);
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, cut(c(R.color.field), c(R.color.green), 2, 8));
+        bg.addState(new int[]{}, cut(c(R.color.field), c(R.color.border), 1, 8));
+        etToken.setBackground(bg);
+        etToken.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(MATCH, WRAP);
+        ep.topMargin = dp(10);
+        card.addView(etToken, ep);
+
+        card.addView(primaryButton("Activer le jeton", R.color.green, R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) { onActivateToken(); }
+        }));
+        TextView ask = text("Demander un jeton :", 12, R.color.muted, false);
+        ask.setPadding(0, dp(10), 0, 0);
+        card.addView(ask);
+        card.addView(outlineButton("WhatsApp", R.color.green, new View.OnClickListener() {
+            @Override public void onClick(View v) { openWhatsApp(); }
+        }));
+        card.addView(outlineButton("Telegram", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) { openTelegram(); }
+        }));
+        TextView num = text("WhatsApp +" + CONTACT_NUMBER + "  ·  Telegram @" + TELEGRAM_USER, 12, R.color.muted, false);
+        num.setGravity(Gravity.CENTER);
+        num.setPadding(0, dp(2), 0, 0);
+        card.addView(num);
+        card.addView(ghostButton("Copier mon code appareil", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                copyText("TurboBot", license.deviceCode());
+                toast("Code appareil copié");
+            }
+        }));
+        return card;
+    }
+
+    private void updateLicenseCard() {
+        if (tvLicStatus == null) return;
+        int st = license.status();
+        int color;
+        String title;
+        String info;
+        switch (st) {
+            case LicenseManager.ACTIVE:
+                color = R.color.green;
+                title = "● Licence active";
+                info = "Expire le " + LicenseManager.formatDate(license.expiresAt())
+                        + " · reste " + LicenseManager.formatRemaining(license.remainingMs());
+                break;
+            case LicenseManager.EXPIRED:
+                color = R.color.red;
+                title = "● Licence expirée";
+                info = "Demandez un nouveau jeton sur WhatsApp ou Telegram, puis collez-le ci-dessous.";
+                break;
+            case LicenseManager.CLOCK:
+                color = R.color.red;
+                title = "● Heure du téléphone incorrecte";
+                info = "Remettez l'heure exacte (réglage automatique) pour continuer.";
+                break;
+            case LicenseManager.TAMPERED:
+                color = R.color.red;
+                title = "● Données de licence invalides";
+                info = "Collez un nouveau jeton pour réactiver la licence.";
+                break;
+            case LicenseManager.NO_KEY:
+                color = R.color.red;
+                title = "● Licence non configurée";
+                info = "Cette version ne contient pas de clé de licence.";
+                break;
+            default:
+                color = R.color.amber;
+                title = "● Licence requise";
+                info = "Collez le jeton reçu de l'administrateur pour utiliser TurboBot.";
+                break;
+        }
+        // setText seulement si ca change : sinon la selection du code appareil (appui long) serait effacee toutes les 600 ms
+        if (!title.contentEquals(tvLicStatus.getText())) tvLicStatus.setText(title);
+        tvLicStatus.setTextColor(c(color));
+        if (!info.contentEquals(tvLicInfo.getText())) tvLicInfo.setText(info);
+        String dev = "Code appareil : " + license.deviceCode();
+        if (!dev.contentEquals(tvDevice.getText())) tvDevice.setText(dev);
+    }
+
+    private void onActivateToken() {
+        String token = etToken.getText().toString().trim();
+        if (token.isEmpty()) {
+            toast("Collez d'abord le jeton");
+            return;
+        }
+        final AlertDialog wait = new AlertDialog.Builder(this)
+                .setTitle("Activation…")
+                .setMessage("Vérification du jeton et de la date en ligne.")
+                .setCancelable(false)
+                .show();
+        final String tk = token;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                int res;
+                try {
+                    res = license.activate(tk);
+                } catch (Throwable e) {
+                    res = LicenseManager.A_NO_NET;
+                }
+                final int r = res;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        try { wait.dismiss(); } catch (Throwable ignored) { }
+                        if (isFinishing()) return;
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle(r == LicenseManager.A_OK ? "Licence activée" : "Jeton refusé")
+                                .setMessage(LicenseManager.describeActivation(r)
+                                        + (r == LicenseManager.A_OK
+                                        ? "\n\nValable jusqu'au " + LicenseManager.formatDate(license.expiresAt()) + "." : ""))
+                                .setPositiveButton("OK", null)
+                                .show();
+                        if (r == LicenseManager.A_OK) etToken.setText("");
+                        refresh();
+                    }
+                });
+            }
+        }, "turbobot-activate").start();
+    }
+
+    private String tokenRequestMessage() {
+        return "Bonjour, je souhaite obtenir un jeton TurboBot.\nCode appareil : " + license.deviceCode();
+    }
+
+    /** WhatsApp : le message (avec le code appareil) est deja ecrit dans la discussion. */
+    private void openWhatsApp() {
+        try {
+            Uri u = Uri.parse("https://wa.me/" + CONTACT_NUMBER + "?text=" + Uri.encode(tokenRequestMessage()));
+            startActivity(new Intent(Intent.ACTION_VIEW, u));
+        } catch (Throwable e) {
+            toast("Impossible d'ouvrir WhatsApp");
+        }
+    }
+
+    /** Telegram : un lien ne peut pas pre-ecrire le message ; il est copie dans le presse-papiers (a coller dans la discussion). */
+    private void openTelegram() {
+        copyText("TurboBot", tokenRequestMessage());
+        toast("Message copié : collez-le dans Telegram");
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=" + TELEGRAM_USER)));
+        } catch (Throwable e) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/" + TELEGRAM_USER)));
+            } catch (Throwable e2) {
+                toast("Impossible d'ouvrir Telegram");
+            }
+        }
+    }
+
+    private void copyText(String label, String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(label, text));
+        } catch (Throwable ignored) { }
     }
 
     private void onDump() {

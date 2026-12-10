@@ -28,6 +28,21 @@ final class Prefs {
     int pauseEvery() { return clamp(sp.getInt("pause_every", DEF_PAUSE_EVERY), 0, 10000); }
     int pauseMinS() { return clamp(sp.getInt("pause_min", DEF_PAUSE_MIN_S), 1, 3600); }
     int pauseMaxS() { return Math.max(pauseMinS(), clamp(sp.getInt("pause_max", DEF_PAUSE_MAX_S), 1, 7200)); }
+    // ---- Commentaires Instagram (un par ligne) pour les taches « Commenter » ----
+    static final String DEF_COMMENTS = "Great post, really enjoyed this!\nLove the vibe of this one.\nNice shot, the colors are beautiful.\nThis is really well done, keep it up!\nAmazing content, thanks for sharing.\nSuch a cool idea, I like it a lot.\nVery inspiring, great work!\nThis made my day, well done.\nSolid post, looking forward to more.\nBeautiful composition, great job.\nThanks for sharing this, really nice.\nWow, this looks fantastic!";
+    String comments() { return sp.getString("comments", DEF_COMMENTS); }
+    void setComments(String v) { sp.edit().putString("comments", v == null ? "" : v).apply(); }
+    java.util.List<String> commentList() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String l : comments().split("\\r?\\n")) { String t = l.trim(); if (t.length() > 0) out.add(t); }
+        return out;
+    }
+    boolean commentsOn() { return !commentList().isEmpty(); }
+    String pickComment() {
+        java.util.List<String> l = commentList();
+        if (l.isEmpty()) return "";
+        return l.get(new java.util.Random().nextInt(l.size()));
+    }
     // ---- Site : TurboAbonnes ou PR.SOCIAL (chacun garde son propre navigateur / appli) ----
     static final String SITE_TURBO = "turbo";
     static final String SITE_PR = "pr";
@@ -83,6 +98,56 @@ final class Prefs {
 
     void resetDefaults() {
         save(DEF_MAX_PER_DAY, DEF_MIN_GAP_S, DEF_MAX_GAP_S, DEF_PAUSE_EVERY, DEF_PAUSE_MIN_S, DEF_PAUSE_MAX_S);
+    }
+
+    // ---- Outils : notifications, mode test ----
+    boolean notif() { return sp.getBoolean("notif", true); }
+    void setNotif(boolean v) { sp.edit().putBoolean("notif", v).apply(); }
+    boolean testMode() { return sp.getBoolean("test_mode", false); }
+    void setTestMode(boolean v) { sp.edit().putBoolean("test_mode", v).apply(); }
+
+    // ---- Statistiques par jour et par site : done,abonnements,likes,commentaires,annulees,ignorees,gain(micro) ----
+    static final int ST_DONE = 0, ST_FOLLOW = 1, ST_LIKE = 2, ST_COMMENT = 3, ST_CANCEL = 4, ST_SKIP = 5, ST_EARN = 6;
+    private String stKey(String site, String day) { return "st_" + site + "_" + day; }
+    private long[] stGet(String key) {
+        long[] a = new long[7];
+        String[] p = sp.getString(key, "").split(",");
+        for (int i = 0; i < 7 && i < p.length; i++) { try { a[i] = Long.parseLong(p[i].trim()); } catch (Throwable ignored) { } }
+        return a;
+    }
+    private void stAdd(int idx, long n) {
+        String k = stKey(site(), today());
+        long[] a = stGet(k);
+        a[idx] += n;
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 7; i++) { if (i > 0) b.append(','); b.append(a[i]); }
+        sp.edit().putString(k, b.toString()).apply();
+    }
+    void statAdd(int idx) { stAdd(idx, 1); }
+    void statDone(int kind) { stAdd(ST_DONE, 1); if (kind == 1) stAdd(ST_FOLLOW, 1); else if (kind == 2) stAdd(ST_LIKE, 1); else if (kind == 3) stAdd(ST_COMMENT, 1); }
+    void statEarn(double amount) { if (amount > 0 && amount < 1000) stAdd(ST_EARN, Math.round(amount * 1000000d)); }
+    /** 7 derniers jours du site choisi. */
+    String statsText() {
+        StringBuilder out = new StringBuilder();
+        String cur = isPr() ? "$" : "€";
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        long td = 0, tc = 0, ts = 0, te = 0;
+        SimpleDateFormat key = new SimpleDateFormat("yyyyMMdd", Locale.US);
+        SimpleDateFormat show = new SimpleDateFormat("dd/MM", Locale.US);
+        for (int i = 0; i < 7; i++) {
+            long[] a = stGet(stKey(site(), key.format(cal.getTime())));
+            td += a[0]; tc += a[4]; ts += a[5]; te += a[6];
+            out.append(i == 0 ? "Aujourd'hui" : show.format(cal.getTime())).append(" : ").append(a[0]).append(" ✓");
+            if (a[0] > 0) out.append(" (").append(a[1]).append(" abonn., ").append(a[2]).append(" likes, ").append(a[3]).append(" comm.)");
+            if (a[4] > 0) out.append(" · ").append(a[4]).append(" annulée(s)");
+            if (a[5] > 0) out.append(" · ").append(a[5]).append(" ignorée(s)");
+            if (a[6] > 0) out.append(" · +").append(String.format(Locale.US, "%.4f", a[6] / 1000000d)).append(' ').append(cur);
+            out.append('\n');
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        }
+        out.append("7 jours : ").append(td).append(" validées, ").append(tc).append(" annulées, ").append(ts).append(" ignorées, gain ≈ ")
+                .append(String.format(Locale.US, "%.4f", te / 1000000d)).append(' ').append(cur);
+        return out.toString();
     }
 
     // ---- Compteurs ----

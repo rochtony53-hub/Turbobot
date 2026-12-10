@@ -76,6 +76,8 @@ public class TurboBotService extends AccessibilityService {
     // ---------- Etat interne ----------
     private Handler handler;
     private Prefs prefs;
+    private LicenseManager license;
+    private long lastLicenseCheck;
     private final Random rnd = new Random();
     private volatile boolean running;
     private int errors, gestureFails, nullRoots;
@@ -122,6 +124,14 @@ public class TurboBotService extends AccessibilityService {
     private int linkTries, linkWait, verifyTries, followRetries, igTicks, returnTries, idleTicks;
     private long lastCountAt;
     private long nextSeenAt;
+    // ---- v1.6.0 : preuve par capture, selecteur de photos, commentaires ----
+    private boolean otherLogged, abortDumped, noTaskNotified;
+    private long lastAutoDumpAt, noTaskSince;
+    private double rewardPending;
+    private boolean needProof, shotTaken, picking, pickTapped, cmTyped, cmSent;
+    private int shotPhase, pickTaps, pickOk, sendTries, addTries, cmSendTries, cmTypeTries;
+    private long shotAt, pickAt, cmAt, lastRefreshAt;
+    private String commentText = "";
     /** Attente apres « C'est note » avant « Tache suivante » (modifiable par les tests). */
     static long NEXT_WAIT_MS = 5000;
     /** PR.SOCIAL : la verification est faite par le site (jusqu'a 25 min), « Tache suivante » apparait tout de suite. */
@@ -272,6 +282,7 @@ public class TurboBotService extends AccessibilityService {
         super.onServiceConnected();
         handler = new Handler(Looper.getMainLooper());
         prefs = new Prefs(this);
+        license = new LicenseManager(this);
         instance = this;
         status = "Service prêt";
         log("Service d'accessibilité connecté");
@@ -299,6 +310,14 @@ public class TurboBotService extends AccessibilityService {
     private boolean startInternal() {
         if (handler == null || prefs == null) return false;
         if (running) return true;
+        // Licence : sans jeton valable (non expire, appareil et date verifies), la tache ne demarre pas
+        if (license == null) license = new LicenseManager(this);
+        if (!license.isActive()) {
+            status = "Licence requise ou expirée";
+            log("Démarrage refusé : licence requise ou expirée");
+            return false;
+        }
+        lastLicenseCheck = SystemClock.uptimeMillis();
         running = true;
         resetTask();
         pr = prefs.isPr();
@@ -334,6 +353,10 @@ public class TurboBotService extends AccessibilityService {
 
     private void stopInternal(String why) {
         boolean was = running;
+        if (was && !why.startsWith("service") && !why.startsWith("arrêt manuel")) {
+            autoDump("arrêt : " + why);
+            notifyAlert(why.startsWith("mode test") ? "TurboBot : mode test" : "TurboBot arrêté", why);
+        }
         if (was && !why.startsWith("service")) {
             // Diagnostic : ce que le robot voyait au moment de l'arret (aide a corriger sans deviner)
             Screen ds = null;
@@ -362,6 +385,11 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private void resetTask() {
+        abortDumped = false;
+        if (shotPhase != 0) setOverlayHidden(false);
+        needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
+        pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false;
+        cmSendTries = 0; cmTypeTries = 0; cmAt = 0L;
         softRetries = 0;
         followDone = false;
         igVisited = false;
@@ -400,6 +428,14 @@ public class TurboBotService extends AccessibilityService {
 
     private void onTick() {
         if (!running) return;
+        long nowTick = SystemClock.uptimeMillis();
+        if (nowTick - lastLicenseCheck >= 15000L) {          // la licence peut expirer en cours de route
+            lastLicenseCheck = nowTick;
+            if (license == null || !license.isActive()) {
+                stopInternal("licence expirée ou invalide");
+                return;
+            }
+        }
         if (paused) {            // PAUSE : on ne lit ni n'agit ; l'ecran reste allume et le bloc flottant reste actif
             lastProgressAt = SystemClock.uptimeMillis();
             hudRefresh(false);
@@ -574,6 +610,8 @@ public class TurboBotService extends AccessibilityService {
             }
             if (stableCount < 2) return 250;      // l'ecran bouge encore (animation) : on attend qu'il soit stable
             if (Rules.IG_PKG.equals(pkg)) return stepInstagram(s);
+            if (shotPhase == 2) return stepShot();                                   // capture en cours (SystemUI peut passer devant)
+            if (picking && needProof && !ours && looksLikePicker(pkg, s)) return stepPicker(s);
             if (ours) {
                 long zr = fixZoomIfNeeded(s, now);
                 if (zr > 0) return zr;
@@ -652,8 +690,10 @@ public class TurboBotService extends AccessibilityService {
         // 1. Ecran "C'est note" : compter puis tache suivante
         it = s.first(NEXT);
         if (it != null) {
-            if (now - lastCountAt > 4000) {
+            if (nextSeenAt == 0L && now - lastCountAt > 15000) {
                 prefs.addDone();
+                prefs.statDone(curKind);
+                if (rewardPending > 0) { prefs.statEarn(rewardPending); rewardPending = 0; }
                 sessionDone++;
                 lastCountAt = now;
                 log("Tâche validée (" + prefs.doneToday() + " aujourd'hui)");
@@ -671,12 +711,45 @@ public class TurboBotService extends AccessibilityService {
                 setStatus(pr ? "En vérification côté PR.SOCIAL ✓ tâche suivante…" : "Vérification validée, attente avant la tâche suivante…");
                 return 500;
             }
+            setStatus("Tâche suivante…");
+            clickWeb(it);
+            if (guardBlocked) return 500;        // bouton deplace : on relit, on ne passe PAS a la liste sans l'avoir touche
             nextSeenAt = 0L;
             resetTask();
             taskHandle = "";
-            setStatus("Tâche suivante…");
-            clickWeb(it);
             return gapAfterTask();
+        }
+        nextSeenAt = 0L;                          // plus de « Tache suivante » a l'ecran
+
+        // 1b. PR.SOCIAL : « Vous avez une autre tâche en cours » -> on ouvre CETTE tâche pour la terminer (verification)
+        if (pr) {
+            Item oo = s.first(OPEN_OTHER);
+            if (oo != null) {
+                if (!otherLogged) { otherLogged = true; log("Autre tâche en cours : « Ouvrir l'autre tâche » pour la terminer"); pushEvent("Reprise de la tâche en cours"); }
+                setStatus("Reprise de l'autre tâche en cours…");
+                clickWeb(oo);
+                return 1500;
+            }
+            otherLogged = false;
+            // « Vous avez déjà pris cette tâche » -> « Ouvrir « Mes tâches » » (puis retour a l'onglet Tâches)
+            if (s.has(HAVE_TAKEN)) {
+                Item mb = s.first(OPEN_MY);
+                if (mb != null) {
+                    String hk = !taskHandle.isEmpty() ? taskHandle : rowKeyL;
+                    if (!hk.isEmpty()) skipHandles.add(hk);
+                    log("Tâche déjà prise : « Ouvrir Mes tâches »");
+                    setStatus("Tâche déjà prise : Mes tâches…");
+                    resetTask();
+                    clickWeb(mb);
+                    return 1500;
+                }
+            }
+        }
+
+        // 1c. Preuve par capture d'ecran (« Ajouter une capture » / « Envoyer pour verification »), TurboAbonnes et PR.SOCIAL
+        if (s.first(START) == null) {
+            Item pAdd = s.first(PROOF_ADD), pSend = s.first(PROOF_SEND), pAtt = s.first(PROOF_ATT);
+            if (pAdd != null || pSend != null || pAtt != null) return stepProof(s, pAdd, pSend, pAtt);
         }
 
         // 2. Fenetre "En cours" (bouton Verifier present)
@@ -689,6 +762,7 @@ public class TurboBotService extends AccessibilityService {
             if (k != 0) curKind = k;
             if (curKind == 0) return cancelTask(s, "tâche inconnue");
             if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
+            grabReward(s);
             if (followDone && !igVisited) {
                 followDone = false;
                 log("Vérifier ignoré : Instagram pas encore ouvert pour cette tâche");
@@ -704,6 +778,7 @@ public class TurboBotService extends AccessibilityService {
                     }
                     tooFastAt = 0L;
                 }
+                if (prefs.testMode()) { stopInternal("mode test : prêt à vérifier, rien envoyé"); return 1000; }
                 verifyTries++;
                 if (verifyTries > 4) return cancelTask(s, "vérification sans résultat après 4 essais");
                 setStatus("Vérification… (essai " + verifyTries + "/4)");
@@ -729,9 +804,29 @@ public class TurboBotService extends AccessibilityService {
             noRowTicks = 0;
             int k = s.kind();
             if (k != 0) curKind = k;
+            if (pr && s.has(PR_COMMENT)) {
+                // PR.SOCIAL « Commentaire sur Instagram » : jamais prise (capture + texte), on ferme avec la croix X
+                String ck = prSheetHandle(s);
+                if (ck.isEmpty()) ck = !taskHandle.isEmpty() ? taskHandle : rowKeyL;
+                if (!ck.isEmpty()) skipHandles.add(ck);
+                log("Tâche « Commentaire » PR.SOCIAL ignorée : fermeture (X)");
+                prefs.statAdd(Prefs.ST_SKIP);
+                setStatus("Commentaire PR.SOCIAL : fermeture");
+                resetTask();
+                closeSheet(s);
+                return 1200;
+            }
+            if (!pr && curKind == 3 && !prefs.commentsOn()) {
+                log("Tâche « Commenter » ignorée : aucun commentaire dans les réglages");
+                prefs.statAdd(Prefs.ST_SKIP);
+                resetTask();
+                closeSheet(s);
+                return 1200;
+            }
             if (curKind == 0) {
                 // Tache que le robot ne sait pas faire : on ferme la fenetre sans la commencer
                 log("Tâche inconnue ignorée");
+                prefs.statAdd(Prefs.ST_SKIP);
                 resetTask();
                 closeSheet(s);
                 return 1200;
@@ -741,6 +836,7 @@ public class TurboBotService extends AccessibilityService {
                 stopInternal("limite quotidienne atteinte (" + cap + ")");
                 return 1000;
             }
+            grabReward(s);
             if (pr) {
                 // Le @compte a suivre est lu dans la fenetre (jamais le « COMPTE » = notre propre compte).
                 String h = prSheetHandle(s);
@@ -869,10 +965,33 @@ public class TurboBotService extends AccessibilityService {
         } else {
             for (Item x : s.items) {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
+                if (Rules.rowKind(x.t) == 3 && !prefs.commentsOn()) continue;     // « Commenter » : seulement si des commentaires sont saisis
                 if (best == null || x.r.top < best.r.top) best = x;
             }
         }
+        if (best == null && s.has(NOTASKS)) {
+            // « Aucune tâche pour le moment » : on attend calmement (pas de défilement), petit rafraîchissement de temps en temps
+            idleTicks = 0;
+            noRowTicks = 0;
+            lastProgressAt = now;
+            actPending = false;
+            if (noTaskSince == 0L) noTaskSince = now;
+            if (!noTaskNotified && now - noTaskSince > 600000L) {
+                noTaskNotified = true;
+                notifyAlert("TurboBot : pas de tâche", "Aucune tâche disponible depuis 10 min sur " + prefs.siteName() + ". Le robot attend.");
+            }
+            setStatus("Aucune tâche pour le moment : en attente…");
+            if (now - lastRefreshAt > 120000L) {
+                lastRefreshAt = now;
+                int[] scr = screen();
+                swipe(scr[0] * 0.5f, scr[1] * 0.38f, scr[0] * 0.5f, scr[1] * 0.74f);   // tirer pour actualiser
+                return 3000;
+            }
+            return 5000;
+        }
         if (best != null) {
+            noTaskSince = 0L;
+            noTaskNotified = false;
             idleTicks = 0;
             noRowTicks = 0;
             pageClicks = 0;
@@ -988,6 +1107,7 @@ public class TurboBotService extends AccessibilityService {
      * Seule une tache inconnue est annulee ; derniere extremite apres 3 reprises complètes.
      */
     private long cancelTask(Screen s, String why) {
+        autoDump("annulation / reprise : " + why);
         if (curKind == 0 || softRetries >= 3) return hardCancel(s, why);
         softRetries++;
         log("Reprise de la tâche (" + softRetries + "/3) : " + why);
@@ -996,6 +1116,8 @@ public class TurboBotService extends AccessibilityService {
         igVisited = false;
         taskStarted = false;
         followClicked = false;
+        if (shotPhase != 0) setOverlayHidden(false);
+        shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0;
         failedLink = false;
         abortTask = false;
         waitingIg = false;
@@ -1020,6 +1142,7 @@ public class TurboBotService extends AccessibilityService {
     private long hardCancel(Screen s, String why) {
         log("Annulation de la tâche : " + why);
         pushEvent("Annulation : " + why);
+        prefs.statAdd(Prefs.ST_CANCEL);
         intent = 1;
         Item c = s.first(CANCEL);
         if (c != null) { clickWeb(c); return 1000; }
@@ -1371,6 +1494,8 @@ public class TurboBotService extends AccessibilityService {
             stopInternal("Instagram a limité l'action (réessayez plus tard, baissez la limite/jour)");
             return 1000;
         }
+        if (abortTask && !abortDumped) { abortDumped = true; autoDump("Instagram : tâche abandonnée (écran Instagram)"); }
+        if (followDone && needProof && !shotTaken && !failedLink && !abortTask) return stepShot();
         if (followDone || failedLink || abortTask) return goBack();
         if (s.has(UNAVAIL)) {
             if (!curLinkKey.isEmpty()) badLinks.add(curLinkKey);
@@ -1379,6 +1504,7 @@ public class TurboBotService extends AccessibilityService {
             return goBack();
         }
         if (curKind == 2) return stepInstagramLike(s);
+        if (curKind == 3) return stepInstagramComment(s);
 
         Item f = null;
         for (Item x : s.items) {
@@ -1479,6 +1605,297 @@ public class TurboBotService extends AccessibilityService {
             log("Publication Instagram illisible après 30 s : tâche annulée");
         }
         return 800;
+    }
+
+
+    // =====================================================================
+    //  v1.6.0 : preuve par capture d'ecran, selecteur de photos, commentaires
+    // =====================================================================
+
+    /** Feuille de preuve : Instagram -> capture -> « Ajouter une capture » -> selecteur -> « Envoyer pour verification ». */
+    private long stepProof(Screen s, Item add, Item send, Item att) {
+        long now = SystemClock.uptimeMillis();
+        idleTicks = 0;
+        noRowTicks = 0;
+        int k = s.kind();
+        if (k != 0) curKind = k;
+        if (curKind == 0) return cancelTask(s, "tâche inconnue (capture)");
+        grabReward(s);
+        if (!needProof) { needProof = true; log("Tâche avec capture d'écran requise"); pushEvent("Capture d'écran requise"); }
+        if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
+        if (followDone && !igVisited) { followDone = false; log("Capture : Instagram pas encore ouvert pour cette tâche"); }
+        if (!followDone || !igVisited) {
+            if (att == null) return openLink(s);          // 1) lien -> Instagram (action + capture la-bas)
+        }
+        if (!shotTaken && att == null) {
+            // retour sans capture (ne devrait pas arriver) : on refait Instagram
+            followDone = false;
+            log("Retour sans capture : on rouvre Instagram");
+            return openLink(s);
+        }
+        setPhase(3);
+        if (att != null) {
+            // capture jointe (« Appuie pour changer ») -> « Envoyer pour vérification »
+            picking = false;
+            if (send == null) { setStatus("Capture jointe, attente du bouton d'envoi…"); return 500; }
+            if (prefs.testMode()) { stopInternal("mode test : capture jointe, « Envoyer » non touché"); return 1000; }
+            sendTries++;
+            if (sendTries > 5) return cancelTask(s, "envoi de la capture sans résultat");
+            setStatus("Envoyer pour vérification (essai " + sendTries + "/5)");
+            clickWeb(send);
+            if (guardBlocked) { sendTries--; return 500; }
+            markAct(6000);
+            return 700;
+        }
+        if (picking && now - pickAt < 7000) {
+            setStatus("Sélecteur de photos : choix de la capture…");
+            return 500;
+        }
+        if (add == null) {
+            setStatus("Preuve : lecture de la page…");
+            return 700;
+        }
+        addTries++;
+        if (addTries > 6) return cancelTask(s, "ajout de la capture impossible");
+        setStatus("Ajouter une capture (essai " + addTries + "/6)");
+        pickTapped = false; pickOk = 0; pickTaps = 0;
+        clickWeb(add);
+        if (guardBlocked) { addTries--; return 500; }
+        picking = true;
+        pickAt = now;
+        markAct(3000);
+        return 900;
+    }
+
+    /** Masque (ou remet) le bloc flottant et le curseur : ils ne doivent pas figurer sur la capture. */
+    private void setOverlayHidden(final boolean hide) {
+        if (handler == null) return;
+        handler.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    int v = hide ? View.INVISIBLE : View.VISIBLE;
+                    if (stopBtn != null) stopBtn.setVisibility(v);
+                    if (cursorView != null) cursorView.setVisibility(v);
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    /** Capture d'ecran SANS quitter Instagram (action globale Android 9+), avec le bloc flottant masque. */
+    private long stepShot() {
+        long now = SystemClock.uptimeMillis();
+        noScaleNext = true;
+        if (shotPhase == 0) {
+            shotPhase = 1;
+            shotAt = now;
+            setOverlayHidden(true);
+            setStatus("Capture d'écran dans Instagram…");
+            return 700;
+        }
+        if (shotPhase == 1) {
+            boolean ok = false;
+            if (Build.VERSION.SDK_INT >= 28) {
+                try { ok = performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT); } catch (Throwable ignored) { }
+            }
+            log("Capture d'écran : " + (ok ? "prise" : "refusée par Android (version < 9 ?)"));
+            pushEvent(ok ? "Capture d'écran prise" : "Capture d'écran refusée");
+            shotPhase = 2;
+            shotAt = now;
+            return 1500;
+        }
+        if (now - shotAt < 3000) return 400;       // laisse Android enregistrer la photo
+        setOverlayHidden(false);
+        shotPhase = 0;
+        shotTaken = true;
+        return 300;
+    }
+
+    private boolean looksLikePicker(String pkg, Screen s) {
+        if (Rules.isPickerPkg(pkg)) return true;
+        boolean cam = false, sel = false;
+        for (Item x : s.items) {
+            if (x.t.isEmpty()) continue;
+            if (Rules.isCameraTile(x.t)) cam = true;
+            if (Rules.isPickerSel(x.t)) sel = true;
+        }
+        return cam || sel;
+    }
+
+    /** Selecteur de photos Android : 1re image (la plus recente = la capture) puis « OK ». */
+    private long stepPicker(Screen s) {
+        long now = SystemClock.uptimeMillis();
+        int[] sc = screen();
+        float W = sc[0], H = sc[1];
+        Item sel = null, ok = null;
+        for (Item x : s.items) {
+            if (x.t.isEmpty()) continue;
+            if (Rules.isPickerSel(x.t)) sel = x;
+            else if (Rules.isOkBtn(x.t) && ok == null && x.r.centerY() < H * 0.5f) ok = x;
+        }
+        setStatus("Sélecteur de photos…");
+        if (sel != null || pickTapped) {
+            if (now - pickAt < 1300) return 300;
+            if (sel == null && pickOk >= 2 && pickTaps < 3) { pickTapped = false; return 200; }   // rien de choisi : on retente l'image
+            if (pickOk >= 5) {
+                log("Sélecteur : OK sans effet, retour");
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                picking = false;
+                markAct(1500);
+                return 1500;
+            }
+            pickOk++;
+            pickAt = now;
+            setStatus("Capture choisie : « OK »");
+            if (ok != null) click(ok); else tap(W * 0.92f, H * 0.075f);
+            markAct(2500);
+            return 1200;
+        }
+        // 1re image de la grille (apres « Caméra » / « Parcourir »)
+        List<Item> tiles = new ArrayList<>();
+        for (Item x : s.items) {
+            if (x.edit || x.r.top < H * 0.10f) continue;
+            int w = x.r.width(), h = x.r.height();
+            if (w < W * 0.16f || w > W * 0.42f || Math.abs(w - h) > w * 0.28f) continue;
+            boolean dup = false;
+            for (Item y : tiles) if (Math.abs(y.r.centerX() - x.r.centerX()) < 12 && Math.abs(y.r.centerY() - x.r.centerY()) < 12) { dup = true; break; }
+            if (!dup) tiles.add(x);
+        }
+        java.util.Collections.sort(tiles, new java.util.Comparator<Item>() {
+            @Override public int compare(Item a, Item b) {
+                int ra = a.r.top / 40, rb = b.r.top / 40;
+                if (ra != rb) return ra < rb ? -1 : 1;
+                return a.r.left < b.r.left ? -1 : (a.r.left > b.r.left ? 1 : 0);
+            }
+        });
+        Item pick = null;
+        boolean namedSeen = false;
+        for (Item tl : tiles) {
+            boolean named = Rules.isCameraTile(tl.t);
+            if (!named) for (Item y : s.items) {
+                if (y.t.isEmpty() || !Rules.isCameraTile(y.t)) continue;
+                if (tl.r.contains(y.r.centerX(), y.r.centerY())) { named = true; break; }
+            }
+            if (named) { namedSeen = true; continue; }
+            pick = tl;
+            break;
+        }
+        pickTaps++;
+        if (pickTaps > 4) {
+            log("Sélecteur : aucune image choisie, retour");
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            picking = false;
+            markAct(1500);
+            return 1500;
+        }
+        pickTapped = true;
+        pickAt = now;
+        if (pick != null && namedSeen) {
+            log("Sélecteur : 1re image " + pick.r.centerX() + "," + pick.r.centerY());
+            tap(pick.r.centerX(), pick.r.centerY());
+        } else {
+            log("Sélecteur : image non lue, appui à l'emplacement habituel");
+            tap(W * 0.62f, H * 0.163f);
+        }
+        markAct(2000);
+        return 1000;
+    }
+
+    private boolean setEditText(Item f, String txt) {
+        AccessibilityNodeInfo n = f.node;
+        if (n == null) return false;
+        try {
+            n.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            android.os.Bundle b = new android.os.Bundle();
+            b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, txt);
+            if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return true;
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("c", txt));
+            return n.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Publication Instagram : ouvre la zone de commentaire, colle un commentaire des reglages, l'envoie. */
+    private long stepInstagramComment(Screen s) {
+        long now = SystemClock.uptimeMillis();
+        int[] sc = screen();
+        if (commentText.isEmpty()) commentText = prefs.pickComment();
+        if (commentText.isEmpty()) {
+            abortTask = true;
+            log("Aucun commentaire dans les réglages : tâche annulée");
+            return 500;
+        }
+        String key = Rules.norm(commentText);
+        String probe = key.length() > 18 ? key.substring(0, 18) : key;
+        Item field = null;
+        for (Item x : s.items) if (x.edit && x.r.top > 0) { field = x; break; }
+        if (cmSent) {
+            for (Item x : s.items) {
+                if (x.edit || x.r.top <= 0 || !x.t.contains(probe)) continue;
+                followDone = true;
+                setPhase(3);
+                setStatus("Commentaire publié");
+                log("Commentaire publié");
+                return 700;
+            }
+            if (now - cmAt < 6500) return 500;
+            cmSendTries++;
+            if (cmSendTries >= 3) {
+                followDone = true;
+                log("Commentaire : publication non confirmée, retour (la vérification décidera)");
+                return 500;
+            }
+            cmSent = false;
+        }
+        if (field == null) {
+            Item open = null;
+            for (Item x : s.items) {
+                if (x.edit || x.r.top <= 0) continue;
+                if (x.t.startsWith("ajoutez un commentaire") || x.t.startsWith("add a comment") || x.t.startsWith("qu'en pensez-vous")) { open = x; break; }
+            }
+            if (open == null) {
+                for (Item x : s.items) {
+                    if (x.edit || x.r.top <= sc[1] * 0.12f) continue;
+                    if (x.t.startsWith("commenter") || x.t.equals("comment") || x.t.startsWith("comment,") || x.t.startsWith("comment ")) {   // fil (barre du bas) ou reel (colonne de droite)
+                        if (open == null || x.r.top < open.r.top) open = x;
+                    }
+                }
+            }
+            if (open != null && now - cmAt > 2200) {
+                cmAt = now;
+                setStatus("Instagram : ouverture des commentaires");
+                click(open);
+                return 1000;
+            }
+            if (SystemClock.uptimeMillis() - igSince > 12000) logSample("commentaire", s);
+            if (SystemClock.uptimeMillis() - igSince > 40000) { abortTask = true; log("Zone de commentaire introuvable : tâche annulée"); }
+            return 800;
+        }
+        if (!cmTyped) {
+            setStatus("Instagram : saisie du commentaire");
+            if (setEditText(field, commentText)) {
+                cmTyped = true;
+                cmAt = now;
+                log("Commentaire saisi : " + Rules.clip(commentText, 24));
+                return 1100;
+            }
+            cmTypeTries++;
+            if (cmTypeTries > 4) { abortTask = true; log("Saisie du commentaire impossible : tâche annulée"); }
+            return 700;
+        }
+        if (prefs.testMode()) { stopInternal("mode test : commentaire collé, non envoyé"); return 1000; }
+        Item send = null;
+        for (Item x : s.items) {
+            if (x.edit || x.r.centerX() < sc[0] * 0.65f || x.r.top <= 0) continue;
+            if (x.t.equals("publier") || x.t.equals("post") || x.t.equals("envoyer") || x.t.equals("send") || x.t.startsWith("publier")) { send = x; break; }
+        }
+        setStatus("Instagram : envoi du commentaire");
+        // la fleche bleue est a ~90 % de la largeur, sur la ligne du champ (fil et reel)
+        if (send != null) click(send); else tap(sc[0] * 0.905f, field.r.centerY());
+        cmSent = true;
+        cmAt = now;
+        return 1300;
     }
 
     // =====================================================================
@@ -1682,12 +2099,27 @@ public class TurboBotService extends AccessibilityService {
         return 1200;
     }
 
+    /** Barre d'outils Chrome placee en bas : un voisin (Accueil / + / menu) sur la meme ligne le prouve. */
+    private boolean chromeBottomBar(Screen s, Item x) {
+        for (Item y : s.items) {
+            if (y == x || y.t.isEmpty()) continue;
+            if (Math.abs(y.r.centerY() - x.r.centerY()) > 70) continue;
+            String t = y.t;
+            if (t.contains("nouvel onglet") || t.contains("new tab") || t.contains("accueil") || t.equals("home") || t.contains("plus d'options")
+                    || t.contains("more options") || t.contains("personnaliser") || t.contains("customize") || t.equals("menu")
+                    || t.contains("onglet") || t.contains("tabs")) return true;
+        }
+        return Rules.isTabButtonDesc(x.t);
+    }
+
     private Item findTabButton(Screen s) {
         int[] sc = screen();
         Item num = null;
         for (Item x : s.items) {
             if (x.t.isEmpty()) continue;
-            if (x.r.centerY() > sc[1] * 0.105f) continue;     // barre Chrome seulement (pas les pastilles de la page)
+            boolean top = x.r.centerY() <= sc[1] * 0.105f;
+            boolean bottom = x.r.centerY() >= sc[1] * 0.90f && chromeBottomBar(s, x);
+            if (!top && !bottom) continue;                     // barre Chrome (haut OU bas) seulement, pas les pastilles de la page
             if (Rules.isTabButtonDesc(x.t)) return x;
             if (x.t.matches("\\d{1,3}") && x.r.centerX() > sc[0] * 0.5f && (num == null || x.r.centerX() > num.r.centerX())) num = x;
         }
@@ -1935,6 +2367,8 @@ public class TurboBotService extends AccessibilityService {
         String raw = "";          // texte brut (majuscules conservees : les liens /p/xxxx y sont sensibles)
         Rect r = new Rect();
         AccessibilityNodeInfo clk;    // ancetre cliquable (ou le noeud lui-meme)
+        AccessibilityNodeInfo node;   // le noeud lui-meme (saisie de texte)
+        boolean edit;                 // champ de saisie
     }
 
     private interface Pred { boolean ok(String t); }
@@ -1970,6 +2404,14 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred UNKSHEET = new Pred() { public boolean ok(String t) { return Rules.isUnknownSheetText(t); } };
     private static final Pred HISTORY = new Pred() { public boolean ok(String t) { return Rules.isHistoryMarker(t); } };
     private static final Pred SHEET = new Pred() { public boolean ok(String t) { return Rules.isSheetText(t); } };
+    private static final Pred PROOF_ADD = new Pred() { public boolean ok(String t) { return Rules.isProofAdd(t); } };
+    private static final Pred PROOF_ATT = new Pred() { public boolean ok(String t) { return Rules.isProofAttached(t); } };
+    private static final Pred PROOF_SEND = new Pred() { public boolean ok(String t) { return Rules.isProofSend(t); } };
+    private static final Pred NOTASKS = new Pred() { public boolean ok(String t) { return Rules.isNoTasks(t); } };
+    private static final Pred HAVE_TAKEN = new Pred() { public boolean ok(String t) { return Rules.isHaveTaken(t); } };
+    private static final Pred OPEN_MY = new Pred() { public boolean ok(String t) { return Rules.isOpenMyTasks(t); } };
+    private static final Pred OPEN_OTHER = new Pred() { public boolean ok(String t) { return Rules.isOpenOther(t); } };
+    private static final Pred PR_COMMENT = new Pred() { public boolean ok(String t) { return Rules.isPrComment(t); } };
     private static final Pred LIKED = new Pred() { public boolean ok(String t) { return Rules.isLikedIg(t); } };
     private static final Pred FOLLOWED = new Pred() { public boolean ok(String t) { return Rules.isFollowedText(t); } };
 
@@ -2031,8 +2473,11 @@ public class TurboBotService extends AccessibilityService {
             String t = Rules.norm(n.getText());
             if (t.isEmpty()) t = Rules.norm(n.getContentDescription());
             boolean icon = t.isEmpty() && n.isClickable() && n.getChildCount() == 0;
-            if ((!t.isEmpty() || icon) && b.width() > 0 && b.height() > 0) {
+            boolean ed = n.isEditable();
+            if ((!t.isEmpty() || icon || ed) && b.width() > 0 && b.height() > 0) {
                 Item i = new Item();
+                i.node = n;
+                i.edit = ed;
                 i.t = t;
                 CharSequence rc = n.getText();
                 if (rc == null || rc.length() == 0) rc = n.getContentDescription();
@@ -2813,6 +3258,75 @@ public class TurboBotService extends AccessibilityService {
         if (v == null) return;
         try { if (cursorAnim != null) cursorAnim.cancel(); } catch (Throwable ignored) { }
         try { ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).removeViewImmediate(v); } catch (Throwable ignored) { }
+    }
+
+    // =====================================================================
+    //  v1.6.3 : dump automatique, notifications, gains
+    // =====================================================================
+
+    /** Montant de la « Récompense » lu dans la fenetre de tache (le plus proche sous le mot « Récompense »). */
+    private void grabReward(Screen s) {
+        Item rec = null;
+        for (Item x : s.items) if (x.t.equals("récompense") || x.t.equals("recompense")) { rec = x; break; }
+        if (rec == null) return;
+        Item best = null;
+        for (Item x : s.items) {
+            if (x.t.isEmpty() || Rules.rewardOf(x.t) < 0 || x.r.centerY() < rec.r.centerY() || x.r.centerY() > rec.r.centerY() + 260) continue;
+            if (Math.abs(x.r.centerX() - rec.r.centerX()) > 320) continue;
+            if (best == null || x.r.centerY() < best.r.centerY()) best = x;
+        }
+        if (best != null) rewardPending = Rules.rewardOf(best.t);
+    }
+
+    /** Enregistre l'ecran + le journal recent (a envoyer pour corriger sans deviner). Au plus 1 fois / 15 s. */
+    private void autoDump(String why) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastAutoDumpAt < 15000L) return;
+        lastAutoDumpAt = now;
+        AccessibilityNodeInfo r = null;
+        try {
+            r = getRootInActiveWindow();
+            StringBuilder sb = new StringBuilder(16384);
+            sb.append("DUMP AUTOMATIQUE : ").append(why).append('\n');
+            sb.append("site=").append(prefs.siteName()).append(" type=").append(curKind).append(" preuve=").append(needProof)
+                    .append(" lienOuvert=").append(igVisited).append(" actionFaite=").append(followDone).append(" capture=").append(shotTaken).append('\n');
+            sb.append("--- journal récent ---\n");
+            String lt = logText();
+            if (lt.length() > 6000) lt = lt.substring(lt.length() - 6000);
+            sb.append(lt).append("--- écran ---\n");
+            if (r == null) sb.append("(aucune fenêtre lisible)\n"); else sb.append(buildDump(r));
+            try (FileOutputStream out = new FileOutputStream(dumpFile(this))) {
+                out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            log("Dump automatique enregistré : " + Rules.clip(why, 50));
+        } catch (Throwable t) {
+            log("Dump automatique impossible : " + t.getClass().getSimpleName());
+        } finally {
+            safeRecycle(r);
+        }
+    }
+
+    /** Notification (si autorisee dans Android et activee dans les reglages). */
+    private void notifyAlert(String title, String text) {
+        if (prefs == null || !prefs.notif()) return;
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new android.app.NotificationChannel("turbobot_alerts", "Alertes TurboBot", android.app.NotificationManager.IMPORTANCE_HIGH));
+            }
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 0, i,
+                    Build.VERSION.SDK_INT >= 23 ? (android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT) : android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new android.app.Notification.Builder(this, "turbobot_alerts") : new android.app.Notification.Builder(this);
+            b.setSmallIcon(android.R.drawable.stat_sys_warning).setContentTitle(title).setContentText(text)
+                    .setStyle(new android.app.Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setContentIntent(pi);
+            nm.notify(1001, b.build());
+        } catch (Throwable t) {
+            log("Notification impossible : " + t.getClass().getSimpleName());
+        }
     }
 
     // =====================================================================

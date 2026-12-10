@@ -1,5 +1,15 @@
 # TurboBot
 
+> **v1.6.0 : licence par jeton**, comme AfreeBot. Les jetons sont créés dans l'application **Admin** (AfreeBot / TurboBot dans le même admin).
+> Un jeton = une date limite absolue (+ heure limite possible, ex. essai « 0 jour 2 heures »), lié au téléphone et à TurboBot.
+> L'activation lit l'heure EN LIGNE (réinstaller ou reculer l'horloge ne rend aucun jour). Sans licence valable, le robot ne démarre pas ;
+> si elle expire en cours de route, il s'arrête.
+>
+> **Installer la clé publique (une seule fois)** : dans l'Admin, Réglages > Clé > « Copier la commande Termux (installer la clé dans TurboBot) »,
+> puis la coller dans Termux. Tant que la clé n'est pas installée, l'application affiche « Licence non configurée ».
+> Le code appareil affiché dans « Licence » commence par `TB-` (ex. `TB-A1B2-C3D4`) ; il est différent de celui d'AfreeBot sur le même téléphone,
+> donc un jeton AfreeBot ne marche pas dans TurboBot (et inversement).
+
 > v1.4.0 : deux sites (TurboAbonnes et PR.SOCIAL), interface gamer, bouton POWER, bouton flottant Paramètres, panneau de mouvement flottant, vitesse réglable.
 
 Robot d'accessibilité Android pour les tâches « S'abonner sur Instagram » de TurboAbonnes
@@ -172,3 +182,11 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - « Commencer » : appui sur la partie gauche du bouton (un 2e appui tardif ne tombe plus sur « Le lien ne marche pas » / « Annuler »).
 - Lien Instagram (Turbo) : hauteur d'appui calée sur la ligne « lien + Copier » ; plus d'appui sur « Ouvre la publication et like-la depuis… ».
 - Après « Vérifier » : réveil précoce de Chrome (3 appuis neutres max) pour lire « Tâche suivante » sans attendre 8 s.
+
+## v1.6.1 (fusion)
+Fonctions de capture / commentaires / PR « autre tâche » ajoutées sur la base avec licence (jeton, admin) : licence et interface inchangées, sauf une carte « Commentaires Instagram » dans les Réglages.
+
+- Commentaires : 12 exemples anglais par défaut ; fil (barre du bas) et reel (colonne de droite) gérés ; flèche bleue touchée à ~90 % de la largeur.
+
+## v1.6.3
+- Dump automatique à chaque annulation/arrêt (écran + journal) ; notifications ; mode test (stop avant envoi) ; statistiques 7 jours et gain. Licence/admin/interface inchangés (cartes ajoutées dans Réglages).

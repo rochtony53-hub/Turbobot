@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Licence : lecture de l'heure en ligne (en-tete Date d'un site HTTPS) pour verifier la date limite du jeton -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Alertes (arret du robot, plus de taches, mode test) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- Android 11+ : permet de trouver/lancer le navigateur -->
     <queries>
         <intent>

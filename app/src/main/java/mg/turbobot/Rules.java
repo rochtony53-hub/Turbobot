@@ -29,6 +29,7 @@ final class Rules {
                 || t.contains("confirmez votre abonnement") || t.contains("suivez-le")) return 1;
         if (t.contains("like-la") || t.contains("confirme ton like") || t.contains("mon like")
                 || t.contains("aimez-la") || t.contains("confirmez votre j'aime") || t.contains("mon j'aime")) return 2;
+        if (t.contains("ton propre commentaire") || t.contains("écris ton propre") || t.contains("ecris ton propre")) return 3;
         return 0;
     }
 
@@ -37,6 +38,7 @@ final class Rules {
     static int rowKind(String t) {
         if (t.startsWith("s'abonner sur instagram") || t.equals("s'abonner")) return 1;
         if (t.startsWith("liker sur instagram") || t.equals("liker")) return 2;
+        if (t.startsWith("commenter sur instagram")) return 3;
         return 0;
     }
 
@@ -60,12 +62,55 @@ final class Rules {
         return t.contains("n'aime plus") || t.contains("unlike") || t.contains("j'aime déjà") || t.contains("j'aime deja") || t.contains("déjà aimé") || t.contains("already liked") || t.equals("aimé") || t.equals("aimé(e)")
                 || t.equals("liked") || t.contains("vous aimez");
     }
+    // ---- Preuve par capture d'ecran (feuille « Ajouter une capture » / « Envoyer pour verification ») ----
+    static boolean isProofAdd(String t) { return t.contains("ajouter une capture") || t.contains("ajoutez une capture"); }
+    static boolean isProofAttached(String t) { return t.contains("appuie pour changer") || t.contains("appuyez pour changer"); }
+    static boolean isProofSend(String t) { return t.startsWith("envoyer pour v") && t.length() <= 40; }
+    static boolean isProofText(String t) {
+        return isProofAdd(t) || isProofAttached(t) || t.startsWith("envoyer pour v") || t.contains("montre que la tâche est faite")
+                || t.contains("nom d'utilisateur est visible") || t.contains("ni rognée");
+    }
+    /** Page vide : « Aucune tâche pour le moment ... Repasse vers 08:08 UTC ». */
+    static boolean isNoTasks(String t) {
+        return t.startsWith("aucune tâche pour le moment") || t.startsWith("aucune tache pour le moment") || t.startsWith("repasse vers")
+                || t.startsWith("aucune tâche disponible");
+    }
+    /** PR.SOCIAL : « Vous avez déjà pris cette tâche » -> bouton « Ouvrir « Mes tâches » ». */
+    static boolean isHaveTaken(String t) { return t.startsWith("vous avez déjà pris cette tâche") || t.startsWith("vous avez deja pris cette tache"); }
+    static boolean isOpenMyTasks(String t) { return t.startsWith("ouvrir") && (t.contains("mes tâches") || t.contains("mes taches")); }
+    /** PR.SOCIAL : « Vous avez une autre tâche en cours » -> bouton « Ouvrir l'autre tâche ». */
+    static boolean isOtherRunning(String t) { return t.startsWith("vous avez une autre tâche en cours") || t.startsWith("vous avez une autre tache en cours"); }
+    static boolean isOpenOther(String t) { return t.startsWith("ouvrir l'autre tâche") || t.startsWith("ouvrir l'autre tache"); }
+    /** PR.SOCIAL : tache « Commentaire sur Instagram » (texte pas encore connu, capture exigee) : jamais prise. */
+    static boolean isPrComment(String t) {
+        return t.contains("commentaire sur instagram") || t.startsWith("copiez le commentaire") || t.startsWith("collez le commentaire")
+                || t.contains("le texte apparaît une fois");
+    }
+    /** Selecteur de photos Android. */
+    static boolean isPickerSel(String t) { return t.matches(".*\\d+\\s+(élément|element|éléments|elements|photo|photos|image|images)\\s+(sélectionné|selectionne|sélectionnés|selectionnes).*") || t.contains("élément sélectionné") || t.contains("éléments sélectionnés"); }
+    static boolean isOkBtn(String t) { return t.equals("ok") || t.equals("terminé") || t.equals("termine") || t.equals("done") || t.equals("ajouter") || t.equals("sélectionner") || t.equals("select"); }
+    static boolean isCameraTile(String t) { return t.contains("caméra") || t.contains("camera") || t.contains("appareil photo") || t.contains("parcourir") || t.contains("browse"); }
+    static boolean isPickerPkg(String p) {
+        if (p == null) return false;
+        return p.contains("providers.media") || p.contains("documentsui") || p.contains("photopicker") || p.contains("gallery")
+                || p.equals("com.google.android.apps.photos") || p.contains("mediastore");
+    }
+
+    /** « $0.0024 », « 0,05 € », « +€0.02 » -> montant ; -1 si ce n'est pas un montant seul. */
+    static double rewardOf(String t) {
+        if (t == null) return -1;
+        String x = t.replace('\u00a0', ' ').replace('\u202f', ' ').trim();
+        if (!(x.matches("^\\+?\\s*[€$]\\s*\\d+([.,]\\d+)?$") || x.matches("^\\+?\\d+([.,]\\d+)?\\s*[€$]$"))) return -1;
+        String n = x.replaceAll("[^0-9.,]", "").replace(',', '.');
+        try { return Double.parseDouble(n); } catch (Throwable e) { return -1; }
+    }
+
     static boolean isStart(String t) { return t.startsWith("commencer") && t.length() <= 30; }
     static boolean isTaskRow(String t) { return rowKind(t) != 0; }
     static boolean isLinkText(String t) { return t.contains("instagram.com/") && t.length() <= 80; }
     /** Textes propres a une fenetre de tache que le robot ne sait pas faire (story, capture d'ecran a envoyer...). */
     static boolean isUnknownSheetText(String t) {
-        return t.startsWith("envoyer pour v") || t.contains("ajouter une capture") || t.startsWith("enregistrer ou partager")
+        return t.startsWith("enregistrer ou partager")
                 || t.startsWith("copie le texte") || t.startsWith("publie l'image");
     }
     /** Page « Mes taches » (historique) : les lignes « S'abonner sur Instagram » y sont des resultats, jamais des taches a ouvrir. */
@@ -83,7 +128,7 @@ final class Rules {
 
     /** Page TurboAbonnes reconnaissable (liste ou fenetre de tache). */
     static boolean isTurboMarker(String t) {
-        return isUnknownSheetText(t) || isNext(t) || isVerify(t) || isStart(t) || isTaskRow(t) || isBrokenLink(t) || isConfirmCancel(t) || isConfirmReport(t) || isKeep(t) || isCancelTask(t)
+        return isUnknownSheetText(t) || isProofText(t) || isNext(t) || isVerify(t) || isStart(t) || isTaskRow(t) || isBrokenLink(t) || isConfirmCancel(t) || isConfirmReport(t) || isKeep(t) || isCancelTask(t)
                 || t.startsWith("liker sur instagram")
                 || t.equals("ouvertes") || t.startsWith("c'est noté") || t.startsWith("tous les réseaux");
     }
@@ -130,7 +175,7 @@ final class Rules {
                 || t.startsWith("ouvre le") || t.startsWith("ouvre la") || t.startsWith("envoi")
                 || t.contains("pas de capture") || t.startsWith("depuis le compte") || t.equals("places restantes")
                 || t.startsWith("commencée") || t.startsWith("c'est noté") || t.startsWith("annuler cette")
-                || t.startsWith("le lien n'ouvre pas") || t.equals("compte");
+                || t.startsWith("le lien n'ouvre pas") || t.equals("compte") || isProofText(t);
     }
 
     /** Idem pour PR.SOCIAL (sans « en vérification » ni « en cours », qui sont des filtres de la page « Mes tâches »). */
@@ -141,7 +186,8 @@ final class Rules {
                 || t.startsWith("commencée") || t.startsWith("annuler cette")
                 || t.startsWith("le lien n'ouvre pas") || t.equals("compte")
                 || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre")
-                || t.startsWith("nous vérifions") || t.startsWith("la vérification prend") || t.startsWith("la récompense est ajoutée");
+                || t.startsWith("nous vérifions") || t.startsWith("la vérification prend") || t.startsWith("la récompense est ajoutée")
+                || isProofText(t) || isHaveTaken(t) || isOtherRunning(t) || isPrComment(t);
     }
 
     // ---- Distinction des deux sites : jamais de melange ----
@@ -171,7 +217,7 @@ final class Rules {
     /** Textes communs aux deux sites (ne prouvent pas quel site est affiche). */
     static boolean isSharedMarker(String t) {
         return isNext(t) || isVerify(t) || isStart(t) || isCancelTask(t) || isConfirmCancel(t) || isConfirmReport(t) || isKeep(t)
-                || isPrRunningBanner(t) || t.equals("portefeuille") || t.equals("mes tâches") || t.equals("mes taches")
+                || isProofText(t) || isNoTasks(t) || isPrRunningBanner(t) || t.equals("portefeuille") || t.equals("mes tâches") || t.equals("mes taches")
                 || t.equals("récompense") || t.equals("places restantes") || t.startsWith("tous les réseaux") || isContinue(t);
     }
 
