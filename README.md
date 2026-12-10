@@ -190,3 +190,6 @@ Fonctions de capture / commentaires / PR « autre tâche » ajoutées sur la bas
 
 ## v1.6.3
 - Dump automatique à chaque annulation/arrêt (écran + journal) ; notifications ; mode test (stop avant envoi) ; statistiques 7 jours et gain. Licence/admin/interface inchangés (cartes ajoutées dans Réglages).
+
+## v1.6.4
+- Seules les tâches Instagram connues sont prises : lignes TikTok/YouTube/Max... ignorées ; fenêtre avec lien d autre réseau annulée proprement.

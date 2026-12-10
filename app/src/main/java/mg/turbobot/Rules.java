@@ -105,6 +105,17 @@ final class Rules {
         try { return Double.parseDouble(n); } catch (Throwable e) { return -1; }
     }
 
+    /** Nom d'un autre reseau (TikTok, YouTube, Max...) : ligne / tache que le robot ne prend JAMAIS. */
+    static boolean isOtherNetwork(String t) {
+        if (t == null || t.isEmpty() || t.contains("instagram")) return false;
+        return t.matches(".*\\b(tiktok|tik tok|youtube|facebook|twitter|telegram|snapchat|threads|spotify|pinterest|linkedin|twitch|discord|reddit|whatsapp|kick|vk|vkontakte|likee|kwai|soundcloud|deezer|max)\\b.*");
+    }
+    /** Lien d'un autre reseau affiche dans la fenetre de tache (tiktok.com/..., youtube.com/..., x.com/...). */
+    static boolean isOtherNetLink(String t) {
+        if (t == null || t.length() > 120 || t.contains("instagram.com")) return false;
+        return t.matches(".*(^|[^a-z0-9])(tiktok\\.com|youtube\\.com|youtu\\.be|facebook\\.com|fb\\.com|fb\\.watch|twitter\\.com|x\\.com|t\\.me|snapchat\\.com|threads\\.net|spotify\\.com|pinterest\\.[a-z]+|linkedin\\.com|twitch\\.tv|discord\\.(gg|com)|telegram\\.(me|org)|reddit\\.com|vk\\.com|kick\\.com|wa\\.me|whatsapp\\.com|max\\.ru)/.*");
+    }
+
     static boolean isStart(String t) { return t.startsWith("commencer") && t.length() <= 30; }
     static boolean isTaskRow(String t) { return rowKind(t) != 0; }
     static boolean isLinkText(String t) { return t.contains("instagram.com/") && t.length() <= 80; }

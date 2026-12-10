@@ -760,6 +760,7 @@ public class TurboBotService extends AccessibilityService {
             int k = Rules.verifyKind(it.t);
             if (k == 0) k = s.kind();
             if (k != 0) curKind = k;
+            if (s.has(OTHER_LINK) && !s.has(LINK)) { prefs.statAdd(Prefs.ST_SKIP); return hardCancel(s, "autre réseau (TikTok, YouTube…) : non pris en charge"); }
             if (curKind == 0) return cancelTask(s, "tâche inconnue");
             if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
             grabReward(s);
@@ -966,6 +967,7 @@ public class TurboBotService extends AccessibilityService {
             for (Item x : s.items) {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
                 if (Rules.rowKind(x.t) == 3 && !prefs.commentsOn()) continue;     // « Commenter » : seulement si des commentaires sont saisis
+                if (!rowIsInstagram(s, x)) continue;                              // TikTok, YouTube, Max... : jamais touchés
                 if (best == null || x.r.top < best.r.top) best = x;
             }
         }
@@ -1619,6 +1621,7 @@ public class TurboBotService extends AccessibilityService {
         noRowTicks = 0;
         int k = s.kind();
         if (k != 0) curKind = k;
+        if (s.has(OTHER_LINK) && !s.has(LINK)) { prefs.statAdd(Prefs.ST_SKIP); return hardCancel(s, "autre réseau (TikTok, YouTube…) : non pris en charge"); }
         if (curKind == 0) return cancelTask(s, "tâche inconnue (capture)");
         grabReward(s);
         if (!needProof) { needProof = true; log("Tâche avec capture d'écran requise"); pushEvent("Capture d'écran requise"); }
@@ -2412,6 +2415,7 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred OPEN_MY = new Pred() { public boolean ok(String t) { return Rules.isOpenMyTasks(t); } };
     private static final Pred OPEN_OTHER = new Pred() { public boolean ok(String t) { return Rules.isOpenOther(t); } };
     private static final Pred PR_COMMENT = new Pred() { public boolean ok(String t) { return Rules.isPrComment(t); } };
+    private static final Pred OTHER_LINK = new Pred() { public boolean ok(String t) { return Rules.isOtherNetLink(t); } };
     private static final Pred LIKED = new Pred() { public boolean ok(String t) { return Rules.isLikedIg(t); } };
     private static final Pred FOLLOWED = new Pred() { public boolean ok(String t) { return Rules.isFollowedText(t); } };
 
@@ -3263,6 +3267,21 @@ public class TurboBotService extends AccessibilityService {
     // =====================================================================
     //  v1.6.3 : dump automatique, notifications, gains
     // =====================================================================
+
+    /** La ligne est-elle une tache Instagram ? Texte avec « instagram », sinon on regarde la meme carte : un autre reseau = refus. */
+    private boolean rowIsInstagram(Screen s, Item x) {
+        if (x.t.contains("instagram")) return true;
+        int band = Math.max(150, x.r.height() * 3);
+        for (Item y : s.items) {
+            if (y == x || y.t.isEmpty() || Math.abs(y.r.centerY() - x.r.centerY()) > band) continue;
+            if (y.t.contains("instagram")) return true;
+        }
+        for (Item y : s.items) {
+            if (y == x || y.t.isEmpty() || Math.abs(y.r.centerY() - x.r.centerY()) > band) continue;
+            if (Rules.isOtherNetwork(y.t)) return false;
+        }
+        return true;
+    }
 
     /** Montant de la « Récompense » lu dans la fenetre de tache (le plus proche sous le mot « Récompense »). */
     private void grabReward(Screen s) {
