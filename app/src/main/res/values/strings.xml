@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">TurboBot</string>
-    <string name="service_label">TurboBot</string>
-    <string name="service_description">Permet à TurboBot de lire l’écran de TurboAbonnes / PR.SOCIAL et d’Instagram et d’appuyer sur les boutons (tâche, Commencer, Suivre, Vérifier) uniquement quand vous activez la tâche. Aucune donnée n’est enregistrée ni envoyée.</string>
+    <string name="app_name">TurboPR</string>
+    <string name="service_label">TurboPR</string>
+    <string name="service_description">Permet à TurboPR de lire l’écran de TurboAbonnes / PR.SOCIAL et d’Instagram et d’appuyer sur les boutons (tâche, Commencer, Suivre, Vérifier) uniquement quand vous activez la tâche. Aucune donnée n’est enregistrée ni envoyée.</string>
 </resources>

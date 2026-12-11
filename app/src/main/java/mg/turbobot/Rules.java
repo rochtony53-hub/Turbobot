@@ -14,6 +14,14 @@ final class Rules {
                 .replace(' ', ' ').replace(' ', ' ').trim().toLowerCase(Locale.ROOT);
     }
 
+    /** PR.SOCIAL : le bouton « Commencer » n'est pas encore actif (« Take a breath: next task in 1 s », « Le bouton est prêt dans quelques secondes »). */
+    static boolean isWaitBtn(String t) {
+        return t.startsWith("take a breath") || t.contains("next task in") || t.contains("prêt dans quelques secondes")
+                || t.contains("pret dans quelques secondes") || t.startsWith("respirez") || t.contains("prochaine tâche dans");
+    }
+    /** Instagram : « Examinez ce compte avant de le suivre » (fenetre avec un gros bouton « Suivre »). */
+    static boolean isExamine(String t) { return t.startsWith("examinez ce compte") || t.startsWith("review this account"); }
+
     static boolean isNext(String t) { return t.startsWith("tâche suivante") || t.startsWith("tache suivante"); }
     static boolean isVerify(String t) {
         return ((t.startsWith("vérifier mon") || t.startsWith("verifier mon")) && t.length() <= 40)

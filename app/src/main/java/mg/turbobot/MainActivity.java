@@ -245,12 +245,12 @@ public class MainActivity extends Activity {
         logo = new ImageView(this);
         logo.setImageResource(R.drawable.robot_logo);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logo.setContentDescription("Robot TurboBot");
+        logo.setContentDescription("Robot TurboPR");
         row.addView(logo, new LinearLayout.LayoutParams(dp(70), dp(70)));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView title = text("TURBOBOT", 30, R.color.text, true);
+        TextView title = text("TURBOPR", 30, R.color.text, true);
         title.setLetterSpacing(0.16f);
         title.setShadowLayer(dp(12), 0, 0, c(R.color.cyan));
         TextView sub = text("ABONNER · LIKER · TURBOABONNES & PR.SOCIAL " + versionName().toUpperCase(Locale.ROOT), 11, R.color.cyan, true);
@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        modeTurbo = modeTile("TURBO", "TurboAbonnes", Prefs.SITE_TURBO);
+        modeTurbo = modeTile("TURBO", "bientôt disponible", Prefs.SITE_TURBO);
         modePr = modeTile("PR.SOCIAL", "pr.social", Prefs.SITE_PR);
         LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, WRAP, 1f);
         a.rightMargin = dp(6);
@@ -310,6 +310,10 @@ public class MainActivity extends Activity {
         t.addView(b);
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (Prefs.SITE_TURBO.equals(site)) {
+                    toast("TurboAbonnes : bientôt disponible");
+                    return;
+                }
                 if (TurboBotService.isRunning()) {
                     toast("Désactivez d'abord la tâche pour changer de site");
                     return;
@@ -354,6 +358,7 @@ public class MainActivity extends Activity {
             t.setElevation(0f);
         }
         t.setAlpha(locked && !selected ? 0.45f : 1f);
+        if (c1 == c(R.color.cyan)) t.setAlpha(0.4f);      // TURBO : bientôt disponible
     }
 
     /** Zone centrale : gros bouton POWER. */
@@ -717,7 +722,7 @@ public class MainActivity extends Activity {
                 + "Le robot ne touche jamais « Le lien ne marche pas » / « Le lien ne fonctionne pas ».", 12, R.color.muted, false));
         root.addView(help);
 
-        TextView foot = text("TurboBot " + versionName() + " · Aucune donnée personnelle n'est envoyée : seule l'heure en ligne est lue pour vérifier la licence.",
+        TextView foot = text("TurboPR " + versionName() + " · Aucune donnée personnelle n'est envoyée : seule l'heure en ligne est lue pour vérifier la licence.",
                 11, R.color.muted, false);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, dp(10), 0, 0);
@@ -1065,7 +1070,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Activer l'accessibilité")
                 .setMessage("1. Ouvrez les réglages d'accessibilité.\n"
-                        + "2. Choisissez « TurboBot » dans les applications installées.\n"
+                        + "2. Choisissez « TurboPR » dans les applications installées.\n"
                         + "3. Activez-le et acceptez.\n\n"
                         + "Android 13 et plus : si l'option est grisée, ouvrez « Infos de l'app », "
                         + "puis ⋮ en haut à droite → « Autoriser les paramètres restreints », "
@@ -1116,7 +1121,7 @@ public class MainActivity extends Activity {
             String text = new String(bo.toByteArray(), StandardCharsets.UTF_8);
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType("text/plain");
-            send.putExtra(Intent.EXTRA_SUBJECT, "TurboBot dump");
+            send.putExtra(Intent.EXTRA_SUBJECT, "TurboPR dump");
             send.putExtra(Intent.EXTRA_TEXT, text);
             startActivity(Intent.createChooser(send, "Partager le dump"));
         } catch (Throwable t) {
@@ -1471,7 +1476,7 @@ public class MainActivity extends Activity {
         card.addView(num);
         card.addView(ghostButton("Copier mon code appareil", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                copyText("TurboBot", license.deviceCode());
+                copyText("TurboPR", license.deviceCode());
                 toast("Code appareil copié");
             }
         }));
@@ -1514,7 +1519,7 @@ public class MainActivity extends Activity {
             default:
                 color = R.color.amber;
                 title = "● Licence requise";
-                info = "Collez le jeton reçu de l'administrateur pour utiliser TurboBot.";
+                info = "Collez le jeton reçu de l'administrateur pour utiliser TurboPR.";
                 break;
         }
         // setText seulement si ca change : sinon la selection du code appareil (appui long) serait effacee toutes les 600 ms
@@ -1566,7 +1571,7 @@ public class MainActivity extends Activity {
     }
 
     private String tokenRequestMessage() {
-        return "Bonjour, je souhaite obtenir un jeton TurboBot.\nCode appareil : " + license.deviceCode();
+        return "Bonjour, je souhaite obtenir un jeton TurboPR.\nCode appareil : " + license.deviceCode();
     }
 
     /** WhatsApp : le message (avec le code appareil) est deja ecrit dans la discussion. */
@@ -1581,7 +1586,7 @@ public class MainActivity extends Activity {
 
     /** Telegram : un lien ne peut pas pre-ecrire le message ; il est copie dans le presse-papiers (a coller dans la discussion). */
     private void openTelegram() {
-        copyText("TurboBot", tokenRequestMessage());
+        copyText("TurboPR", tokenRequestMessage());
         toast("Message copié : collez-le dans Telegram");
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve?domain=" + TELEGRAM_USER)));

@@ -112,6 +112,10 @@ public class TurboBotService extends AccessibilityService {
     private int startTries;
     private long startClickAt;
     private int startRetry;
+    private int waitBtnTicks;
+    private int splashTicks;
+    private long lastExamineAt;
+    private long lastSkipClearAt;
     private final java.util.HashSet<String> skipHandles = new java.util.HashSet<>();
 
     // Etat de la tache en cours
@@ -358,7 +362,7 @@ public class TurboBotService extends AccessibilityService {
         boolean was = running;
         if (was && !why.startsWith("service") && !why.startsWith("arrêt manuel")) {
             autoDump("arrêt : " + why);
-            notifyAlert(why.startsWith("mode test") ? "TurboBot : mode test" : "TurboBot arrêté", why);
+            notifyAlert(why.startsWith("mode test") ? "TurboPR : mode test" : "TurboPR arrêté", why);
         }
         if (was && !why.startsWith("service")) {
             // Diagnostic : ce que le robot voyait au moment de l'arret (aide a corriger sans deviner)
@@ -388,6 +392,7 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private void resetTask() {
+        waitBtnTicks = 0;
         startClickAt = 0L;
         nextSeenAt = 0L;
         abortDumped = false;
@@ -507,7 +512,7 @@ public class TurboBotService extends AccessibilityService {
             if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; lastProgressAt = now; stuckLevel = 0; }
             // Reconnaissance STRICTE du site choisi : jamais de melange TurboAbonnes / PR.SOCIAL
             boolean tabSw = Rules.isKnownBrowser(pkg) && s.has(TAB_SW);
-            boolean hasT = s.has(T_ONLY), hasP = s.has(P_ONLY);
+            boolean hasT = pr ? s.has(T_STRICT) : s.has(T_ONLY), hasP = s.has(P_ONLY);   // PR : « abonne-toi » / « confirme ton » sont aussi ses textes
             boolean sameSite = pr ? hasP : hasT;
             boolean otherSite = pr ? hasT : hasP;
             boolean hostOk = pkg.equals(prefs.browserPkg()) || hostKindOk(pkg);
@@ -852,6 +857,12 @@ public class TurboBotService extends AccessibilityService {
                 closeSheet(s);
                 return 1200;
             }
+            if (pr && curKind == 0) curKind = 1;        // PR.SOCIAL : seules les taches d'abonnement / like arrivent ici (commentaires deja ecartes)
+            if (pr && s.has(WAITBTN) && waitBtnTicks++ < 40) {
+                // « Take a breath : next task in 1 s » : le bouton n'est pas encore actif, on patiente sans compter d'essai
+                setStatus("PR.SOCIAL : le bouton Commencer s'active…");
+                return 350;
+            }
             if (curKind == 0) {
                 // Tache que le robot ne sait pas faire : on ferme la fenetre sans la commencer
                 log("Tâche inconnue ignorée");
@@ -873,7 +884,7 @@ public class TurboBotService extends AccessibilityService {
                 String stKey = !taskHandle.isEmpty() ? taskHandle : rowKeyL;
                 if (!stKey.isEmpty()) {
                     if (stKey.equals(lastStartKey)) startTries++; else { lastStartKey = stKey; startTries = 1; }
-                    if (startTries > 3) {
+                    if (startTries > 6) {
                         // « Commencer » ne fait rien (plus de places, tache prise...) : on ferme et on ignore cette tache
                         skipHandles.add(stKey);
                         log("« Commencer » sans effet sur " + stKey + " : tâche ignorée");
@@ -924,7 +935,7 @@ public class TurboBotService extends AccessibilityService {
             startWakes = 0;
             clickWeb(it);
             if (pr && guardBlocked && startTries > 0) startTries--;
-            return 1100;
+            return pr ? 600 : 1100;
         }
 
         // 3a. Tache que le robot ne sait pas faire deja ouverte (partager en story / sur le profil...) :
@@ -1027,6 +1038,12 @@ public class TurboBotService extends AccessibilityService {
                 if (best == null || x.r.top < best.r.top) best = x;
             }
         }
+        if (pr && best == null && !skipHandles.isEmpty() && now - lastSkipClearAt > 8000 && !s.has(NOTASKS)) {
+            lastSkipClearAt = now;                 // les taches « indisponibles » sont reessayees : le robot reclique toujours les lignes
+            skipHandles.clear();
+            best = prBestRow(s);
+            rowH = rowHandle;
+        }
         if (best == null && s.has(NOTASKS)) {
             // « Aucune tâche pour le moment » : on attend calmement (pas de défilement), petit rafraîchissement de temps en temps
             idleTicks = 0;
@@ -1036,7 +1053,7 @@ public class TurboBotService extends AccessibilityService {
             if (noTaskSince == 0L) noTaskSince = now;
             if (!noTaskNotified && now - noTaskSince > 600000L) {
                 noTaskNotified = true;
-                notifyAlert("TurboBot : pas de tâche", "Aucune tâche disponible depuis 10 min sur " + prefs.siteName() + ". Le robot attend.");
+                notifyAlert("TurboPR : pas de tâche", "Aucune tâche disponible depuis 10 min sur " + prefs.siteName() + ". Le robot attend.");
             }
             setStatus("Aucune tâche pour le moment : en attente…");
             if (now - lastBtnRefreshAt > 20000L) {
@@ -1084,7 +1101,7 @@ public class TurboBotService extends AccessibilityService {
                 if (rowTries >= 6) rowTries = 0;
             }
             clickWeb(target);
-            return 900;
+            return pr ? 450 : 900;
         }
 
         // 4b. PR.SOCIAL : pas sur la page « Tâches » (Accueil, Mes tâches, Portefeuille...) : onglet « Tâches » de la barre du bas
@@ -1288,7 +1305,7 @@ public class TurboBotService extends AccessibilityService {
         if (intentLaunchedAt != 0L && now - intentLaunchedAt > 3500) {
             intentLaunchedAt = 0L;
             intentBroken = true;
-            log("L'ouverture directe n'a pas lancé Instagram (Xiaomi : activer « Afficher des fenêtres pop-up en arrière-plan » pour TurboBot). On passe aux taps.");
+            log("L'ouverture directe n'a pas lancé Instagram (Xiaomi : activer « Afficher des fenêtres pop-up en arrière-plan » pour TurboPR). On passe aux taps.");
             pushEvent("Instagram non ouvert (direct) : on touche le lien");
         }
         if (intentTries < 2 && !intentBroken) {
@@ -1610,11 +1627,13 @@ public class TurboBotService extends AccessibilityService {
         if (curKind == 3) return stepInstagramComment(s);
 
         Item f = null;
+        boolean examine = s.has(EXAMINE);
         for (Item x : s.items) {
             if (!Rules.isFollowBtn(x.t) || x.r.top <= 0) continue;
-            if (f == null || x.r.top < f.r.top) f = x;
+            if (examine) { if (f == null || x.r.top > f.r.top) f = x; }      // fenetre « Examinez ce compte » : le gros bouton Suivre du BAS (jamais « Annuler »)
+            else if (f == null || x.r.top < f.r.top) f = x;
         }
-        boolean followed = s.has(FOLLOWED);
+        boolean followed = s.has(FOLLOWED) && !examine;
         if (followed) {
             // Deja suivi (ou demande envoyee) : on ne touche JAMAIS un bouton « Suivre » restant (ce sont les suggestions)
             followDone = true;
@@ -1623,7 +1642,20 @@ public class TurboBotService extends AccessibilityService {
                     : "Déjà suivi, retour à " + prefs.siteName() + "…");
             return 300 + rnd.nextInt(300);
         }
+        if (examine && f != null) {
+            // « Examinez ce compte avant de le suivre » : on touche son bouton Suivre chaque fois qu'elle apparait (anti-double appui 1,2 s)
+            if (nowIg - lastExamineAt > 1200L) {
+                lastExamineAt = nowIg;
+                log("« Examinez ce compte » : Suivre");
+                click(f);
+                followClicked = true;
+                setStatus("Instagram : Suivre (fenêtre « Examinez ce compte »)");
+                return 600;
+            }
+            return 350;
+        }
         if (f != null && !followClicked) {
+            if (examine) log("« Examinez ce compte » : bouton Suivre de la fenêtre");
             click(f);
             followClicked = true;
             setStatus("Instagram : Suivre" + (pr && !taskHandle.isEmpty() ? " @" + taskHandle : ""));
@@ -2168,6 +2200,14 @@ public class TurboBotService extends AccessibilityService {
         if (diagSeen % 3 == 1) pushEvent("Vu : " + s.sample(4));
         setStatus("Page non reconnue : " + s.sample(5));
         if (pr) {
+            int texts = 0;
+            for (Item x : s.items) if (!x.t.isEmpty()) texts++;
+            if (!bp.isEmpty() && pkg.equals(bp) && texts <= 4 && splashTicks++ < 40) {
+                // Ecran de demarrage de la PWA (gros logo « PR » / « connecté ») : on attend l'ouverture sans relancer ni toucher
+                setStatus("PR.SOCIAL : démarrage de l'appli…");
+                return 500;
+            }
+            if (texts > 4) splashTicks = 0;
             if (bp.isEmpty() || (Rules.isKnownBrowser(bp) && !prefs.browserManual())) {
                 String w = findPwaPkg();
                 if (!w.isEmpty()) { prefs.setBrowserPkg(w); bp = w; }
@@ -2470,6 +2510,8 @@ public class TurboBotService extends AccessibilityService {
 
     private static final Pred NEXT = new Pred() { public boolean ok(String t) { return Rules.isNext(t); } };
     private static final Pred VERIFY = new Pred() { public boolean ok(String t) { return Rules.isVerify(t); } };
+    private static final Pred WAITBTN = new Pred() { public boolean ok(String t) { return Rules.isWaitBtn(t); } };
+    private static final Pred EXAMINE = new Pred() { public boolean ok(String t) { return Rules.isExamine(t); } };
     private static final Pred START = new Pred() { public boolean ok(String t) { return Rules.isStart(t); } };
     private static final Pred COPY = new Pred() { public boolean ok(String t) { return Rules.isCopy(t); } };
     private static final Pred LINK = new Pred() { public boolean ok(String t) { return Rules.isLinkText(t); } };
@@ -2477,6 +2519,9 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred CANCEL = new Pred() { public boolean ok(String t) { return Rules.isCancelTask(t); } };
     private static final Pred TOOFAST = new Pred() { public boolean ok(String t) { return Rules.isTooFast(t); } };
     private static final Pred RETRY = new Pred() { public boolean ok(String t) { return Rules.isRetryBtn(t); } };
+    private static final Pred T_STRICT = new Pred() { public boolean ok(String t) {
+        return Rules.isTurboOnly(t) && !(t.startsWith("confirme ton") || t.contains("abonne-toi") || t.contains("like-la"));
+    } };
     private static final Pred T_ONLY = new Pred() { public boolean ok(String t) { return Rules.isTurboOnly(t); } };
     private static final Pred P_ONLY = new Pred() { public boolean ok(String t) { return Rules.isPrOnly(t); } };
     private static final Pred SHARED = new Pred() { public boolean ok(String t) { return Rules.isSharedMarker(t); } };
@@ -2960,7 +3005,7 @@ public class TurboBotService extends AccessibilityService {
                 bg.setColor(0xF20B1220);
                 bg.setStroke(dp(2), 0xFFFF2BD6);
                 stop.setBackground(bg);
-                stop.setContentDescription("Arrêter TurboBot");
+                stop.setContentDescription("Arrêter TurboPR");
                 ctlViews.add(stop);
                 ctlActs.add(new Runnable() { @Override public void run() { stopInternal("arrêt manuel (bouton flottant)"); } });
                 dock.addView(stop, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -3080,7 +3125,7 @@ public class TurboBotService extends AccessibilityService {
         TextView stopTv = hudButton("■ ARRÊT", 0xFFFF4D8D, 0xFFFF2BD6, new Runnable() {
             @Override public void run() { stopInternal("arrêt manuel (bouton flottant)"); }
         });
-        stopTv.setContentDescription("Arrêter TurboBot");
+        stopTv.setContentDescription("Arrêter TurboPR");
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26));
         bl.leftMargin = dp(6);
         top.addView(hudPauseTv, bl);
@@ -3461,7 +3506,7 @@ public class TurboBotService extends AccessibilityService {
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
             if (Build.VERSION.SDK_INT >= 26) {
-                nm.createNotificationChannel(new android.app.NotificationChannel("turbobot_alerts", "Alertes TurboBot", android.app.NotificationManager.IMPORTANCE_HIGH));
+                nm.createNotificationChannel(new android.app.NotificationChannel("turbobot_alerts", "Alertes TurboPR", android.app.NotificationManager.IMPORTANCE_HIGH));
             }
             Intent i = new Intent(this, MainActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -3513,7 +3558,7 @@ public class TurboBotService extends AccessibilityService {
     private String buildDump(AccessibilityNodeInfo root) {
         int[] sc = screen();
         StringBuilder sb = new StringBuilder(8192);
-        sb.append("TurboBot dump\n");
+        sb.append("TurboPR dump\n");
         sb.append("date=").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append('\n');
         sb.append("package=").append(root.getPackageName()).append('\n');
         sb.append("navigateur=").append(prefs.browserPkg()).append('\n');

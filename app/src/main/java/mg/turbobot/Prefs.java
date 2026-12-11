@@ -88,7 +88,7 @@ final class Prefs {
     static final String SITE_PR = "pr";
     static final int DEF_SPEED = 2;
 
-    String site() { return SITE_PR.equals(sp.getString("site", SITE_TURBO)) ? SITE_PR : SITE_TURBO; }
+    String site() { return SITE_PR; }   // v1.8.1 : TurboAbonnes « bientôt disponible », seul PR.SOCIAL est actif
     boolean isPr() { return SITE_PR.equals(site()); }
     void setSite(String s) { sp.edit().putString("site", SITE_PR.equals(s) ? SITE_PR : SITE_TURBO).apply(); }
     String siteName() { return isPr() ? "PR.SOCIAL" : "TurboAbonnes"; }
