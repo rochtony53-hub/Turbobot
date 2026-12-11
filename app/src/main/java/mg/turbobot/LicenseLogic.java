@@ -23,6 +23,7 @@ final class LicenseLogic {
     static final int A_DATE_PASSED = 7;
     static final int A_OLD_TOKEN = 8;       // ancien format (generation 1, ou duree apres activation) : plus accepte
     static final int A_NOT_BOUND = 9;       // jeton « public » (sans code appareil) : plus accepte
+    static final int A_PUBLIC_LONG = 11;    // jeton « public » (promo) valable trop longtemps : refuse
     static final int A_NO_NET = 10;         // impossible de lire l'heure en ligne (activation impossible sans Internet)
 
     static final long DAY_MS = 86400000L;
@@ -30,6 +31,11 @@ final class LicenseLogic {
     static final long CLOCK_FLOOR_MS = 1796601600000L;
     static long clockFloorMs = CLOCK_FLOOR_MS;       // modifiable par les tests uniquement
     static final long CLOCK_TOLERANCE_MS = 5 * 60 * 1000L;
+    /**
+     * Jeton « public » (promo, sans code appareil) : accepte par TurboBot SEULEMENT s'il expire dans les
+     * 31 jours qui suivent l'activation. Un jeton public fuite forcement : sa duree est donc bornee.
+     */
+    static final long PUBLIC_MAX_MS = 31L * DAY_MS;
 
     private LicenseLogic() {}
 
@@ -73,18 +79,19 @@ final class LicenseLogic {
      * Regles (depuis 1.9.19) : un jeton est TOUJOURS une date limite absolue ET lie a un appareil.
      *  - il n'y a plus de « duree apres activation » (reinstaller l'application effacerait le compteur et
      *    redonnerait des jours) : la date de fin est dans le jeton, reinstaller ne change rien ;
-     *  - il n'y a plus de jeton « public » : le jeton ne marche que sur le telephone dont il porte le code ;
+     *  - un jeton « public » (sans code appareil) n'est accepte que pour une promo de 31 jours maximum ; sinon le jeton ne marche que sur le telephone dont il porte le code ;
      *  - apres la date, le jeton est refuse, que le telephone soit neuf, reinstalle ou deja actif.
      * Ressaisir le meme jeton ne rallonge rien ; un nouveau jeton (date plus lointaine) prolonge la licence.
      */
     static int activate(State s, LicenseCodec.Token t, byte[] myDeviceTag, long now, long tzOffsetMs) {
         if (t.legacy || !t.absolute) return A_OLD_TOKEN;   // anciens formats : plus d'activation (une licence deja active reste valable)
-        if (!t.isDeviceBound()) return A_NOT_BOUND;        // jeton public : refuse
-        if (!Arrays.equals(t.device, myDeviceTag)) return A_WRONG_DEVICE;
+        boolean pub = !t.isDeviceBound();                  // jeton public (promo) : n'importe quel appareil, duree bornee
+        if (!pub && !Arrays.equals(t.device, myDeviceTag)) return A_WRONG_DEVICE;
         if (now < clockFloorMs) return A_CLOCK;
         if (s.exp != 0L && now + CLOCK_TOLERANCE_MS < s.last) return A_CLOCK;
         long end = endMs(t.untilEpochDay, t.untilUnits, tzOffsetMs);
         if (now >= end) return A_DATE_PASSED;
+        if (pub && end - now > PUBLIC_MAX_MS) return A_PUBLIC_LONG;
         s.exp = Math.max(s.exp, end);
         s.act = now;
         s.last = Math.max(s.last, now);
@@ -98,8 +105,7 @@ final class LicenseLogic {
      */
     static int precheck(LicenseCodec.Token t, byte[] myDeviceTag) {
         if (t.legacy || !t.absolute) return A_OLD_TOKEN;
-        if (!t.isDeviceBound()) return A_NOT_BOUND;
-        if (!Arrays.equals(t.device, myDeviceTag)) return A_WRONG_DEVICE;
+        if (t.isDeviceBound() && !Arrays.equals(t.device, myDeviceTag)) return A_WRONG_DEVICE;   // public (tag 0) : date verifiee ensuite
         return A_OK;
     }
 

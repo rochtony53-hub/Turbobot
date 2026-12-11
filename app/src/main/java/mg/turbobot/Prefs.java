@@ -1,7 +1,10 @@
 package mg.turbobot;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -17,8 +20,40 @@ final class Prefs {
     static final int DEF_PAUSE_MAX_S = 120;
 
     private final SharedPreferences sp;
+    private final Context ctx;
+    private java.util.Set<String> homePkgs = new java.util.HashSet<>();
+    private long homePkgsAt;
 
-    Prefs(Context c) { sp = c.getApplicationContext().getSharedPreferences(FILE, Context.MODE_PRIVATE); }
+    Prefs(Context c) {
+        ctx = c.getApplicationContext();
+        sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    /**
+     * Ecran d'accueil du telephone (« Lanceur d'applications », launcher MIUI...), systeme ou notre propre appli :
+     * jamais un navigateur ni l'appli du site. Memoriser un tel paquet faisait « ouvrir le site » = ouvrir l'ecran d'accueil.
+     */
+    boolean isBadHost(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        if (pkg.equals(ctx.getPackageName()) || pkg.startsWith("com.android.systemui") || pkg.equals("android")
+                || pkg.contains("launcher")) return true;
+        long now = System.currentTimeMillis();
+        if (now - homePkgsAt > 60000L) {
+            homePkgsAt = now;
+            java.util.Set<String> set = new java.util.HashSet<>();
+            try {
+                PackageManager pm = ctx.getPackageManager();
+                Intent h = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+                for (ResolveInfo ri : pm.queryIntentActivities(h, 0)) {
+                    if (ri.activityInfo != null && ri.activityInfo.packageName != null) set.add(ri.activityInfo.packageName);
+                }
+                ResolveInfo def = pm.resolveActivity(h, PackageManager.MATCH_DEFAULT_ONLY);
+                if (def != null && def.activityInfo != null && def.activityInfo.packageName != null) set.add(def.activityInfo.packageName);
+            } catch (Throwable ignored) { }
+            homePkgs = set;
+        }
+        return homePkgs.contains(pkg);
+    }
 
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -29,7 +64,7 @@ final class Prefs {
     int pauseMinS() { return clamp(sp.getInt("pause_min", DEF_PAUSE_MIN_S), 1, 3600); }
     int pauseMaxS() { return Math.max(pauseMinS(), clamp(sp.getInt("pause_max", DEF_PAUSE_MAX_S), 1, 7200)); }
     // ---- Commentaires Instagram (un par ligne) pour les taches « Commenter » ----
-    static final String DEF_COMMENTS = "Great post, really enjoyed this!\nLove the vibe of this one.\nNice shot, the colors are beautiful.\nThis is really well done, keep it up!\nAmazing content, thanks for sharing.\nSuch a cool idea, I like it a lot.\nVery inspiring, great work!\nThis made my day, well done.\nSolid post, looking forward to more.\nBeautiful composition, great job.\nThanks for sharing this, really nice.\nWow, this looks fantastic!";
+    static final String DEF_COMMENTS = "";   // vide par defaut : les taches « Commenter » sont ignorees (comme en 1.5.2) tant que vous ne saisissez pas de commentaires
     String comments() { return sp.getString("comments", DEF_COMMENTS); }
     void setComments(String v) { sp.edit().putString("comments", v == null ? "" : v).apply(); }
     java.util.List<String> commentList() {
@@ -54,10 +89,17 @@ final class Prefs {
     String siteName() { return isPr() ? "PR.SOCIAL" : "TurboAbonnes"; }
 
     private String browserKey() { return isPr() ? "browser_pr" : "browser"; }
-    String browserPkg() { return sp.getString(browserKey(), ""); }
+    String browserPkg() {
+        String p = sp.getString(browserKey(), "");
+        if (!p.isEmpty() && isBadHost(p)) {            // memorisation fausse (ecran d'accueil) : effacee, l'appli est re-detectee
+            sp.edit().putString(browserKey(), "").putBoolean(browserKey() + "_manual", false).apply();
+            return "";
+        }
+        return p;
+    }
     boolean browserManual() { return sp.getBoolean(browserKey() + "_manual", false); }
     void setBrowserManual(boolean v) { sp.edit().putBoolean(browserKey() + "_manual", v).apply(); }
-    void setBrowserPkg(String p) { sp.edit().putString(browserKey(), p == null ? "" : p).apply(); }
+    void setBrowserPkg(String p) { sp.edit().putString(browserKey(), p == null || isBadHost(p) ? "" : p).apply(); }
 
     // ---- Vitesse du robot (1 Prudent .. 5 Ultra Pro) ----
     int speed() { return clamp(sp.getInt("speed", DEF_SPEED), 1, 5); }

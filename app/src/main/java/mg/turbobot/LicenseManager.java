@@ -47,6 +47,7 @@ final class LicenseManager {
     static final int A_NO_KEY = 6;
     static final int A_OLD_TOKEN = LicenseLogic.A_OLD_TOKEN;
     static final int A_NOT_BOUND = LicenseLogic.A_NOT_BOUND;
+    static final int A_PUBLIC_LONG = LicenseLogic.A_PUBLIC_LONG;
     static final int A_NO_NET = LicenseLogic.A_NO_NET;
 
     static final long DAY_MS = LicenseLogic.DAY_MS;
@@ -278,6 +279,7 @@ final class LicenseManager {
             case A_ALREADY_USED: return "Ce jeton a déjà été utilisé. Demandez-en un nouveau.";
             case A_OLD_TOKEN: return "Ce jeton est d'un ancien format : cette version de TurboBot ne l'accepte plus. Demandez un nouveau jeton à l'administrateur (avec votre code appareil).";
             case A_NOT_BOUND: return "Ce jeton n'est lié à aucun appareil : il n'est plus accepté. Envoyez votre code appareil (affiché dans « Licence ») à l'administrateur pour recevoir un jeton personnel.";
+            case A_PUBLIC_LONG: return "Ce jeton public est valable trop longtemps : il n'est pas accepté. Demandez un jeton personnel à l'administrateur.";
             case A_NO_NET: return "Connexion Internet nécessaire pour activer le jeton (vérification de la date). Connectez-vous puis réessayez.";
             case A_DATE_PASSED: return "Ce jeton n'est plus valable : sa date limite est dépassée. Demandez-en un nouveau.";
             case A_CLOCK: return "L'heure du téléphone a été reculée. Remettez l'heure exacte puis réessayez.";

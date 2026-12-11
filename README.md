@@ -183,13 +183,21 @@ Aucune donnée n'est envoyée : tout reste sur le téléphone.
 - Lien Instagram (Turbo) : hauteur d'appui calée sur la ligne « lien + Copier » ; plus d'appui sur « Ouvre la publication et like-la depuis… ».
 - Après « Vérifier » : réveil précoce de Chrome (3 appuis neutres max) pour lire « Tâche suivante » sans attendre 8 s.
 
-## v1.6.1 (fusion)
-Fonctions de capture / commentaires / PR « autre tâche » ajoutées sur la base avec licence (jeton, admin) : licence et interface inchangées, sauf une carte « Commentaires Instagram » dans les Réglages.
+## v1.7.0 (base 1.5.2 + licence + fonctions 1.6.x, comportement 1.5.2 conserve)
+Reconstruit a partir de la 1.5.2 (la version qui marchait) + la licence (1.6.0). Les fonctions ajoutees en 1.6.1-1.6.4 sont reprises
+mais **ne se declenchent que sur leurs propres ecrans** ; ailleurs le robot se comporte comme en 1.5.2.
 
-- Commentaires : 12 exemples anglais par défaut ; fil (barre du bas) et reel (colonne de droite) gérés ; flèche bleue touchée à ~90 % de la largeur.
+Reprises : preuve par capture d'ecran (+ selecteur de photos), commentaires Instagram (OPT-IN : liste vide par defaut, comme en 1.5.2 les taches « Commenter »
+sont ignorees tant qu'aucun commentaire n'est saisi dans Reglages), PR.SOCIAL « Ouvrir l'autre tache » / « deja prise », attente calme sur « Aucune tache »,
+dump automatique + notifications + mode test + statistiques.
 
-## v1.6.3
-- Dump automatique à chaque annulation/arrêt (écran + journal) ; notifications ; mode test (stop avant envoi) ; statistiques 7 jours et gain. Licence/admin/interface inchangés (cartes ajoutées dans Réglages).
+Non repris (ils modifiaient le comportement de base) : filtre « autre reseau » (TikTok/YouTube...) sur les lignes, barre d'onglets Chrome du bas, ordre du clic « Tache suivante ».
 
-## v1.6.4
-- Seules les tâches Instagram connues sont prises : lignes TikTok/YouTube/Max... ignorées ; fenêtre avec lien d autre réseau annulée proprement.
+Corrections :
+- PR.SOCIAL : une ligne « Commentaire sur Instagram » visible dans la LISTE etait prise pour une fenetre de tache -> le robot attendait « chargement de la fenetre » sans jamais ouvrir de tache. Corrige (seuls les textes propres a la fenetre comptent).
+- L'application memorisee ne peut plus etre l'ecran d'accueil du telephone (« Lanceur d'applications ») : elle est effacee et re-detectee.
+- Compteur : une tache n'est comptee qu'une fois par ecran « C'est note » ; `nextSeenAt` remis a zero a chaque nouvelle tache.
+- Jeton public (promo) : accepte par TurboBot seulement s'il expire dans les 31 jours (aucun effet tant que l'Admin n'en emet pas).
+
+## v1.7.1
+- Page vide (« Aucune tâche ») : si un bouton « Actualiser / Rafraîchir / Recharger » est visible, il est touché (au plus toutes les 20 s) ; sinon tirer pour actualiser toutes les 2 min.

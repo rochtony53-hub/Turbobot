@@ -126,7 +126,7 @@ public class TurboBotService extends AccessibilityService {
     private long nextSeenAt;
     // ---- v1.6.0 : preuve par capture, selecteur de photos, commentaires ----
     private boolean otherLogged, abortDumped, noTaskNotified;
-    private long lastAutoDumpAt, noTaskSince;
+    private long lastAutoDumpAt, noTaskSince, lastBtnRefreshAt;
     private double rewardPending;
     private boolean needProof, shotTaken, picking, pickTapped, cmTyped, cmSent;
     private int shotPhase, pickTaps, pickOk, sendTries, addTries, cmSendTries, cmTypeTries;
@@ -385,6 +385,7 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private void resetTask() {
+        nextSeenAt = 0L;
         abortDumped = false;
         if (shotPhase != 0) setOverlayHidden(false);
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
@@ -635,13 +636,13 @@ public class TurboBotService extends AccessibilityService {
     /** Le paquet est du bon type pour le site choisi : PR.SOCIAL = appli PWA (pas un navigateur), Turbo = navigateur. */
     private boolean hostKindOk(String pkg) {
         if (pkg.isEmpty() || Rules.IG_PKG.equals(pkg) || pkg.equals(getPackageName())) return false;
-        if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher")) return false;
+        if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher") || prefs.isBadHost(pkg)) return false;
         return true;   // une PWA (WebAPK) s'affiche dans le paquet de Chrome : c'est le CONTENU qui decide du site
     }
 
     private boolean autoPkgOk(String pkg) {
         if (pkg.isEmpty() || Rules.IG_PKG.equals(pkg) || pkg.equals(getPackageName()) || prefs.browserManual()) return false;
-        if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher")) return false;
+        if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher") || prefs.isBadHost(pkg)) return false;
         return pr ? !Rules.isKnownBrowser(pkg) : Rules.isKnownBrowser(pkg);
     }
 
@@ -690,7 +691,7 @@ public class TurboBotService extends AccessibilityService {
         // 1. Ecran "C'est note" : compter puis tache suivante
         it = s.first(NEXT);
         if (it != null) {
-            if (nextSeenAt == 0L && now - lastCountAt > 15000) {
+            if (nextSeenAt == 0L && now - lastCountAt > 4000) {   // compte une seule fois par ecran « C'est note »
                 prefs.addDone();
                 prefs.statDone(curKind);
                 if (rewardPending > 0) { prefs.statEarn(rewardPending); rewardPending = 0; }
@@ -711,15 +712,13 @@ public class TurboBotService extends AccessibilityService {
                 setStatus(pr ? "En vérification côté PR.SOCIAL ✓ tâche suivante…" : "Vérification validée, attente avant la tâche suivante…");
                 return 500;
             }
-            setStatus("Tâche suivante…");
-            clickWeb(it);
-            if (guardBlocked) return 500;        // bouton deplace : on relit, on ne passe PAS a la liste sans l'avoir touche
             nextSeenAt = 0L;
             resetTask();
             taskHandle = "";
+            setStatus("Tâche suivante…");
+            clickWeb(it);
             return gapAfterTask();
         }
-        nextSeenAt = 0L;                          // plus de « Tache suivante » a l'ecran
 
         // 1b. PR.SOCIAL : « Vous avez une autre tâche en cours » -> on ouvre CETTE tâche pour la terminer (verification)
         if (pr) {
@@ -760,7 +759,6 @@ public class TurboBotService extends AccessibilityService {
             int k = Rules.verifyKind(it.t);
             if (k == 0) k = s.kind();
             if (k != 0) curKind = k;
-            if (s.has(OTHER_LINK) && !s.has(LINK)) { prefs.statAdd(Prefs.ST_SKIP); return hardCancel(s, "autre réseau (TikTok, YouTube…) : non pris en charge"); }
             if (curKind == 0) return cancelTask(s, "tâche inconnue");
             if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
             grabReward(s);
@@ -967,7 +965,6 @@ public class TurboBotService extends AccessibilityService {
             for (Item x : s.items) {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
                 if (Rules.rowKind(x.t) == 3 && !prefs.commentsOn()) continue;     // « Commenter » : seulement si des commentaires sont saisis
-                if (!rowIsInstagram(s, x)) continue;                              // TikTok, YouTube, Max... : jamais touchés
                 if (best == null || x.r.top < best.r.top) best = x;
             }
         }
@@ -983,6 +980,19 @@ public class TurboBotService extends AccessibilityService {
                 notifyAlert("TurboBot : pas de tâche", "Aucune tâche disponible depuis 10 min sur " + prefs.siteName() + ". Le robot attend.");
             }
             setStatus("Aucune tâche pour le moment : en attente…");
+            if (now - lastBtnRefreshAt > 20000L) {
+                // Page vide avec un bouton « Actualiser / Rafraîchir / Recharger » : on le touche (au plus toutes les 20 s)
+                for (Item x : s.items) {
+                    if (x.edit || x.t.isEmpty() || x.r.top <= 0) continue;
+                    if (x.t.equals("actualiser") || x.t.equals("rafraîchir") || x.t.equals("rafraichir") || x.t.equals("recharger")
+                            || x.t.equals("refresh") || x.t.equals("actualiser la page")) {
+                        lastBtnRefreshAt = now;
+                        log("Page vide : bouton « " + Rules.clip(x.t, 20) + " »");
+                        clickWeb(x);
+                        return 2500;
+                    }
+                }
+            }
             if (now - lastRefreshAt > 120000L) {
                 lastRefreshAt = now;
                 int[] scr = screen();
@@ -1621,7 +1631,6 @@ public class TurboBotService extends AccessibilityService {
         noRowTicks = 0;
         int k = s.kind();
         if (k != 0) curKind = k;
-        if (s.has(OTHER_LINK) && !s.has(LINK)) { prefs.statAdd(Prefs.ST_SKIP); return hardCancel(s, "autre réseau (TikTok, YouTube…) : non pris en charge"); }
         if (curKind == 0) return cancelTask(s, "tâche inconnue (capture)");
         grabReward(s);
         if (!needProof) { needProof = true; log("Tâche avec capture d'écran requise"); pushEvent("Capture d'écran requise"); }
@@ -2120,9 +2129,7 @@ public class TurboBotService extends AccessibilityService {
         Item num = null;
         for (Item x : s.items) {
             if (x.t.isEmpty()) continue;
-            boolean top = x.r.centerY() <= sc[1] * 0.105f;
-            boolean bottom = x.r.centerY() >= sc[1] * 0.90f && chromeBottomBar(s, x);
-            if (!top && !bottom) continue;                     // barre Chrome (haut OU bas) seulement, pas les pastilles de la page
+            if (x.r.centerY() > sc[1] * 0.105f) continue;     // barre Chrome seulement (pas les pastilles de la page)
             if (Rules.isTabButtonDesc(x.t)) return x;
             if (x.t.matches("\\d{1,3}") && x.r.centerX() > sc[0] * 0.5f && (num == null || x.r.centerX() > num.r.centerX())) num = x;
         }

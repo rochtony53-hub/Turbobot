@@ -83,8 +83,11 @@ final class Rules {
     static boolean isOpenOther(String t) { return t.startsWith("ouvrir l'autre tâche") || t.startsWith("ouvrir l'autre tache"); }
     /** PR.SOCIAL : tache « Commentaire sur Instagram » (texte pas encore connu, capture exigee) : jamais prise. */
     static boolean isPrComment(String t) {
-        return t.contains("commentaire sur instagram") || t.startsWith("copiez le commentaire") || t.startsWith("collez le commentaire")
-                || t.contains("le texte apparaît une fois");
+        return t.contains("commentaire sur instagram") || isPrCommentSheet(t);
+    }
+    /** Textes propres a la FENETRE d'une tache commentaire (jamais sur la liste) : seuls ceux-la comptent comme « fenetre de tache ». */
+    static boolean isPrCommentSheet(String t) {
+        return t.startsWith("copiez le commentaire") || t.startsWith("collez le commentaire") || t.contains("le texte apparaît une fois");
     }
     /** Selecteur de photos Android. */
     static boolean isPickerSel(String t) { return t.matches(".*\\d+\\s+(élément|element|éléments|elements|photo|photos|image|images)\\s+(sélectionné|selectionne|sélectionnés|selectionnes).*") || t.contains("élément sélectionné") || t.contains("éléments sélectionnés"); }
@@ -198,7 +201,7 @@ final class Rules {
                 || t.startsWith("le lien n'ouvre pas") || t.equals("compte")
                 || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre")
                 || t.startsWith("nous vérifions") || t.startsWith("la vérification prend") || t.startsWith("la récompense est ajoutée")
-                || isProofText(t) || isHaveTaken(t) || isOtherRunning(t) || isPrComment(t);
+                || isProofText(t) || isHaveTaken(t) || isOtherRunning(t) || isPrCommentSheet(t);
     }
 
     // ---- Distinction des deux sites : jamais de melange ----
