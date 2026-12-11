@@ -114,6 +114,7 @@ public class TurboBotService extends AccessibilityService {
     private int startRetry;
     private int waitBtnTicks;
     private int splashTicks;
+    private boolean prRefreshPending;
     private long lastExamineAt;
     private long lastSkipClearAt;
     private final java.util.HashSet<String> skipHandles = new java.util.HashSet<>();
@@ -891,6 +892,7 @@ public class TurboBotService extends AccessibilityService {
                         pushEvent(stKey + " indisponible : ignorée");
                         startTries = 0;
                         lastStartKey = "";
+                        prRefreshPending = true;
                         resetTask();
                         closeSheet(s);
                         return 1200;
@@ -1038,6 +1040,18 @@ public class TurboBotService extends AccessibilityService {
                 if (best == null || x.r.top < best.r.top) best = x;
             }
         }
+        if (pr && prRefreshPending && !s.has(PR_SHEET)) {
+            prRefreshPending = false;
+            log("Actualisation de la page (nouvelles tâches)");
+            prRefresh();
+            return 2500;
+        }
+        if (pr && best == null && s.has(PR_HEAD) && !s.has(NOTASKS) && now - lastRefreshAt > 9000 && idleTicks >= 2) {
+            lastRefreshAt = now;
+            log("Aucune tâche utilisable visible : actualisation");
+            prRefresh();
+            return 2500;
+        }
         if (pr && best == null && !skipHandles.isEmpty() && now - lastSkipClearAt > 8000 && !s.has(NOTASKS)) {
             lastSkipClearAt = now;                 // les taches « indisponibles » sont reessayees : le robot reclique toujours les lignes
             skipHandles.clear();
@@ -1092,11 +1106,19 @@ public class TurboBotService extends AccessibilityService {
             String rk = best.t + "@" + best.r.top;
             if (rk.equals(lastRowKey)) rowTries++; else { lastRowKey = rk; rowTries = 1; }
             Item target = best;
-            if (rowTries >= 3) {
+            if (pr && rowTries >= 3) {
+                // La ligne ne reagit pas : on ACTUALISE la page (tirer vers le bas) au lieu de toucher un montant
+                rowTries = 0;
+                lastRowKey = "";
+                log("La tâche ne s'ouvre pas : actualisation de la page");
+                prRefresh();
+                return 2500;
+            }
+            if (!pr && rowTries >= 3) {
                 // La ligne ne reagit pas au toucher du titre : on touche le montant (€ / $) de la meme ligne
                 for (Item x : s.items) {
                     if (x.t.isEmpty() || !x.t.matches(".*(\\d[,.]\\d+\\s*[€$]|[€$]\\s*\\d[,.]?\\d*).*")) continue;
-                    if (Math.abs(x.r.centerY() - best.r.centerY()) < best.r.height() * 2 + 40) { target = x; break; }
+                    if (x.r.centerX() > screen()[0] * 0.6f && Math.abs(x.r.centerY() - best.r.centerY()) < best.r.height() * 2 + 40) { target = x; break; }
                 }
                 if (rowTries >= 6) rowTries = 0;
             }
@@ -1261,6 +1283,12 @@ public class TurboBotService extends AccessibilityService {
         }
         // Aucun texte lisible : petit defilement vertical (un defilement ne « clique » jamais un bouton)
         swipe(sc[0] * 0.06f, sc[1] * 0.60f, sc[0] * 0.06f, sc[1] * 0.55f);
+    }
+
+    /** Tirer la liste vers le bas (actualisation). Le geste part sous l'entete (jamais sur le montant du haut). */
+    private void prRefresh() {
+        int[] sc = screen();
+        swipe(sc[0] * 0.5f, sc[1] * 0.42f, sc[0] * 0.5f, sc[1] * 0.80f);
     }
 
     private long openLink(Screen s) {
