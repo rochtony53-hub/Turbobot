@@ -208,3 +208,12 @@ Corrections :
 ## v1.7.3
 - Bouton « Charger 35 commentaires anglais (modèle) » dans Réglages (liste vide par défaut : les tâches Commenter restent ignorées tant que vous ne chargez rien).
 - tests/run-rules-tests.sh : 52 vérifications de reconnaissance des écrans relevés sur vos captures.
+
+## v1.8.0
+- **Plus de recherche du site dans les onglets Chrome** : le robot ne touche plus jamais le bouton des onglets (carre avec le nombre d'onglets). Si la liste des onglets est ouverte, simple Retour ; si Chrome est sur une autre page, le robot attend que la page Tâches soit ouverte.
+- **Limite de tâches par jour = 0 (illimité) par défaut** (une seule remise à zéro automatique de l'ancienne valeur au premier lancement).
+- **Fond d'écran** de l'application + icônes des boutons TURBO et PR.SOCIAL (vos images) ; icônes génériques (message / envoyer) sur les boutons WhatsApp et Telegram (res/drawable/ic_chat.xml, ic_send.xml : remplaçables par vos propres fichiers).
+- **Plus d'appui à coordonnées fixes pour réveiller Chrome** (0,5 x 0,69 de l'écran tombait sur « Le lien ne marche pas » selon le téléphone) : réveil par focus d'accessibilité + appui sur un TEXTE non cliquable lu dans l'arbre, sinon petit défilement.
+- Appui au **bord gauche** des gros boutons « Commencer », « Vérifier » et « Tâche suivante ».
+- Lien Instagram : clic d'accessibilité (sans coordonnée) avant les points d'appui ; la fin du lien ne dépasse plus jamais le noeud lu.
+- Curseur : au repos il se gare au **bord droit** de l'écran, à la hauteur du dernier appui.

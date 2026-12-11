@@ -182,6 +182,16 @@ public class MainActivity extends Activity {
     private View buildUi() {
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(c(R.color.bg));
+        // Fond de l'application (image fournie) + voile sombre pour garder les cartes lisibles
+        try {
+            ImageView bgImg = new ImageView(this);
+            bgImg.setImageResource(R.drawable.bg_app);
+            bgImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            rootFrame.addView(bgImg, new FrameLayout.LayoutParams(MATCH, MATCH));
+            View dim = new View(this);
+            dim.setBackgroundColor(0xB804060F);
+            rootFrame.addView(dim, new FrameLayout.LayoutParams(MATCH, MATCH));
+        } catch (Throwable ignored) { }
 
         // ---------- ecran principal ----------
         ScrollView sv = new ScrollView(this);
@@ -288,6 +298,12 @@ public class MainActivity extends Activity {
         TextView a = text(title, 17, R.color.text, true);
         a.setLetterSpacing(0.1f);
         a.setGravity(Gravity.CENTER);
+        try {
+            Drawable ic = getResources().getDrawable(Prefs.SITE_PR.equals(site) ? R.drawable.ic_site_pr : R.drawable.ic_site_turbo, getTheme());
+            ic.setBounds(0, 0, dp(46), dp(46));
+            a.setCompoundDrawables(null, ic, null, null);
+            a.setCompoundDrawablePadding(dp(6));
+        } catch (Throwable ignored) { }
         TextView b = text(sub, 11, R.color.muted, false);
         b.setGravity(Gravity.CENTER);
         t.addView(a);
@@ -934,6 +950,19 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    /** Icone vectorielle a gauche du texte d'un bouton (icones generiques, a remplacer par vos propres fichiers si besoin). */
+    private Button withIcon(Button b, int res, int color) {
+        try {
+            Drawable d = getResources().getDrawable(res, getTheme()).mutate();
+            d.setTint(color);
+            d.setBounds(0, 0, dp(22), dp(22));
+            b.setCompoundDrawables(d, null, null, null);
+            b.setCompoundDrawablePadding(dp(10));
+            b.setPadding(dp(18), b.getPaddingTop(), dp(18), b.getPaddingBottom());
+        } catch (Throwable ignored) { }
+        return b;
+    }
+
     /** Bouton discret (action secondaire). */
     private Button ghostButton(String label, View.OnClickListener l) {
         Button b = baseButton(label, l);
@@ -1430,12 +1459,12 @@ public class MainActivity extends Activity {
         TextView ask = text("Demander un jeton :", 12, R.color.muted, false);
         ask.setPadding(0, dp(10), 0, 0);
         card.addView(ask);
-        card.addView(outlineButton("WhatsApp", R.color.green, new View.OnClickListener() {
+        card.addView(withIcon(outlineButton("WhatsApp", R.color.green, new View.OnClickListener() {
             @Override public void onClick(View v) { openWhatsApp(); }
-        }));
-        card.addView(outlineButton("Telegram", R.color.cyan, new View.OnClickListener() {
+        }), R.drawable.ic_chat, c(R.color.green)));
+        card.addView(withIcon(outlineButton("Telegram", R.color.cyan, new View.OnClickListener() {
             @Override public void onClick(View v) { openTelegram(); }
-        }));
+        }), R.drawable.ic_send, c(R.color.cyan)));
         TextView num = text("WhatsApp +" + CONTACT_NUMBER + "  ·  Telegram @" + TELEGRAM_USER, 12, R.color.muted, false);
         num.setGravity(Gravity.CENTER);
         num.setPadding(0, dp(2), 0, 0);

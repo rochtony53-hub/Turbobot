@@ -591,7 +591,7 @@ public class TurboBotService extends AccessibilityService {
                     int[] scv = screen();
                     long keepAt = actAt, keepT = actTimeout;
                     log("Réveil de la page après Vérifier (" + verifyWakes + "/3)");
-                    tapForce(scv[0] * 0.5f, scv[1] * 0.69f);
+                    wakePage(s);
                     markAct(Math.max(1500L, keepT - (SystemClock.uptimeMillis() - keepAt)));
                     actAt = keepAt;
                     return 400;
@@ -605,8 +605,8 @@ public class TurboBotService extends AccessibilityService {
                     int[] scw = screen();
                     if (webKey.startsWith("vérifier") || webKey.startsWith("verifier")) {
                         // Fenetre « Verifier » / « C'est note » : un appui sur du texte neutre (jamais un bouton) reveille l'arbre de Chrome
-                        tapForce(scw[0] * 0.5f, scw[1] * 0.69f);
-                        log("Réveil de la page (appui neutre)");
+                        wakePage(s);
+                        log("Réveil de la page (texte neutre)");
                     } else {
                         swipe(scw[0] * 0.5f, scw[1] * 0.64f, scw[0] * 0.5f, scw[1] * 0.56f);
                         log("Réveil de la page (petit défilement)");
@@ -626,7 +626,16 @@ public class TurboBotService extends AccessibilityService {
                 igBacks = 0;
                 return stepSite(s);
             }
-            if (tabSw && !pr) return stepTabSwitcher(s);
+            if (tabSw && !pr) {
+                // v1.8.0 : le robot ne cherche plus le site dans les onglets. Liste des onglets ouverte par erreur : simple Retour.
+                if (now - lastRecoverAt > 2200) {
+                    lastRecoverAt = now;
+                    setStatus("Liste des onglets : fermeture (Retour)");
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    markAct(1500);
+                }
+                return 900;
+            }
             return stepElsewhere(pkg, s, otherSite);
         } finally {
             if (s != null) s.release();
@@ -1114,10 +1123,9 @@ public class TurboBotService extends AccessibilityService {
         //     On NE fait JAMAIS defiler la liste derriere : un appui neutre sur du texte de la fenetre reveille l'arbre, puis on relit.
         if (!pr && taskStarted && startWakes < 5) {
             startWakes++;
-            int[] scn = screen();
             setStatus("Fenêtre de la tâche : lecture en cours…");
-            log("Fenêtre de tâche non lue : réveil (appui neutre) " + startWakes + "/5");
-            tapForce(scn[0] * 0.5f, scn[1] * 0.69f);
+            log("Fenêtre de tâche non lue : réveil (texte neutre) " + startWakes + "/5");
+            wakePage(s);
             actPending = false;
             return 1800;
         }
@@ -1211,6 +1219,33 @@ public class TurboBotService extends AccessibilityService {
         return 900;
     }
 
+    /**
+     * Reveille l'arbre d'accessibilite de Chrome SANS coordonnees fixes (elles tombaient sur « Le lien ne marche pas » selon le telephone) :
+     * focus d'accessibilite + appui sur un TEXTE non cliquable lu dans l'arbre (au bord gauche de ce texte) ; sinon petit defilement.
+     */
+    private void wakePage(Screen s) {
+        int[] sc = screen();
+        Item best = null;
+        if (s != null) {
+            for (Item x : s.items) {
+                if (x.edit || x.t.isEmpty() || x.clk != null || x.node == null) continue;       // texte NON cliquable seulement
+                if (x.r.width() < 30 || x.r.height() < 20 || x.r.left < 0 || x.r.right > sc[0]) continue;
+                int cy = x.r.centerY();
+                if (cy < sc[1] * 0.22f || cy > sc[1] * 0.88f) continue;
+                if (Rules.isBrokenLink(x.t) || Rules.isCancelTask(x.t) || Rules.isStart(x.t) || Rules.isVerify(x.t) || Rules.isNext(x.t)) continue;
+                if (inDanger(x.r.left + 12, cy) || inDanger(x.r.centerX(), cy)) continue;
+                if (best == null || Math.abs(cy - sc[1] * 0.6f) < Math.abs(best.r.centerY() - sc[1] * 0.6f)) best = x;
+            }
+        }
+        if (best != null) {
+            try { best.node.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS); } catch (Throwable ignored) { }
+            tapForce(best.r.left + Math.min(Math.max(8f, best.r.width() * 0.15f), 36f), best.r.centerY());
+            return;
+        }
+        // Aucun texte lisible : petit defilement vertical (un defilement ne « clique » jamais un bouton)
+        swipe(sc[0] * 0.06f, sc[1] * 0.60f, sc[0] * 0.06f, sc[1] * 0.55f);
+    }
+
     private long openLink(Screen s) {
         Item link = s.first(LINK);
         long now = SystemClock.uptimeMillis();
@@ -1279,7 +1314,7 @@ public class TurboBotService extends AccessibilityService {
         if (!pr) {
             float em = w * 0.0334f;
             float modelW = textWidthEm(link.raw == null || link.raw.isEmpty() ? link.t : link.raw) * em;
-            if (Math.abs(link.r.width() - modelW) > modelW * 0.12f) right = link.r.left + modelW;
+            if (Math.abs(link.r.width() - modelW) > modelW * 0.12f) right = Math.min(link.r.right, link.r.left + modelW);   // jamais au-dela du noeud lu (polices differentes selon le telephone)
         }
         if (copier != null) right = Math.min(right, copier.r.left - w * 0.13f);
         if (pr) right = Math.min(right, w * 0.78f);   // PR.SOCIAL : l'icone « copier » (a droite) n'a pas de texte, on reste a gauche
@@ -1340,14 +1375,13 @@ public class TurboBotService extends AccessibilityService {
             switch (k) {
                 case 0:
                     if (icon != null) click(icon);
-                    else if (link.clk != null) click(link);
-                    else tapLong(tl + tw * 0.5f, cy);
+                    else if (!clickNode(link)) tapLong(tl + Math.min(tw, right - tl) * 0.5f, cy);
                     break;
-                case 1: tapLong(tl + Math.min(tw, right - tl) * 0.5f, cy); break;
-                case 2: tapLong(right + w * 0.034f, cy); break;
-                case 3: if (link.clk != null) click(link); else tapLong(tl + tw * 0.3f, cy); break;
-                case 4: tapLong(right + w * 0.026f, cy); break;
-                default: tapLong(right + w * 0.043f, cy); break;
+                case 1: if (!clickNode(link)) tapLong(tl + Math.min(tw, right - tl) * 0.5f, cy); break;      // action d'accessibilite : aucune coordonnee
+                case 2: tapLong(tl + Math.min(tw, right - tl) * 0.5f, cy); break;
+                case 3: tapLong(right + w * 0.034f, cy); break;
+                case 4: tapLong(tl + Math.min(tw, right - tl) * 0.3f, cy); break;
+                default: tapLong(right + w * 0.026f, cy); break;
             }
         }
         if (tapRefused) { tapRefused = false; return 300; }   // point dangereux : on passe a la methode suivante
@@ -2154,20 +2188,10 @@ public class TurboBotService extends AccessibilityService {
             if (!bp.isEmpty()) launchSiteApp(bp);
             return 1800;
         }
-        Item tb = findTabButton(s);
-        if (tb != null) {
-            lastRecoverAt = now;
-            tabScroll = 0;
-            setStatus("Chrome : ouverture des onglets pour trouver TurboAbonnes…");
-            pushEvent("Chrome : liste des onglets");
-            clickWeb(tb);
-            return 1800;
-        }
+        // v1.8.0 : plus de recherche d'onglet (ni de bouton des onglets) : le robot attend que la page Tâches soit ouverte.
         lastRecoverAt = now;
-        setStatus("Chrome : bouton des onglets introuvable");
-        int[] sc = screen();
-        swipe(sc[0] * 0.5f, sc[1] * 0.35f, sc[0] * 0.5f, sc[1] * 0.70f);    // refait apparaitre la barre d'adresse
-        return 1200;
+        setStatus("En pause : ouvrez TurboAbonnes (page Tâches) dans Chrome");
+        return 1500;
     }
 
     /** Barre d'outils Chrome placee en bas : un voisin (Accueil / + / menu) sur la meme ligne le prouve. */
@@ -2605,13 +2629,24 @@ public class TurboBotService extends AccessibilityService {
         }
         if (!ok) {
             float px = it.r.centerX(), py = it.r.centerY();
-            if (!it.t.isEmpty() && Rules.isStart(it.t) && it.r.width() > screen()[0] * 0.6f) {
-                // Apres « Commencer » la fenetre change : « Le lien ne marche pas » / « Annuler » apparaissent a cet endroit.
-                // On touche donc la partie GAUCHE du bouton, qui devient un espace vide si un 2e appui arrive trop tard.
+            if (!it.t.isEmpty() && (Rules.isStart(it.t) || Rules.isVerify(it.t) || Rules.isNext(it.t)) && it.r.width() > screen()[0] * 0.6f) {
+                // Apres « Commencer » / « Verifier » la fenetre change : « Le lien ne marche pas » / « Annuler » apparaissent a cet endroit.
+                // On touche donc le BORD GAUCHE du bouton, qui devient un espace vide si un 2e appui arrive trop tard.
                 px = it.r.left + it.r.width() * 0.07f;
             }
             ok = it.t.isEmpty() ? tap(px, py) : tapForce(px, py);
         }
+        return ok;
+    }
+
+    /** Clic d'accessibilite sur le noeud cliquable de l'element (aucune coordonnee). Faux si impossible. */
+    private boolean clickNode(Item it) {
+        if (it == null || it.clk == null) return false;
+        boolean ok = false;
+        showCursor(it.r.centerX(), it.r.centerY(), it.r.centerX(), it.r.centerY(), Math.max(110L, Math.round(240 / Math.max(1f, speedF))), 0L, true);
+        try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
+        if (ok) markAct(3000);
+        log("Clic accessibilité « " + Rules.clip(it.t, 30) + " » : " + (ok ? "accepté" : "refusé"));
         return ok;
     }
 
@@ -3246,6 +3281,7 @@ public class TurboBotService extends AccessibilityService {
     private WindowManager.LayoutParams cursorLp;
     private float curX = -1f, curY = -1f;
     private android.animation.ValueAnimator cursorAnim;
+    private int cursorSeq;
 
     /** Fait glisser le curseur jusqu'a (x0, y0), puis (balayage) jusqu'a (x1, y1), avec une onde au moment du clic. */
     private void showCursor(final float x0, final float y0, final float x1, final float y1, final long glide, final long dur, final boolean click) {
@@ -3271,6 +3307,8 @@ public class TurboBotService extends AccessibilityService {
                         curY = y0;
                     }
                     if (cursorAnim != null) cursorAnim.cancel();
+                    cursorSeq++;
+                    final int mySeq = cursorSeq;
                     final float sx = curX < 0 ? x0 : curX, sy = curY < 0 ? y0 : curY;
                     final boolean swipe = Math.abs(x1 - x0) + Math.abs(y1 - y0) > dp(24);
                     final float tx = swipe ? x1 : x0, ty = swipe ? y1 : y0;
@@ -3311,6 +3349,29 @@ public class TurboBotService extends AccessibilityService {
                                 }
                             });
                             rv.start();
+                            // Au repos le curseur se gare au BORD DROIT de l'ecran, a la hauteur du dernier appui (jamais au centre)
+                            handler.postDelayed(new Runnable() {
+                                @Override public void run() {
+                                    if (mySeq != cursorSeq || cursorView == null || !running) return;
+                                    final float fx = curX, fy = curY;
+                                    final float ex = screen()[0] - dp(10);
+                                    final android.animation.ValueAnimator pv = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                                    pv.setDuration(380L);
+                                    pv.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                                        @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                                            if (cursorView == null || mySeq != cursorSeq) return;
+                                            float g = (Float) a.getAnimatedValue();
+                                            curX = fx + (ex - fx) * g;
+                                            curY = fy;
+                                            cursorLp.x = Math.round(curX) - dp(32);
+                                            cursorLp.y = Math.round(curY) - dp(32);
+                                            try { ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(cursorView, cursorLp); } catch (Throwable ignored) { }
+                                        }
+                                    });
+                                    cursorAnim = pv;
+                                    pv.start();
+                                }
+                            }, 650L);
                         }
                     });
                     cursorAnim = va;

@@ -12,7 +12,7 @@ import java.util.Locale;
 /** Reglages et compteurs persistants (valeurs lues toujours bornees). */
 final class Prefs {
     private static final String FILE = "turbobot";
-    static final int DEF_MAX_PER_DAY = 100;
+    static final int DEF_MAX_PER_DAY = 0;      // 0 = illimite (v1.8.0)
     static final int DEF_MIN_GAP_S = 3;
     static final int DEF_MAX_GAP_S = 6;
     static final int DEF_PAUSE_EVERY = 40;
@@ -27,6 +27,9 @@ final class Prefs {
     Prefs(Context c) {
         ctx = c.getApplicationContext();
         sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        if (sp.getInt("mig_v180", 0) < 1) {        // v1.8.0 : limite de taches par jour = 0 (illimite) par defaut, une seule fois
+            sp.edit().remove("max_day").putInt("mig_v180", 1).apply();
+        }
     }
 
     /**
