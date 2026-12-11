@@ -17,8 +17,8 @@ android {
         applicationId 'mg.turbobot'
         minSdk 24
         targetSdk 34
-        versionCode 52
-        versionName '1.7.1'
+        versionCode 55
+        versionName '1.7.4'
     }
 
     if (useKs) {

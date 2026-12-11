@@ -110,6 +110,8 @@ public class TurboBotService extends AccessibilityService {
     private String ownHandle = "";       // notre propre compte PR.SOCIAL (jamais ouvert)
     private String lastStartKey = "";
     private int startTries;
+    private long startClickAt;
+    private int startRetry;
     private final java.util.HashSet<String> skipHandles = new java.util.HashSet<>();
 
     // Etat de la tache en cours
@@ -127,6 +129,7 @@ public class TurboBotService extends AccessibilityService {
     // ---- v1.6.0 : preuve par capture, selecteur de photos, commentaires ----
     private boolean otherLogged, abortDumped, noTaskNotified;
     private long lastAutoDumpAt, noTaskSince, lastBtnRefreshAt;
+    private boolean nextCounted;
     private double rewardPending;
     private boolean needProof, shotTaken, picking, pickTapped, cmTyped, cmSent;
     private int shotPhase, pickTaps, pickOk, sendTries, addTries, cmSendTries, cmTypeTries;
@@ -385,8 +388,11 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private void resetTask() {
+        startClickAt = 0L;
         nextSeenAt = 0L;
         abortDumped = false;
+        intentBroken = false;
+        intentLaunchedAt = 0L;
         if (shotPhase != 0) setOverlayHidden(false);
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
         pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false;
@@ -658,6 +664,15 @@ public class TurboBotService extends AccessibilityService {
         //    Le robot est le seul a toucher « Annuler la tache » : si la fenetre « Annuler cette tache ? » est la, on confirme TOUJOURS
         //    « Oui, l'annuler ». On ne remet rien a zero tant que la fenetre est visible (un tap rate est simplement refait).
         Item it = s.first(CONFIRM_CANCEL);
+        if (it != null && intent != 1 && !cancelConfirming) {
+            // v1.7.4 : fenetre « Annuler cette tache ? » ouverte par un faux appui (page pas a jour) : on GARDE la tache
+            Item kp = s.first(KEEP);
+            if (kp != null) {
+                log("Annulation non voulue par le robot : « Garder la tâche »");
+                clickWeb(kp);
+                return guardBlocked ? 500 : 1200;
+            }
+        }
         if (it != null) {
             if (!cancelConfirming) log("Confirmation d'annulation : « Oui, l'annuler »");
             cancelConfirming = true;
@@ -691,7 +706,8 @@ public class TurboBotService extends AccessibilityService {
         // 1. Ecran "C'est note" : compter puis tache suivante
         it = s.first(NEXT);
         if (it != null) {
-            if (nextSeenAt == 0L && now - lastCountAt > 4000) {   // compte une seule fois par ecran « C'est note »
+            if (!nextCounted) {   // compte UNE seule fois par ecran « C'est note » (meme si le tap sur « Tache suivante » est refait)
+                nextCounted = true;
                 prefs.addDone();
                 prefs.statDone(curKind);
                 if (rewardPending > 0) { prefs.statEarn(rewardPending); rewardPending = 0; }
@@ -712,13 +728,16 @@ public class TurboBotService extends AccessibilityService {
                 setStatus(pr ? "En vérification côté PR.SOCIAL ✓ tâche suivante…" : "Vérification validée, attente avant la tâche suivante…");
                 return 500;
             }
+            setStatus("Tâche suivante…");
+            clickWeb(it);
+            if (guardBlocked) return 500;        // bouton deplace : on relit, on ne passe PAS a la liste sans l'avoir touche
             nextSeenAt = 0L;
             resetTask();
             taskHandle = "";
-            setStatus("Tâche suivante…");
-            clickWeb(it);
             return gapAfterTask();
         }
+        nextSeenAt = 0L;                          // plus de « Tache suivante » a l'ecran
+        nextCounted = false;
 
         // 1b. PR.SOCIAL : « Vous avez une autre tâche en cours » -> on ouvre CETTE tâche pour la terminer (verification)
         if (pr) {
@@ -754,11 +773,13 @@ public class TurboBotService extends AccessibilityService {
         // 2. Fenetre "En cours" (bouton Verifier present)
         it = s.first(VERIFY);
         if (it != null) {
+            startClickAt = 0;
             idleTicks = 0;
             noRowTicks = 0;
             int k = Rules.verifyKind(it.t);
             if (k == 0) k = s.kind();
             if (k != 0) curKind = k;
+            if (s.has(OTHER_LINK) && !s.has(LINK)) { prefs.statAdd(Prefs.ST_SKIP); return hardCancel(s, "autre réseau (TikTok, YouTube…) : non pris en charge"); }
             if (curKind == 0) return cancelTask(s, "tâche inconnue");
             if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
             grabReward(s);
@@ -803,7 +824,7 @@ public class TurboBotService extends AccessibilityService {
             noRowTicks = 0;
             int k = s.kind();
             if (k != 0) curKind = k;
-            if (pr && s.has(PR_COMMENT)) {
+            if (pr && k == 0 && s.has(PR_COMMENT)) {
                 // PR.SOCIAL « Commentaire sur Instagram » : jamais prise (capture + texte), on ferme avec la croix X
                 String ck = prSheetHandle(s);
                 if (ck.isEmpty()) ck = !taskHandle.isEmpty() ? taskHandle : rowKeyL;
@@ -856,9 +877,37 @@ public class TurboBotService extends AccessibilityService {
                     }
                 }
             }
+            if (!pr) {
+                long tnow = SystemClock.uptimeMillis();
+                if (startClickAt > 0 && tnow - startClickAt < 60000) {
+                    // v1.7.4 : « Commencer » deja touche : Chrome n'a peut-etre pas encore publie la fenetre « En cours ».
+                    // On ne retape JAMAIS ces coordonnees (elles tombent sur « Verifier » / « Annuler la tache ») : reveil + attente.
+                    long el = tnow - startClickAt;
+                    if (el < 9000 || startRetry >= 2) {
+                        if (!gestureBusy && el > 2500) {
+                            int[] sw = screen();
+                            swipe(sw[0] * 0.5f, sw[1] * 0.64f, sw[0] * 0.5f, sw[1] * 0.56f);
+                            log("Attente de la fenêtre « En cours » (réveil de la page)");
+                        }
+                        actPending = false;
+                        setStatus("Attente de la fenêtre « En cours »…");
+                        return 1500;
+                    }
+                    startRetry++;
+                    startClickAt = tnow - 9000;
+                    log("« Commencer » encore affiché : essai " + startRetry + "/2 (accessibilité seulement)");
+                    boolean okc = false;
+                    if (it.clk != null && stillThere(it)) {
+                        try { okc = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
+                    }
+                    markAct(5000);
+                    return okc ? 1500 : 1200;
+                }
+            }
             int keep = curKind;
             resetTask();
             curKind = keep;
+            if (!pr) { startClickAt = SystemClock.uptimeMillis(); startRetry = 0; }
             setPhase(1);
             setStatus(pr ? "Commencer" + (taskHandle.isEmpty() ? "" : " : @" + taskHandle)
                     : curKind == 2 ? "Début d'une tâche « Liker »…" : "Début d'une tâche « S'abonner »…");
@@ -965,6 +1014,7 @@ public class TurboBotService extends AccessibilityService {
             for (Item x : s.items) {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
                 if (Rules.rowKind(x.t) == 3 && !prefs.commentsOn()) continue;     // « Commenter » : seulement si des commentaires sont saisis
+                if (!rowIsInstagram(s, x)) continue;                              // TikTok, YouTube, Max... : jamais touchés
                 if (best == null || x.r.top < best.r.top) best = x;
             }
         }
@@ -1182,6 +1232,13 @@ public class TurboBotService extends AccessibilityService {
                     linkAt = now;
                     return 800;
                 }
+            }
+            if (needProof && (linkWait == 2 || linkWait == 4)) {
+                // fenetre « preuve » plus haute : le lien est peut-etre hors de l'ecran -> petit defilement de la fenetre
+                int[] scl = screen();
+                if (linkWait == 2) swipe(scl[0] * 0.5f, scl[1] * 0.60f, scl[0] * 0.5f, scl[1] * 0.82f);
+                else swipe(scl[0] * 0.5f, scl[1] * 0.80f, scl[0] * 0.5f, scl[1] * 0.58f);
+                return 1000;
             }
             if (linkWait == 3) logSample("Lien introuvable", s);
             if (linkWait > 6) return cancelTask(s, "lien introuvable");
@@ -1631,8 +1688,10 @@ public class TurboBotService extends AccessibilityService {
         noRowTicks = 0;
         int k = s.kind();
         if (k != 0) curKind = k;
+        if (s.has(OTHER_LINK) && !s.has(LINK)) { prefs.statAdd(Prefs.ST_SKIP); return hardCancel(s, "autre réseau (TikTok, YouTube…) : non pris en charge"); }
         if (curKind == 0) return cancelTask(s, "tâche inconnue (capture)");
         grabReward(s);
+        if (!needProof) { logSample("preuve", s); }
         if (!needProof) { needProof = true; log("Tâche avec capture d'écran requise"); pushEvent("Capture d'écran requise"); }
         if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
         if (followDone && !igVisited) { followDone = false; log("Capture : Instagram pas encore ouvert pour cette tâche"); }
@@ -2129,7 +2188,9 @@ public class TurboBotService extends AccessibilityService {
         Item num = null;
         for (Item x : s.items) {
             if (x.t.isEmpty()) continue;
-            if (x.r.centerY() > sc[1] * 0.105f) continue;     // barre Chrome seulement (pas les pastilles de la page)
+            boolean top = x.r.centerY() <= sc[1] * 0.105f;
+            boolean bottom = x.r.centerY() >= sc[1] * 0.90f && chromeBottomBar(s, x);
+            if (!top && !bottom) continue;                     // barre Chrome (haut OU bas) seulement, pas les pastilles de la page
             if (Rules.isTabButtonDesc(x.t)) return x;
             if (x.t.matches("\\d{1,3}") && x.r.centerX() > sc[0] * 0.5f && (num == null || x.r.centerX() > num.r.centerX())) num = x;
         }

@@ -201,3 +201,10 @@ Corrections :
 
 ## v1.7.1
 - Page vide (« Aucune tâche ») : si un bouton « Actualiser / Rafraîchir / Recharger » est visible, il est touché (au plus toutes les 20 s) ; sinon tirer pour actualiser toutes les 2 min.
+
+## v1.7.2
+- Fusion 1.7.1 + correctifs : PR.SOCIAL comment (fenetre seulement), Turbo/PR autres reseaux ignores (detection stricte « sur TikTok »), bouton « Tache suivante » jamais saute, compteur une fois par ecran, barre Chrome en bas, defilement fenetre preuve.
+
+## v1.7.3
+- Bouton « Charger 35 commentaires anglais (modèle) » dans Réglages (liste vide par défaut : les tâches Commenter restent ignorées tant que vous ne chargez rien).
+- tests/run-rules-tests.sh : 52 vérifications de reconnaissance des écrans relevés sur vos captures.

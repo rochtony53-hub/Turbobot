@@ -614,6 +614,12 @@ public class MainActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable e) { prefs.setComments(e.toString()); }
         });
         cm.addView(cme, new LinearLayout.LayoutParams(MATCH, WRAP));
+        cm.addView(outlineButton("Charger 35 commentaires anglais (modèle)", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) { cme.setText(Prefs.SAMPLE_COMMENTS); toast("35 commentaires chargés : modifiez-les à votre goût"); }
+        }));
+        cm.addView(ghostButton("Vider la liste (les tâches « Commenter » seront ignorées)", new View.OnClickListener() {
+            @Override public void onClick(View v) { cme.setText(""); }
+        }));
         root.addView(cm);
 
         // ----- Outils : notifications, mode test, statistiques -----

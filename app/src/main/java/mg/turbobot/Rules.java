@@ -83,7 +83,7 @@ final class Rules {
     static boolean isOpenOther(String t) { return t.startsWith("ouvrir l'autre tâche") || t.startsWith("ouvrir l'autre tache"); }
     /** PR.SOCIAL : tache « Commentaire sur Instagram » (texte pas encore connu, capture exigee) : jamais prise. */
     static boolean isPrComment(String t) {
-        return t.contains("commentaire sur instagram") || isPrCommentSheet(t);
+        return isPrCommentSheet(t);       // jamais le titre « Commentaire sur Instagram » : il est aussi dans la liste visible derriere la fenetre
     }
     /** Textes propres a la FENETRE d'une tache commentaire (jamais sur la liste) : seuls ceux-la comptent comme « fenetre de tache ». */
     static boolean isPrCommentSheet(String t) {
@@ -111,7 +111,9 @@ final class Rules {
     /** Nom d'un autre reseau (TikTok, YouTube, Max...) : ligne / tache que le robot ne prend JAMAIS. */
     static boolean isOtherNetwork(String t) {
         if (t == null || t.isEmpty() || t.contains("instagram")) return false;
-        return t.matches(".*\\b(tiktok|tik tok|youtube|facebook|twitter|telegram|snapchat|threads|spotify|pinterest|linkedin|twitch|discord|reddit|whatsapp|kick|vk|vkontakte|likee|kwai|soundcloud|deezer|max)\\b.*");
+        String net = "(tiktok|tik tok|youtube|facebook|twitter|telegram|snapchat|threads|spotify|pinterest|linkedin|twitch|discord|reddit|whatsapp|kick|vk|vkontakte|likee|kwai|soundcloud|deezer|max)";
+        // « S'abonner sur TikTok », « Regarder sur YouTube » ou le nom du reseau seul ; pas « Récompense max »
+        return t.matches("^" + net + "$") || t.matches("^.{0,40}\\b(sur|on|pour)\\s+" + net + "\\b.*$");
     }
     /** Lien d'un autre reseau affiche dans la fenetre de tache (tiktok.com/..., youtube.com/..., x.com/...). */
     static boolean isOtherNetLink(String t) {

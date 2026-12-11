@@ -1,0 +1,68 @@
+package mg.turbobot;
+
+/** Verifie la reconnaissance des ecrans connus (textes releves sur les captures PR.SOCIAL / TurboAbonnes). Sans Android. */
+public class RulesFlowTest {
+    static int fails = 0, total = 0;
+    static void ck(String name, boolean ok) { total++; if (!ok) { fails++; System.out.println("ECHEC : " + name); } }
+    static String n(String s) { return Rules.norm(s); }
+
+    public static void main(String[] a) {
+        // ---- PR.SOCIAL : fenetre d'un abonnement (capture « Abonnement sur Instagram ») ----
+        String[] prSheet = {"Récompense", "Ouvrez le profil et suivez-le", "Confirmez votre abonnement",
+                "Nous vérifions nous-mêmes. Aucune capture d'écran n'est nécessaire."};
+        for (String t : prSheet) {
+            ck("PR fenetre : " + t, Rules.isPrSheetText(n(t)));
+            ck("PR fenetre pas une preuve : " + t, !Rules.isProofText(n(t)));
+            ck("PR fenetre pas un commentaire : " + t, !Rules.isPrComment(n(t)));
+        }
+        ck("PR abonnement = type 1", Rules.kindOf(n("Ouvrez le profil et suivez-le")) == 1);
+        ck("PR Commencer", Rules.isStart(n("Commencer")));
+        ck("PR ligne de liste n'est pas une fenetre", !Rules.isPrSheetText(n("Abonnement sur Instagram")) && !Rules.isPrSheetText(n("Commentaire sur Instagram")));
+        ck("PR ligne de liste : titre", Rules.isPrRowTitle(n("Abonnement sur Instagram")));
+        // ---- PR.SOCIAL : commentaire (jamais pris) ----
+        ck("PR commentaire : texte de fenetre", Rules.isPrComment(n("Le texte apparaît une fois la tâche commencée")));
+        ck("PR commentaire : titre de liste ignore", !Rules.isPrComment(n("Commentaire sur Instagram")));
+        // ---- PR.SOCIAL : deja pris / autre tache en cours ----
+        ck("deja pris", Rules.isHaveTaken(n("Vous avez déjà pris cette tâche")));
+        ck("ouvrir mes taches", Rules.isOpenMyTasks(n("Ouvrir « Mes tâches »")));
+        ck("autre tache en cours", Rules.isOtherRunning(n("Vous avez une autre tâche en cours")));
+        ck("ouvrir l'autre tache", Rules.isOpenOther(n("Ouvrir l’autre tâche")));
+        ck("autre tache : fenetre", Rules.isPrSheetText(n("Vous avez une autre tâche en cours")));
+        // ---- Turbo : lignes ----
+        ck("Turbo S'abonner", Rules.rowKind(n("S'abonner sur Instagram")) == 1);
+        ck("Turbo Liker", Rules.rowKind(n("Liker sur Instagram")) == 2);
+        ck("Turbo Commenter", Rules.rowKind(n("Commenter sur Instagram")) == 3);
+        ck("Turbo TikTok n'est pas une ligne connue", Rules.rowKind(n("S'abonner sur TikTok")) == 0 && Rules.isOtherNetwork(n("S'abonner sur TikTok")));
+        ck("Turbo YouTube refuse", Rules.isOtherNetwork(n("Regarder sur YouTube")));
+        ck("Turbo Instagram jamais refuse", !Rules.isOtherNetwork(n("S'abonner sur Instagram")));
+        ck("Récompense max n'est pas un reseau", !Rules.isOtherNetwork(n("Récompense max")));
+        // ---- Turbo : fenetre de preuve (capture) ----
+        ck("Turbo preuve : Ajouter une capture", Rules.isProofAdd(n("2. Ajouter une capture")));
+        ck("Turbo preuve : Envoyer", Rules.isProofSend(n("Envoyer pour vérification")));
+        ck("Turbo preuve : jointe", Rules.isProofAttached(n("Appuie pour changer")));
+        ck("Turbo preuve : textes", Rules.isProofText(n("Montre que la tâche est faite")) && Rules.isProofText(n("Ton nom d'utilisateur est visible")) && Rules.isProofText(n("Plein écran, ni rognée ni modifiée")));
+        ck("Turbo preuve n'est pas une tache inconnue", !Rules.isUnknownSheetText(n("Envoyer pour vérification")) && !Rules.isUnknownSheetText(n("Ajouter une capture")));
+        ck("Turbo preuve : fenetre", Rules.isSheetText(n("Envoyer pour vérification")));
+        ck("Turbo commentaire = type 3", Rules.kindOf(n("Ouvre la publication et écris ton propre commentaire depuis @jrt_vera")) == 3);
+        ck("Turbo vérifier", Rules.isVerify(n("Vérifier mon abonnement")) && Rules.isVerify(n("Vérifier mon like")));
+        ck("Turbo suivante", Rules.isNext(n("Tâche suivante")));
+        ck("Turbo lien interdit", Rules.isBrokenLink(n("Le lien ne marche pas")) && Rules.isBrokenLink(n("Le lien ne fonctionne pas")));
+        // ---- Selecteur de photos ----
+        ck("picker : selection", Rules.isPickerSel(n("1 élément sélectionné")));
+        ck("picker : OK", Rules.isOkBtn(n("OK")));
+        ck("picker : camera / parcourir", Rules.isCameraTile(n("Caméra")) && Rules.isCameraTile(n("Parcourir")));
+        // ---- Pages vides ----
+        ck("page vide", Rules.isNoTasks(n("Aucune tâche pour le moment")) && Rules.isNoTasks(n("Repasse vers 08:08 UTC")));
+        // ---- Instagram ----
+        ck("like deja fait n'est pas un like a faire", !Rules.isLikeBtn(n("J'aime déjà")) && Rules.isLikedIg(n("J'aime déjà")));
+        ck("suivre", Rules.isFollowBtn(n("Suivre")) && Rules.isFollowedText(n("Suivi(e)")));
+        // ---- Montants ----
+        ck("montant $", Rules.rewardOf("$0.0024") > 0);
+        ck("montant n'est pas un @compte", Rules.rewardOf("@lyear60") < 0);
+        // ---- Liens d'autres reseaux ----
+        ck("lien TikTok", Rules.isOtherNetLink("tiktok.com/@abc/video/1") && Rules.isOtherNetLink("https://youtube.com/watch?v=1"));
+        ck("lien Instagram", !Rules.isOtherNetLink("instagram.com/p/abc123/"));
+        System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
+        if (fails > 0) System.exit(1);
+    }
+}
