@@ -534,7 +534,7 @@ public class TurboBotService extends AccessibilityService {
                 pushEvent("Aucune action depuis 20 s : relance");
             }
             // Recuperation progressive : l'ecran n'a PAS change depuis 30 s (hors Instagram) -> on monte d'un cran a chaque fois
-            if (!Rules.IG_PKG.equals(pkg) && nextSeenAt == 0L && now - lastProgressAt > 30000 && now - lastStuckAt > 20000) {
+            if (!Rules.isIg(pkg) && nextSeenAt == 0L && now - lastProgressAt > 30000 && now - lastStuckAt > 20000) {
                 lastStuckAt = now;
                 stuckLevel++;
                 actPending = false;
@@ -573,7 +573,7 @@ public class TurboBotService extends AccessibilityService {
                 lastScreenKind = scrKind;
             }
             lastPkgSeen = pkg;
-            if (needDezoom && inBrowser && !gestureBusy && now - lastDezoomAt > (dezoomLeft >= 2 ? 2000 : 900) && !Rules.IG_PKG.equals(pkg)) {
+            if (needDezoom && inBrowser && !gestureBusy && now - lastDezoomAt > (dezoomLeft >= 2 ? 2000 : 900) && !Rules.isIg(pkg)) {
                 if (dezoomLeft <= 0) dezoomLeft = 1;
                 dezoomLeft--;
                 if (dezoomLeft <= 0) needDezoom = false;
@@ -584,7 +584,7 @@ public class TurboBotService extends AccessibilityService {
                 markAct(1500);
                 return 1000;
             }
-            if (Rules.IG_PKG.equals(pkg) && s.has(BLOCKED)) return stepInstagram(s);   // arret de securite immediat
+            if (Rules.isIg(pkg) && s.has(BLOCKED)) return stepInstagram(s);   // arret de securite immediat
             if (actPending) {
                 if (sig != actSig) {
                     actPending = false;           // l'ecran a reagi : on regarde d'abord, sans agir
@@ -622,7 +622,7 @@ public class TurboBotService extends AccessibilityService {
                 }
             }
             if (stableCount < 2) return 250;      // l'ecran bouge encore (animation) : on attend qu'il soit stable
-            if (Rules.IG_PKG.equals(pkg)) return stepInstagram(s);
+            if (Rules.isIg(pkg)) return stepInstagram(s);
             if (shotPhase == 2) return stepShot();                                   // capture en cours (SystemUI peut passer devant)
             if (picking && needProof && !ours && looksLikePicker(pkg, s)) return stepPicker(s);
             if (ours) {
@@ -656,13 +656,13 @@ public class TurboBotService extends AccessibilityService {
     /** Reconnaissance de la page selon le site choisi. */
     /** Le paquet est du bon type pour le site choisi : PR.SOCIAL = appli PWA (pas un navigateur), Turbo = navigateur. */
     private boolean hostKindOk(String pkg) {
-        if (pkg.isEmpty() || Rules.IG_PKG.equals(pkg) || pkg.equals(getPackageName())) return false;
+        if (pkg.isEmpty() || Rules.isIg(pkg) || pkg.equals(getPackageName())) return false;
         if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher") || prefs.isBadHost(pkg)) return false;
         return true;   // une PWA (WebAPK) s'affiche dans le paquet de Chrome : c'est le CONTENU qui decide du site
     }
 
     private boolean autoPkgOk(String pkg) {
-        if (pkg.isEmpty() || Rules.IG_PKG.equals(pkg) || pkg.equals(getPackageName()) || prefs.browserManual()) return false;
+        if (pkg.isEmpty() || Rules.isIg(pkg) || pkg.equals(getPackageName()) || prefs.browserManual()) return false;
         if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher") || prefs.isBadHost(pkg)) return false;
         return pr ? !Rules.isKnownBrowser(pkg) : Rules.isKnownBrowser(pkg);
     }
@@ -1496,7 +1496,12 @@ public class TurboBotService extends AccessibilityService {
             }
             if (rest.isEmpty()) return false;
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/" + rest));
-            i.setPackage(Rules.IG_PKG);
+            String igP = Rules.IG_PKG;
+            try { getPackageManager().getPackageInfo(Rules.IG_PKG, 0); }
+            catch (Throwable nf) {
+                try { getPackageManager().getPackageInfo(Rules.IG_LITE, 0); igP = Rules.IG_LITE; } catch (Throwable ignored) { }
+            }
+            i.setPackage(igP);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
             log("Lien ouvert directement dans Instagram (essai " + intentTries + ") : " + Rules.clip(rest, 40));
@@ -2183,7 +2188,7 @@ public class TurboBotService extends AccessibilityService {
             // Le navigateur / la PWA est ouvert mais sur une autre page
             return recoverSite(pkg, s, bp, now);
         }
-        if (now - lastLaunchAt > 8000 && !bp.isEmpty() && !pkg.equals(Rules.IG_PKG)) {
+        if (now - lastLaunchAt > 8000 && !bp.isEmpty() && !Rules.isIg(pkg)) {
             // Autre appli au premier plan : on ouvre le site choisi
             lastLaunchAt = now;
             launchSiteApp(bp);
@@ -2508,7 +2513,7 @@ public class TurboBotService extends AccessibilityService {
                     AccessibilityNodeInfo r2 = getRootInActiveWindow();
                     String p2 = "";
                     if (r2 != null) { CharSequence c2 = r2.getPackageName(); p2 = c2 == null ? "" : c2.toString(); safeRecycle(r2); }
-                    if (!p2.isEmpty() && !p2.equals(prefs.browserPkg()) && !p2.equals(Rules.IG_PKG)) tapForce(sc[0] * 0.035f, sc[1] * 0.45f);
+                    if (!p2.isEmpty() && !p2.equals(prefs.browserPkg()) && !Rules.isIg(p2)) tapForce(sc[0] * 0.035f, sc[1] * 0.45f);
                     } catch (Throwable t) { log("Retour (récentes) : erreur " + t.getClass().getSimpleName()); }
                 }
             }, 1100);

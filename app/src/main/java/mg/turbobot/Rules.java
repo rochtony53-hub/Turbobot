@@ -7,6 +7,9 @@ final class Rules {
     private Rules() {}
 
     static final String IG_PKG = "com.instagram.android";
+    static final String IG_LITE = "com.instagram.lite";
+    /** Instagram classique OU Instagram Lite (certains telephones n'ont que Lite). */
+    static boolean isIg(String pkg) { return IG_PKG.equals(pkg) || IG_LITE.equals(pkg); }
 
     static String norm(CharSequence cs) {
         if (cs == null) return "";
