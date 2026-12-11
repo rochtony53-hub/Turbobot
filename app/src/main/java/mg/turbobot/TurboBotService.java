@@ -393,6 +393,7 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private void resetTask() {
+        stabY = -1;
         waitBtnTicks = 0;
         startClickAt = 0L;
         nextSeenAt = 0L;
@@ -1634,6 +1635,17 @@ public class TurboBotService extends AccessibilityService {
     //  Ecran Instagram
     // =====================================================================
 
+    private int stabY = -1;
+    private long stabSince;
+
+    /** Le bouton a-t-il cesse de bouger (profil en chargement : la page monte / descend) ? Stable = meme hauteur >= 0,8 s. */
+    private boolean igStable(Item t) {
+        long n = SystemClock.uptimeMillis();
+        int y = t.r.centerY();
+        if (stabY < 0 || Math.abs(y - stabY) > 8) { stabY = y; stabSince = n; return false; }
+        return n - stabSince >= 800L;
+    }
+
     private long stepInstagram(Screen s) {
         igTicks++;
         igVisited = true;
@@ -1677,6 +1689,7 @@ public class TurboBotService extends AccessibilityService {
         }
         if (examine && f != null) {
             // « Examinez ce compte avant de le suivre » : on touche son bouton Suivre chaque fois qu'elle apparait (anti-double appui 1,2 s)
+            if (!igStable(f)) { setStatus("Instagram : j'attends que la fenêtre se stabilise…"); return 250; }
             if (nowIg - lastExamineAt > 1200L) {
                 lastExamineAt = nowIg;
                 log("« Examinez ce compte » : Suivre");
@@ -1688,7 +1701,7 @@ public class TurboBotService extends AccessibilityService {
             return 350;
         }
         if (f != null && !followClicked) {
-            if (examine) log("« Examinez ce compte » : bouton Suivre de la fenêtre");
+            if (igAge < 1500L || !igStable(f)) { setStatus("Instagram : j'attends que le profil arrête de bouger…"); return 250; }
             click(f);
             followClicked = true;
             setStatus("Instagram : Suivre" + (pr && !taskHandle.isEmpty() ? " @" + taskHandle : ""));
@@ -1756,6 +1769,7 @@ public class TurboBotService extends AccessibilityService {
             return 300 + rnd.nextInt(300);
         }
         if (h != null && !followClicked) {
+            if ((SystemClock.uptimeMillis() - igSince) < 1500L || !igStable(h)) { setStatus("Instagram : j'attends que la publication arrête de bouger…"); return 250; }
             click(h);
             followClicked = true;
             setStatus("Instagram : J'aime");
