@@ -2520,7 +2520,7 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred TOOFAST = new Pred() { public boolean ok(String t) { return Rules.isTooFast(t); } };
     private static final Pred RETRY = new Pred() { public boolean ok(String t) { return Rules.isRetryBtn(t); } };
     private static final Pred T_STRICT = new Pred() { public boolean ok(String t) {
-        return Rules.isTurboOnly(t) && !(t.startsWith("confirme ton") || t.contains("abonne-toi") || t.contains("like-la"));
+        return Rules.isTurboOnly(t) && !(t.startsWith("confirme ton") || t.contains("abonne-toi") || t.contains("like-la") || t.startsWith("commenter sur instagram"));
     } };
     private static final Pred T_ONLY = new Pred() { public boolean ok(String t) { return Rules.isTurboOnly(t); } };
     private static final Pred P_ONLY = new Pred() { public boolean ok(String t) { return Rules.isPrOnly(t); } };
