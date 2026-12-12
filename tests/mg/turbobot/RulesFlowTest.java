@@ -62,6 +62,16 @@ public class RulesFlowTest {
         // ---- Liens d'autres reseaux ----
         ck("lien TikTok", Rules.isOtherNetLink("tiktok.com/@abc/video/1") && Rules.isOtherNetLink("https://youtube.com/watch?v=1"));
         ck("lien Instagram", !Rules.isOtherNetLink("instagram.com/p/abc123/"));
+        // ---- PR.SOCIAL : variante « Suivez-nous sur Instagram » / « Début » / « Consultez mon abonnement » ----
+        ck("PR variante : titre", Rules.isPrRowTitle(n("Suivez-nous sur Instagram")) && !Rules.isPrRowTitle(n("Rejoindre Telegram")));
+        ck("PR variante : restants", Rules.isPrPlaces(n("@ugc_by_vina· 4 655 restants")) && Rules.isPrPlaces(n("@sevincc.official· 80 840 restants")));
+        ck("Turbo restantes n'est pas PR", !Rules.isPrPlaces(n("Profil · 699 restantes")));
+        ck("PR variante : Début", Rules.isStart(n("Début · 0,0028 $")) && !Rules.isStart(n("Débuté")) && !Rules.isStart(n("Aujourd'hui")));
+        ck("PR variante : Consultez mon abonnement", Rules.isVerify(n("Consultez mon abonnement")));
+        ck("PR variante : textes de fenetre", Rules.isPrSheetText(n("Ouvrez le profil et abonnez-vous.")) && Rules.isPrSheetText(n("Nous le vérifions nous-mêmes. Aucune capture d'écran n'est nécessaire.")));
+        ck("PR variante : genre de tache", Rules.kindOf(n("Ouvrez le profil et abonnez-vous.")) == 1 && Rules.kindOf(n("Consultez mon abonnement")) == 1);
+        ck("PR variante : handle", Rules.prHandleOf(n("@ugc_by_vina· 4 655 restants")).equals("ugc_by_vina"));
+        ck("Instagram autres langues", Rules.isFollowBtn(n("Seguir")) && Rules.isFollowBtn(n("S'abonner")) && Rules.isFollowedText(n("Siguiendo")) && Rules.isLikeBtn(n("Me gusta")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

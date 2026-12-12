@@ -27,7 +27,8 @@ final class Rules {
 
     static boolean isNext(String t) { return t.startsWith("tâche suivante") || t.startsWith("tache suivante"); }
     static boolean isVerify(String t) {
-        return ((t.startsWith("vérifier mon") || t.startsWith("verifier mon")) && t.length() <= 40)
+        return ((t.startsWith("vérifier mon") || t.startsWith("verifier mon") || t.startsWith("consultez mon")
+                || t.startsWith("vérifiez mon") || t.startsWith("check my")) && t.length() <= 40)
                 || t.equals("revérifier") || t.equals("reverifier") || t.equals("re-vérifier");
     }
 
@@ -37,7 +38,7 @@ final class Rules {
     /** 1 = abonnement, 2 = like, 0 = autre tache (inconnue). Depuis un texte de la fenetre de tache. */
     static int kindOf(String t) {
         if (t.contains("abonne-toi") || t.contains("confirme ton abonnement") || t.contains("mon abonnement")
-                || t.contains("confirmez votre abonnement") || t.contains("suivez-le")) return 1;
+                || t.contains("confirmez votre abonnement") || t.contains("suivez-le") || t.contains("abonnez-vous") || t.contains("confirm your follow") || t.contains("confirm your subscription")) return 1;
         if (t.contains("like-la") || t.contains("confirme ton like") || t.contains("mon like")
                 || t.contains("aimez-la") || t.contains("confirmez votre j'aime") || t.contains("mon j'aime")) return 2;
         if (t.contains("ton propre commentaire") || t.contains("écris ton propre") || t.contains("ecris ton propre")) return 3;
@@ -66,7 +67,7 @@ final class Rules {
         if (t.isEmpty() || t.length() > 22) return false;
         if (t.contains("n'aime plus") || t.contains("unlike") || t.contains("aimé") || t.contains("déjà") || t.contains("deja")
                 || t.contains("already") || t.equals("liked")) return false;
-        return t.equals("j'aime") || t.equals("like") || t.equals("aimer") || t.startsWith("j'aime ") || t.startsWith("like ");
+        return t.equals("j'aime") || t.equals("like") || t.equals("aimer") || t.equals("me gusta") || t.equals("curtir") || t.equals("gefällt mir") || t.equals("mi piace") || t.equals("нравится") || t.equals("beğen") || t.equals("suka") || t.startsWith("j'aime ") || t.startsWith("like ");
     }
 
     static boolean isLikedIg(String t) {
@@ -132,7 +133,14 @@ final class Rules {
         return t.matches(".*(^|[^a-z0-9])(tiktok\\.com|youtube\\.com|youtu\\.be|facebook\\.com|fb\\.com|fb\\.watch|twitter\\.com|x\\.com|t\\.me|snapchat\\.com|threads\\.net|spotify\\.com|pinterest\\.[a-z]+|linkedin\\.com|twitch\\.tv|discord\\.(gg|com)|telegram\\.(me|org)|reddit\\.com|vk\\.com|kick\\.com|wa\\.me|whatsapp\\.com|max\\.ru)/.*");
     }
 
-    static boolean isStart(String t) { return t.startsWith("commencer") && t.length() <= 30; }
+    static boolean isStart(String t) {
+        if (t.length() > 30) return false;
+        if (t.startsWith("commencer")) return true;
+        // PR.SOCIAL (autre libelle) : « Début · 0,0028 $ » (pas « Débuté », date de la tache) ; anglais : « Start · $0.0028 »
+        return (t.startsWith("début") && !t.startsWith("débuté") && (t.equals("début") || t.contains("·")))
+                || (t.startsWith("debut") && !t.startsWith("debute") && t.contains("·"))
+                || t.startsWith("start ·") || t.equals("start") || t.equals("start task");
+    }
     static boolean isTaskRow(String t) { return rowKind(t) != 0; }
     static boolean isLinkText(String t) { return t.contains("instagram.com/") && t.length() <= 80; }
     /** Textes propres a une fenetre de tache que le robot ne sait pas faire (story, capture d'ecran a envoyer...). */
@@ -161,14 +169,19 @@ final class Rules {
     }
 
     static boolean isFollowBtn(String t) {
-        return t.equals("suivre") || t.equals("follow") || t.equals("suivre en retour") || t.equals("follow back");
+        return t.equals("suivre") || t.equals("follow") || t.equals("suivre en retour") || t.equals("follow back")
+                || t.equals("s'abonner") || t.equals("s’abonner") || t.equals("seguir") || t.equals("seguir también") || t.equals("seguir tambien")
+                || t.equals("seguir de volta") || t.equals("segui") || t.equals("folgen") || t.equals("zurückfolgen")
+                || t.equals("подписаться") || t.equals("takip et") || t.equals("ikuti");
     }
 
     /** Etat "deja suivi" ou "demande envoyee" sur le profil Instagram. */
     static boolean isFollowedText(String t) {
         return t.equals("suivi(e)") || t.equals("suivi") || t.equals("abonné(e)") || t.equals("abonné")
                 || t.equals("following") || t.equals("demande envoyée") || t.equals("demandé") || t.equals("requested")
-                || t.equals("suivi(e) ˅");
+                || t.equals("suivi(e) ˅") || t.equals("siguiendo") || t.equals("seguindo") || t.equals("segui già")
+                || t.equals("gefolgt") || t.equals("abonniert") || t.equals("angefragt") || t.equals("solicitado")
+                || t.equals("вы подписаны") || t.equals("запрос отправлен") || t.equals("takip ediliyor") || t.equals("mengikuti");
     }
 
     static boolean isActionBlocked(String t) {
@@ -213,7 +226,8 @@ final class Rules {
                 || t.startsWith("commencée") || t.startsWith("annuler cette")
                 || t.startsWith("le lien n'ouvre pas") || t.equals("compte")
                 || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre")
-                || t.startsWith("nous vérifions") || t.startsWith("la vérification prend") || t.startsWith("la récompense est ajoutée")
+                || t.startsWith("nous vérifions") || t.startsWith("nous le vérifions") || t.contains("aucune capture") || t.equals("débuté") || t.equals("debuté")
+                || t.startsWith("la vérification prend") || t.startsWith("la récompense est ajoutée")
                 || isProofText(t) || isHaveTaken(t) || isOtherRunning(t) || isPrCommentSheet(t);
     }
 
@@ -234,7 +248,7 @@ final class Rules {
     /** Textes qu'on ne voit QUE sur PR.SOCIAL. */
     static boolean isPrOnly(String t) {
         return isPrRowTitle(t) || isPrPlaces(t) || t.startsWith("le lien ne fonctionne pas")
-                || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre") || t.startsWith("nous vérifions")
+                || t.startsWith("ouvrez le profil") || t.startsWith("confirmez votre") || t.startsWith("nous vérifions") || t.startsWith("nous le vérifions")
                 || t.startsWith("la récompense est ajoutée") || t.equals("les mieux payées")
                 || t.matches(".*\\d+ tâches sur \\d+ réseaux.*") || t.contains("tâches \u00b7 @") || t.contains("taches \u00b7 @")
                 || t.startsWith("se déconnecter") || t.equals("parrainage") || t.equals("classement")
@@ -296,10 +310,20 @@ final class Rules {
     // =====================================================================
 
     /** Titre d'une ligne de la liste : « Abonnement sur Instagram ». */
-    static boolean isPrRowTitle(String t) { return t.startsWith("abonnement sur instagram") || t.startsWith("j'aime sur instagram"); }
+    static boolean isPrRowTitle(String t) {
+        return t.startsWith("abonnement sur instagram") || t.startsWith("j'aime sur instagram")
+                || t.startsWith("suivez-nous sur instagram") || t.startsWith("suivez nous sur instagram")
+                || t.startsWith("suivez sur instagram") || t.startsWith("abonnez-vous sur instagram")
+                || t.startsWith("aimez sur instagram") || t.startsWith("aimez-nous sur instagram")
+                || t.startsWith("follow us on instagram") || t.startsWith("follow on instagram")
+                || t.startsWith("like on instagram") || t.startsWith("subscription on instagram");
+    }
 
     /** Sous-titre d'une vraie tache de la liste : « @compte · places : 22,000 » (les lignes de l'historique n'ont pas « places : »). */
-    static boolean isPrPlaces(String t) { return t.matches(".*places\\s*:\\s*\\d.*"); }
+    static boolean isPrPlaces(String t) {
+        return t.matches(".*places\\s*:\\s*\\d.*")
+                || t.matches(".*\\d[\\s\u00a0\\u202f]*restants?(?!e).*")            // « @compte· 4 655 restants »
+                || t.matches(".*\\d[\\s\u00a0\\u202f]*(left|remaining).*");}
 
     static boolean isContinue(String t) { return t.equals("continuer") || t.equals("continuer \u2192"); }
 
