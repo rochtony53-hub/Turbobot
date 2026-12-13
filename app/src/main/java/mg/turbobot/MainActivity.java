@@ -643,6 +643,30 @@ public class MainActivity extends Activity {
         }));
         root.addView(cm);
 
+        // ----- Reseau des taches PR.SOCIAL : Instagram OU TikTok -----
+        LinearLayout nc = card();
+        nc.addView(sectionTitle("Réseau des tâches (PR.SOCIAL)", R.color.blue));
+        nc.addView(text("Le robot ne fait que le réseau choisi, et seulement « Abonnement » et « J'aime ». Jamais de partage ni d'autres réseaux.", 11, R.color.muted, false));
+        final Button netIg = outlineButton("Instagram", R.color.blue, null);
+        final Button netTt = outlineButton("TikTok", R.color.cyan, null);
+        final Runnable netRefresh = new Runnable() {
+            @Override public void run() {
+                boolean tt = "tt".equals(prefs.net());
+                netIg.setText(tt ? "Instagram" : "✔  Instagram");
+                netTt.setText(tt ? "✔  TikTok" : "TikTok");
+            }
+        };
+        netIg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { prefs.setNet("ig"); netRefresh.run(); toast("Réseau : Instagram"); }
+        });
+        netTt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { prefs.setNet("tt"); netRefresh.run(); toast("Réseau : TikTok"); }
+        });
+        nc.addView(netIg);
+        nc.addView(netTt);
+        netRefresh.run();
+        root.addView(nc);
+
         // ----- Outils : notifications, mode test, statistiques -----
         LinearLayout tl = card();
         tl.addView(sectionTitle("Outils", R.color.cyan));

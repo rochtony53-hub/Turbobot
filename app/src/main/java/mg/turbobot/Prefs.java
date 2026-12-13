@@ -94,6 +94,10 @@ final class Prefs {
     String siteName() { return isPr() ? "PR.SOCIAL" : "TurboAbonnes"; }
 
     private String browserKey() { return isPr() ? "browser_pr" : "browser"; }
+    /** Reseau des taches PR.SOCIAL : "ig" (Instagram, defaut) ou "tt" (TikTok). */
+    String net() { return "tt".equals(sp.getString("net", "ig")) ? "tt" : "ig"; }
+    void setNet(String n) { sp.edit().putString("net", "tt".equals(n) ? "tt" : "ig").apply(); }
+
     String browserPkg() {
         String p = sp.getString(browserKey(), "");
         if (!p.isEmpty() && isBadHost(p)) {            // memorisation fausse (ecran d'accueil) : effacee, l'appli est re-detectee

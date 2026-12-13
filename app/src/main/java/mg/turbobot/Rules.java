@@ -8,6 +8,28 @@ final class Rules {
 
     static final String IG_PKG = "com.instagram.android";
     static final String IG_LITE = "com.instagram.lite";
+    /** Reseau choisi pour PR.SOCIAL : "ig" (Instagram) ou "tt" (TikTok). Mis a jour par le service a chaque cycle. */
+    static volatile String net = "ig";
+    /** TikTok, TikTok Lite, TikTok Asie... */
+    static boolean isTt(String pkg) {
+        return pkg != null && (pkg.startsWith("com.zhiliaoapp.musically") || pkg.startsWith("com.ss.android.ugc.trill") || pkg.startsWith("com.tiktok"));
+    }
+    static boolean isSocial(String pkg) { return isIg(pkg) || isTt(pkg); }
+    /** Reseau d'une ligne de tache PR.SOCIAL : "tt" si le titre parle de TikTok, sinon "ig". */
+    static String rowNet(String t) { return t.contains("tiktok") ? "tt" : "ig"; }
+    /** Bouton « Suivre » de TikTok (jamais « Abonnement » / « S'abonner » : c'est l'abonnement payant du createur). */
+    static boolean isTtFollowBtn(String t) {
+        return t.equals("suivre") || t.equals("follow") || t.equals("suivre en retour") || t.equals("follow back")
+                || t.equals("seguir") || t.equals("folgen") || t.equals("takip et") || t.equals("ikuti");
+    }
+    /** Coeur « J'aime » de TikTok (descriptions du type « Aimer la vidéo », « J'aime ») : jamais commentaires / partage / favoris. */
+    static boolean isTtLikeNode(String t) {
+        if (t.isEmpty() || t.length() > 90) return false;
+        if (t.contains("commentaire") || t.contains("comment") || t.contains("partag") || t.contains("share")
+                || t.contains("enregistr") || t.contains("favori") || t.contains("save") || t.contains("bookmark")) return false;
+        return t.startsWith("aimer") || t.startsWith("j'aime") || t.startsWith("like") || t.contains("mentions j'aime") || t.contains(" likes");
+    }
+
     /** Instagram classique OU Instagram Lite (certains telephones n'ont que Lite). */
     static boolean isIg(String pkg) { return IG_PKG.equals(pkg) || IG_LITE.equals(pkg); }
 
@@ -130,6 +152,7 @@ final class Rules {
     /** Lien d'un autre reseau affiche dans la fenetre de tache (tiktok.com/..., youtube.com/..., x.com/...). */
     static boolean isOtherNetLink(String t) {
         if (t == null || t.length() > 120 || t.contains("instagram.com")) return false;
+        if ("tt".equals(net) && t.contains("tiktok.com")) return false;      // reseau choisi = TikTok : son lien n'est pas « autre reseau »
         return t.matches(".*(^|[^a-z0-9])(tiktok\\.com|youtube\\.com|youtu\\.be|facebook\\.com|fb\\.com|fb\\.watch|twitter\\.com|x\\.com|t\\.me|snapchat\\.com|threads\\.net|spotify\\.com|pinterest\\.[a-z]+|linkedin\\.com|twitch\\.tv|discord\\.(gg|com)|telegram\\.(me|org)|reddit\\.com|vk\\.com|kick\\.com|wa\\.me|whatsapp\\.com|max\\.ru)/.*");
     }
 
@@ -142,7 +165,7 @@ final class Rules {
                 || t.startsWith("start ·") || t.equals("start") || t.equals("start task");
     }
     static boolean isTaskRow(String t) { return rowKind(t) != 0; }
-    static boolean isLinkText(String t) { return t.contains("instagram.com/") && t.length() <= 80; }
+    static boolean isLinkText(String t) { return (t.contains("instagram.com/") || t.contains("tiktok.com/")) && t.length() <= 80; }
     /** Textes propres a une fenetre de tache que le robot ne sait pas faire (story, capture d'ecran a envoyer...). */
     static boolean isUnknownSheetText(String t) {
         return t.startsWith("enregistrer ou partager")
@@ -194,7 +217,8 @@ final class Rules {
     static boolean isUnavailable(String t) {
         return t.contains("cette page n'est pas disponible") || t.contains("page isn't available")
                 || t.contains("utilisateur introuvable") || t.contains("user not found")
-                || t.contains("le lien sur lequel vous avez cliqué");
+                || t.contains("le lien sur lequel vous avez cliqué")
+                || t.contains("compte introuvable") || t.contains("couldn't find this account") || t.contains("cette vidéo n'est pas disponible") || t.contains("video currently unavailable");
     }
 
     static String clip(CharSequence cs, int max) {
@@ -316,7 +340,9 @@ final class Rules {
                 || t.startsWith("suivez sur instagram") || t.startsWith("abonnez-vous sur instagram")
                 || t.startsWith("aimez sur instagram") || t.startsWith("aimez-nous sur instagram")
                 || t.startsWith("follow us on instagram") || t.startsWith("follow on instagram")
-                || t.startsWith("like on instagram") || t.startsWith("subscription on instagram");
+                || t.startsWith("like on instagram") || t.startsWith("subscription on instagram")
+                || t.startsWith("abonnement sur tiktok") || t.startsWith("j'aime sur tiktok") || t.startsWith("suivez-nous sur tiktok")
+                || t.startsWith("follow on tiktok") || t.startsWith("like on tiktok") || t.startsWith("follow us on tiktok");
     }
 
     /** Sous-titre d'une vraie tache de la liste : « @compte · places : 22,000 » (les lignes de l'historique n'ont pas « places : »). */

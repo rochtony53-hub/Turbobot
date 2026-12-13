@@ -72,6 +72,18 @@ public class RulesFlowTest {
         ck("PR variante : genre de tache", Rules.kindOf(n("Ouvrez le profil et abonnez-vous.")) == 1 && Rules.kindOf(n("Consultez mon abonnement")) == 1);
         ck("PR variante : handle", Rules.prHandleOf(n("@ugc_by_vina· 4 655 restants")).equals("ugc_by_vina"));
         ck("Instagram autres langues", Rules.isFollowBtn(n("Seguir")) && Rules.isFollowBtn(n("S'abonner")) && Rules.isFollowedText(n("Siguiendo")) && Rules.isLikeBtn(n("Me gusta")));
+        // ---- TikTok dans PR.SOCIAL ----
+        ck("TikTok : titres de ligne", Rules.isPrRowTitle(n("Abonnement sur TikTok")) && Rules.isPrRowTitle(n("J’aime sur TikTok")) && !Rules.isPrRowTitle(n("Partage sur TikTok")));
+        ck("TikTok : reseau de la ligne", Rules.rowNet(n("Abonnement sur TikTok")).equals("tt") && Rules.rowNet(n("Abonnement sur Instagram")).equals("ig"));
+        ck("TikTok : sous-titre @compte · places", Rules.isPrPlaces(n("@Sirbody24 · places : 6")) && Rules.isPrPlaces(n("places : 2,369")));
+        ck("TikTok : textes de fenetre", Rules.kindOf(n("Ouvrez le profil et suivez-le")) == 1 && Rules.kindOf(n("Ouvrez la publication et aimez-la")) == 2 && Rules.kindOf(n("Confirmez votre J’aime")) == 2);
+        ck("TikTok : bouton Suivre sans Abonnement payant", Rules.isTtFollowBtn(n("Suivre")) && !Rules.isTtFollowBtn(n("Abonnement")) && !Rules.isTtFollowBtn(n("S'abonner")));
+        ck("TikTok : coeur", Rules.isTtLikeNode(n("Aimer la vidéo. 34 mentions J'aime")) && !Rules.isTtLikeNode(n("Lire ou ajouter des commentaires")) && !Rules.isTtLikeNode(n("Partager la vidéo")));
+        ck("TikTok : paquets", Rules.isTt("com.zhiliaoapp.musically") && Rules.isTt("com.zhiliaoapp.musically.go") && Rules.isTt("com.ss.android.ugc.trill") && !Rules.isTt("com.instagram.android"));
+        Rules.net = "tt";
+        ck("TikTok : lien du choix n'est pas un autre reseau", !Rules.isOtherNetLink("www.tiktok.com/@abc") && Rules.isLinkText("www.tiktok.com/@abc"));
+        Rules.net = "ig";
+        ck("Instagram choisi : lien TikTok = autre reseau", Rules.isOtherNetLink("www.tiktok.com/@abc"));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

@@ -393,6 +393,9 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private void resetTask() {
+        ttBack = false;
+        ttRelinks = 0;
+        ttClickAt = 0L;
         stabY = -1;
         waitBtnTicks = 0;
         startClickAt = 0L;
@@ -478,6 +481,7 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private long step() {
+        Rules.net = prefs.net();
         long now = SystemClock.uptimeMillis();
         if (gestureBusy) {
             if (now - gestureStartedAt > 4000) {
@@ -535,7 +539,7 @@ public class TurboBotService extends AccessibilityService {
                 pushEvent("Aucune action depuis 20 s : relance");
             }
             // Recuperation progressive : l'ecran n'a PAS change depuis 30 s (hors Instagram) -> on monte d'un cran a chaque fois
-            if (!Rules.isIg(pkg) && nextSeenAt == 0L && now - lastProgressAt > 30000 && now - lastStuckAt > 20000) {
+            if (!Rules.isSocial(pkg) && nextSeenAt == 0L && now - lastProgressAt > 30000 && now - lastStuckAt > 20000) {
                 lastStuckAt = now;
                 stuckLevel++;
                 actPending = false;
@@ -574,7 +578,7 @@ public class TurboBotService extends AccessibilityService {
                 lastScreenKind = scrKind;
             }
             lastPkgSeen = pkg;
-            if (needDezoom && inBrowser && !gestureBusy && now - lastDezoomAt > (dezoomLeft >= 2 ? 2000 : 900) && !Rules.isIg(pkg)) {
+            if (needDezoom && inBrowser && !gestureBusy && now - lastDezoomAt > (dezoomLeft >= 2 ? 2000 : 900) && !Rules.isSocial(pkg)) {
                 if (dezoomLeft <= 0) dezoomLeft = 1;
                 dezoomLeft--;
                 if (dezoomLeft <= 0) needDezoom = false;
@@ -623,6 +627,7 @@ public class TurboBotService extends AccessibilityService {
                 }
             }
             if (stableCount < 2) return 250;      // l'ecran bouge encore (animation) : on attend qu'il soit stable
+            if (Rules.isTt(pkg)) return stepTikTok(s);
             if (Rules.isIg(pkg)) return stepInstagram(s);
             if (shotPhase == 2) return stepShot();                                   // capture en cours (SystemUI peut passer devant)
             if (picking && needProof && !ours && looksLikePicker(pkg, s)) return stepPicker(s);
@@ -657,13 +662,13 @@ public class TurboBotService extends AccessibilityService {
     /** Reconnaissance de la page selon le site choisi. */
     /** Le paquet est du bon type pour le site choisi : PR.SOCIAL = appli PWA (pas un navigateur), Turbo = navigateur. */
     private boolean hostKindOk(String pkg) {
-        if (pkg.isEmpty() || Rules.isIg(pkg) || pkg.equals(getPackageName())) return false;
+        if (pkg.isEmpty() || Rules.isSocial(pkg) || pkg.equals(getPackageName())) return false;
         if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher") || prefs.isBadHost(pkg)) return false;
         return true;   // une PWA (WebAPK) s'affiche dans le paquet de Chrome : c'est le CONTENU qui decide du site
     }
 
     private boolean autoPkgOk(String pkg) {
-        if (pkg.isEmpty() || Rules.isIg(pkg) || pkg.equals(getPackageName()) || prefs.browserManual()) return false;
+        if (pkg.isEmpty() || Rules.isSocial(pkg) || pkg.equals(getPackageName()) || prefs.browserManual()) return false;
         if (pkg.startsWith("com.android.systemui") || pkg.contains("launcher") || prefs.isBadHost(pkg)) return false;
         return pr ? !Rules.isKnownBrowser(pkg) : Rules.isKnownBrowser(pkg);
     }
@@ -792,6 +797,21 @@ public class TurboBotService extends AccessibilityService {
             startClickAt = 0;
             idleTicks = 0;
             noRowTicks = 0;
+            if (ttBack) {
+                // TikTok s'est ouvert sur le fil « Pour toi » : on rouvre le lien UNE fois, puis on laisse la page se charger
+                ttBack = false;
+                followClicked = false;
+                intentTries = 0;
+                intentBroken = false;
+                intentLaunchedAt = 0L;
+                igSince = 0L;
+                igTicks = 0;
+                linkTries = 0;
+                linkWait = 0;
+                waitingIg = false;
+                stabY = -1;
+                log("TikTok : réouverture du lien (1 seule fois)");
+            }
             int k = Rules.verifyKind(it.t);
             if (k == 0) k = s.kind();
             if (k != 0) curKind = k;
@@ -1478,8 +1498,46 @@ public class TurboBotService extends AccessibilityService {
      * Ouvre le lien instagram.com/... directement dans l'appli Instagram (aucun tap). Retourne false si impossible.
      * Si le lien est tronque (« www.instagram.com/el... » sur PR.SOCIAL), on utilise le @compte lu dans la fenetre.
      */
+    private boolean openTikTokByIntent(Item link, String handle) {
+        try {
+            String url = "";
+            String raw = link == null || link.raw == null ? "" : link.raw.trim();
+            int k = raw.toLowerCase(Locale.ROOT).indexOf("tiktok.com/");
+            if (k >= 0) {
+                String r = raw.substring(k + "tiktok.com/".length()).trim();
+                if (!r.isEmpty() && !r.contains("\u2026") && !r.endsWith("...") && !r.equals("@") && r.matches("[A-Za-z0-9_.\\-/?=&%@]+")) {
+                    url = "https://www.tiktok.com/" + r;
+                } else {
+                    log("Lien TikTok tronqué : " + Rules.clip(raw, 40));
+                }
+            }
+            if (url.isEmpty() && handle != null && !handle.isEmpty() && curKind != 2 && handle.matches("[A-Za-z0-9_.]+")) {
+                url = "https://www.tiktok.com/@" + handle;
+                log("Compte lu dans la fenêtre : @" + handle);
+            }
+            if (url.isEmpty()) return false;
+            String[] pk = {"com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically.go"};
+            String use = "";
+            for (String p : pk) {
+                try { getPackageManager().getPackageInfo(p, 0); use = p; break; } catch (Throwable ignored) { }
+            }
+            if (use.isEmpty()) return false;
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.setPackage(use);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            log("Lien ouvert directement dans TikTok (essai " + intentTries + ") : " + Rules.clip(url, 50));
+            pushEvent("TikTok ouvert");
+            return true;
+        } catch (Throwable t) {
+            log("Ouverture TikTok impossible : " + t.getClass().getSimpleName());
+            return false;
+        }
+    }
+
     private boolean openLinkByIntent(Item link, String handle) {
         try {
+            if ("tt".equals(prefs.net())) return openTikTokByIntent(link, handle);
             String rest = "";
             String raw = link == null || link.raw == null ? "" : link.raw.trim();
             int k = raw.toLowerCase(Locale.ROOT).indexOf("instagram.com/");
@@ -1557,6 +1615,7 @@ public class TurboBotService extends AccessibilityService {
         String bestH = "", bestL = "";
         for (Item x : s.items) {
             if (!Rules.isPrRowTitle(x.t)) continue;
+            if (!Rules.rowNet(x.t).equals(prefs.net())) continue;      // un seul reseau a la fois (choix dans l'appli)
             if (x.r.top <= sc[1] * 0.10f || x.r.centerY() > sc[1] * 0.86f) continue;
             boolean places = Rules.isPrPlaces(x.t);
             String h = "";
@@ -1634,6 +1693,117 @@ public class TurboBotService extends AccessibilityService {
     // =====================================================================
     //  Ecran Instagram
     // =====================================================================
+
+    private boolean ttBack;
+    private int ttRelinks;
+    private long ttClickAt;
+
+    private void doubleTapForce(float x, float y) {
+        try {
+            Path p1 = new Path(); p1.moveTo(x, y);
+            Path p2 = new Path(); p2.moveTo(x, y);
+            GestureDescription.Builder b = new GestureDescription.Builder();
+            b.addStroke(new GestureDescription.StrokeDescription(p1, 0, 50));
+            b.addStroke(new GestureDescription.StrokeDescription(p2, 140, 50));
+            markAct(2500);
+            dispatchGesture(b.build(), null, null);
+        } catch (Throwable t) { log("Double appui impossible : " + t.getClass().getSimpleName()); }
+    }
+
+    /** TikTok (ou TikTok Lite) : « Suivre » ou le coeur « J'aime », UNE seule fois, une fois le profil / la video charge. */
+    private long stepTikTok(Screen s) {
+        igTicks++;
+        igVisited = true;
+        setPhase(2);
+        intentLaunchedAt = 0L;
+        waitingIg = false;
+        long now = SystemClock.uptimeMillis();
+        if (igSince == 0L) igSince = now;
+        long age = now - igSince;
+        if (followDone || failedLink || abortTask || ttBack) return goBack();
+        if (s.has(UNAVAIL)) {
+            abortTask = true;
+            log("TikTok : profil / vidéo indisponible : tâche annulée (jamais « Le lien ne fonctionne pas »)");
+            return goBack();
+        }
+        int[] sc = screen();
+        boolean feed = false;
+        for (Item x : s.items) if (x.t.equals("pour toi") || x.t.equals("for you")) { feed = true; break; }
+        if (feed && age > 2500L) {
+            if (ttRelinks < 1) {
+                ttRelinks++;
+                ttBack = true;
+                log("TikTok : fil « Pour toi » au lieu de la cible : retour, le lien sera rouvert une seule fois");
+                return goBack();
+            }
+            followDone = true;
+            log("TikTok : la cible ne s'ouvre pas (2e fois) : la vérification décidera");
+            return goBack();
+        }
+        if (age > 45000L) {
+            abortTask = true;
+            log("TikTok illisible après 45 s : tâche annulée");
+            return goBack();
+        }
+        if (age >= 9000L) logSample("tiktok", s);
+        if (followClicked) {
+            // Une seule action. On laisse 1,5 a 2,5 s a TikTok pour l'afficher, puis retour (la vérification du site décide).
+            boolean done = curKind == 2 ? now - ttClickAt > 1500L : (s.has(FOLLOWED) || now - ttClickAt > 2500L);
+            if (done) {
+                followDone = true;
+                setPhase(3);
+                setStatus("TikTok : fait, retour à " + prefs.siteName() + "…");
+                return 300;
+            }
+            return 300;
+        }
+        if (curKind == 2) {
+            if (age < 3500L) { setStatus("TikTok : j'attends que la vidéo se charge…"); return 300; }
+            Item h = null;
+            for (Item x : s.items) {
+                if (!Rules.isTtLikeNode(x.t)) continue;
+                if (x.r.centerX() < sc[0] * 0.72f || x.r.centerY() < sc[1] * 0.28f || x.r.centerY() > sc[1] * 0.85f) continue;
+                if (h == null || x.r.top < h.r.top) h = x;
+            }
+            if (h != null) {
+                if (!igStable(h)) { setStatus("TikTok : j'attends que la vidéo arrête de bouger…"); return 250; }
+                click(h);
+                log("TikTok : J'aime (coeur)");
+            } else if (age >= 7000L) {
+                doubleTapForce(sc[0] * 0.5f, sc[1] * 0.42f);
+                log("TikTok : cœur introuvable, double appui sur la vidéo");
+            } else {
+                setStatus("TikTok : recherche du cœur…");
+                return 400;
+            }
+            followClicked = true;
+            ttClickAt = now;
+            setStatus("TikTok : J'aime");
+            return 800;
+        }
+        if (s.has(FOLLOWED)) {
+            followDone = true;
+            setPhase(3);
+            setStatus("TikTok : déjà suivi, retour à " + prefs.siteName() + "…");
+            return 300;
+        }
+        Item f = null;
+        for (Item x : s.items) {
+            if (!Rules.isTtFollowBtn(x.t) || x.r.top <= 0) continue;
+            if (x.r.width() < sc[0] * 0.2f) continue;           // le petit « + » de l'avatar dans le fil : jamais
+            if (f == null || x.r.width() > f.r.width()) f = x;
+        }
+        if (f != null) {
+            if (age < 2000L || !igStable(f)) { setStatus("TikTok : j'attends que le profil arrête de bouger…"); return 250; }
+            click(f);
+            followClicked = true;
+            ttClickAt = now;
+            setStatus("TikTok : Suivre" + (!taskHandle.isEmpty() ? " @" + taskHandle : ""));
+            return 800;
+        }
+        setStatus("TikTok : j'attends le profil…");
+        return 400;
+    }
 
     private int stabY = -1;
     private long stabSince;
@@ -2132,7 +2302,7 @@ public class TurboBotService extends AccessibilityService {
     private long stepElsewhere(String pkg, Screen s, boolean otherSite) {
         String bp = prefs.browserPkg();
         long now = SystemClock.uptimeMillis();
-        boolean returning = followDone || failedLink || abortTask;
+        boolean returning = followDone || failedLink || abortTask || ttBack;
         boolean browserPkg = Rules.isKnownBrowser(pkg);
         boolean igWeb = s.has(OPEN_IG) || s.has(IG_URL);
 
@@ -2202,7 +2372,7 @@ public class TurboBotService extends AccessibilityService {
             // Le navigateur / la PWA est ouvert mais sur une autre page
             return recoverSite(pkg, s, bp, now);
         }
-        if (now - lastLaunchAt > 8000 && !bp.isEmpty() && !Rules.isIg(pkg)) {
+        if (now - lastLaunchAt > 8000 && !bp.isEmpty() && !Rules.isSocial(pkg)) {
             // Autre appli au premier plan : on ouvre le site choisi
             lastLaunchAt = now;
             launchSiteApp(bp);
@@ -2527,7 +2697,7 @@ public class TurboBotService extends AccessibilityService {
                     AccessibilityNodeInfo r2 = getRootInActiveWindow();
                     String p2 = "";
                     if (r2 != null) { CharSequence c2 = r2.getPackageName(); p2 = c2 == null ? "" : c2.toString(); safeRecycle(r2); }
-                    if (!p2.isEmpty() && !p2.equals(prefs.browserPkg()) && !Rules.isIg(p2)) tapForce(sc[0] * 0.035f, sc[1] * 0.45f);
+                    if (!p2.isEmpty() && !p2.equals(prefs.browserPkg()) && !Rules.isSocial(p2)) tapForce(sc[0] * 0.035f, sc[1] * 0.45f);
                     } catch (Throwable t) { log("Retour (récentes) : erreur " + t.getClass().getSimpleName()); }
                 }
             }, 1100);
