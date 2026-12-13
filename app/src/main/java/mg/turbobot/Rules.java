@@ -73,6 +73,9 @@ final class Rules {
         if (t.startsWith("s'abonner sur instagram") || t.equals("s'abonner")) return 1;
         if (t.startsWith("liker sur instagram") || t.equals("liker")) return 2;
         if (t.startsWith("commenter sur instagram")) return 3;
+        // TurboAbonnes + TikTok : uniquement S'abonner et Liker (jamais Partager en story, profil, commentaire)
+        if (t.startsWith("s'abonner sur tiktok")) return 1;
+        if (t.startsWith("liker sur tiktok") || t.startsWith("aimer sur tiktok")) return 2;
         return 0;
     }
 
@@ -145,6 +148,7 @@ final class Rules {
     /** Nom d'un autre reseau (TikTok, YouTube, Max...) : ligne / tache que le robot ne prend JAMAIS. */
     static boolean isOtherNetwork(String t) {
         if (t == null || t.isEmpty() || t.contains("instagram")) return false;
+        if ("tt".equals(Rules.net) && t.contains("tiktok")) return false;      // reseau choisi = TikTok
         String net = "(tiktok|tik tok|youtube|facebook|twitter|telegram|snapchat|threads|spotify|pinterest|linkedin|twitch|discord|reddit|whatsapp|kick|vk|vkontakte|likee|kwai|soundcloud|deezer|max)";
         // « S'abonner sur TikTok », « Regarder sur YouTube » ou le nom du reseau seul ; pas « Récompense max »
         return t.matches("^" + net + "$") || t.matches("^.{0,40}\\b(sur|on|pour)\\s+" + net + "\\b.*$");

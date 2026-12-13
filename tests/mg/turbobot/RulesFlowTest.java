@@ -32,7 +32,7 @@ public class RulesFlowTest {
         ck("Turbo S'abonner", Rules.rowKind(n("S'abonner sur Instagram")) == 1);
         ck("Turbo Liker", Rules.rowKind(n("Liker sur Instagram")) == 2);
         ck("Turbo Commenter", Rules.rowKind(n("Commenter sur Instagram")) == 3);
-        ck("Turbo TikTok n'est pas une ligne connue", Rules.rowKind(n("S'abonner sur TikTok")) == 0 && Rules.isOtherNetwork(n("S'abonner sur TikTok")));
+        ck("Turbo TikTok : ligne connue mais autre reseau si Instagram choisi", Rules.rowKind(n("S'abonner sur TikTok")) == 1 && Rules.isOtherNetwork(n("S'abonner sur TikTok")));
         ck("Turbo YouTube refuse", Rules.isOtherNetwork(n("Regarder sur YouTube")));
         ck("Turbo Instagram jamais refuse", !Rules.isOtherNetwork(n("S'abonner sur Instagram")));
         ck("Récompense max n'est pas un reseau", !Rules.isOtherNetwork(n("Récompense max")));
@@ -84,6 +84,13 @@ public class RulesFlowTest {
         ck("TikTok : lien du choix n'est pas un autre reseau", !Rules.isOtherNetLink("www.tiktok.com/@abc") && Rules.isLinkText("www.tiktok.com/@abc"));
         Rules.net = "ig";
         ck("Instagram choisi : lien TikTok = autre reseau", Rules.isOtherNetLink("www.tiktok.com/@abc"));
+        // ---- TurboAbonnes + TikTok (1.9.1) ----
+        ck("Turbo : lignes TikTok", Rules.rowKind(n("S'abonner sur TikTok")) == 1 && Rules.rowKind(n("Liker sur TikTok")) == 2 && Rules.isTurboRow(n("S'abonner sur TikTok")));
+        ck("Turbo : jamais partage / profil", Rules.rowKind(n("Partager en story")) == 0 && Rules.rowKind(n("Profil")) == 0 && Rules.rowKind(n("Partager sur TikTok")) == 0);
+        Rules.net = "tt";
+        ck("Turbo TikTok choisi : TikTok n'est pas un autre reseau", !Rules.isOtherNetwork(n("S'abonner sur TikTok")) && Rules.isOtherNetwork(n("Regarder sur YouTube")));
+        Rules.net = "ig";
+        ck("Turbo Instagram choisi : TikTok = autre reseau", Rules.isOtherNetwork(n("S'abonner sur TikTok")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

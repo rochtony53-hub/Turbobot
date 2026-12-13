@@ -8,11 +8,16 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.PorterDuff;
+import android.graphics.Shader;
 import android.graphics.Path;
 import android.graphics.PathMeasure;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,6 +32,7 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.text.TextUtils;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -69,7 +75,7 @@ public class TurboBotService extends AccessibilityService {
     /** Etape en cours pour l'affichage (0 TACHE, 1 COMMENCER, 2 INSTAGRAM, 3 VERIFIER, 4 SUIVANTE ; -1 = arret). */
     static volatile int phase = -1;
     static volatile boolean prMode;
-    static final String[] PHASES = {"TÂCHE", "COMMENCER", "INSTAGRAM", "VÉRIFIER", "SUIVANTE"};
+    static final String[] PHASES = {"TÂCHE", "COMMENCER", "LIEN", "VÉRIFIER", "SUIVANTE"};
     private static final ArrayDeque<String> EVENTS = new ArrayDeque<>();
     private static final ArrayDeque<String> LOG = new ArrayDeque<>();
 
@@ -248,7 +254,7 @@ public class TurboBotService extends AccessibilityService {
             lastWatchdogAt = now;
         }
         log(paused ? "Pause" : "Reprise");
-        pushEvent(paused ? "⏸ En pause : touchez ▶ pour reprendre" : "▶ Reprise");
+        pushEvent(paused ? "En pause : touchez le bouton lecture pour reprendre" : "Reprise");
         hudRefresh(true);
     }
 
@@ -517,7 +523,9 @@ public class TurboBotService extends AccessibilityService {
             long sig = sigOf(pkg, s);
             if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; lastProgressAt = now; stuckLevel = 0; }
             // Reconnaissance STRICTE du site choisi : jamais de melange TurboAbonnes / PR.SOCIAL
-            boolean tabSw = Rules.isKnownBrowser(pkg) && s.has(TAB_SW);
+            // v1.9.1 : certains navigateurs ont une barre d'onglets permanente (puce « Fermer l'onglet … ») : ce n'est la grille d'onglets
+            // que si AUCUN texte de la page du site n'est lisible (la grille ne montre que des vignettes).
+            boolean tabSw = Rules.isKnownBrowser(pkg) && s.has(TAB_SW) && !s.has(pr ? PR_MARK : MARK);
             boolean hasT = pr ? s.has(T_STRICT) : s.has(T_ONLY), hasP = s.has(P_ONLY);   // PR : « abonne-toi » / « confirme ton » sont aussi ses textes
             boolean sameSite = pr ? hasP : hasT;
             boolean otherSite = pr ? hasT : hasP;
@@ -674,6 +682,7 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private long stepSite(Screen s) {
+        unknownTaskSince = 0L;
         returnTries = 0;
         returnCycles = 0;
         returnWait = 0;
@@ -746,7 +755,7 @@ public class TurboBotService extends AccessibilityService {
             if (nextSeenAt == 0L) nextSeenAt = now;
             long nw = nextWaitMs();
             if (now - nextSeenAt < nw) {
-                setStatus(pr ? "En vérification côté PR.SOCIAL ✓ tâche suivante…" : "Vérification validée, attente avant la tâche suivante…");
+                setStatus(pr ? "En vérification côté PR.SOCIAL, tâche suivante…" : "Vérification validée, attente avant la tâche suivante…");
                 return 500;
             }
             setStatus("Tâche suivante…");
@@ -961,6 +970,39 @@ public class TurboBotService extends AccessibilityService {
             return pr ? 600 : 1100;
         }
 
+        // 2c. PR.SOCIAL (v1.9.1) : on revient d'Instagram / TikTok, la fenetre « En cours » est fermee et la liste montre le bandeau
+        //     « Tâche en cours · Continuer » : on touche « Continuer » AVANT toute autre action, puis « Vérifier mon abonnement ».
+        if (pr && s.has(PR_BANNER) && !s.has(START) && !s.has(PR_SHEET)) {
+            Item cont = s.first(CONTINUE);
+            if (cont == null) {
+                for (Item x : s.items) {                       // repli : bouton lu dans le meme noeud que le bandeau (« ... continuer »)
+                    if (!x.t.isEmpty() && !x.edit && x.t.startsWith("continuer")) { cont = x; break; }
+                }
+            }
+            if (cont == null) {
+                Item ban = s.first(PR_BANNER);
+                if (ban != null && ban.r.top > 0 && now - lastBannerTapAt > 2500L) {
+                    lastBannerTapAt = now;
+                    int[] scb = screen();
+                    log("Bandeau « Tâche en cours » : « Continuer » touché par position");
+                    setStatus("Page actualisée : « Continuer » la tâche en cours");
+                    tap(scb[0] * 0.83f, ban.r.centerY());
+                    markAct(1500);
+                    return 1200;
+                }
+            } else {
+                idleTicks = 0;
+                noRowTicks = 0;
+                setPhase(followDone && igVisited ? 3 : 1);
+                setStatus("Retour : « Continuer » la tâche en cours");
+                if (!bannerLogged) { bannerLogged = true; log("Bandeau « Tâche en cours » : « Continuer »"); pushEvent("Continuer la tâche en cours"); }
+                clickWeb(cont);
+                return 1100;
+            }
+        } else if (!s.has(PR_BANNER)) {
+            bannerLogged = false;
+        }
+
         // 3a. Tache que le robot ne sait pas faire deja ouverte (partager en story / sur le profil...) :
         //     on l'annule proprement, en faisant defiler la fenetre jusqu'a « Annuler la tache » si besoin
         if (s.has(UNKSHEET) && s.kind() == 0) {
@@ -1047,6 +1089,22 @@ public class TurboBotService extends AccessibilityService {
             return 1500;
         }
 
+        // 4-pre. PR.SOCIAL (v1.9.1) : une tache attend sa verification (follow / like fait) mais le bandeau « Tâche en cours » n'est pas encore
+        //        affiche : on NE touche AUCUNE ligne (cela effacerait la tache en cours). On laisse 8 s, puis on actualise une fois.
+        if (!(pr && followDone && igVisited) || s.has(PR_BANNER)) awaitBannerSince = 0L;
+        if (pr && followDone && igVisited && !s.has(PR_BANNER) && !s.has(NOTASKS)) {
+            if (awaitBannerSince == 0L) awaitBannerSince = now;
+            long since = now - awaitBannerSince;
+            if (since < 8000L) { setStatus("Retour : attente du bandeau « Tâche en cours »…"); return 600; }
+            if (since < 30000L && now - lastRefreshAt > 9000L) {
+                lastRefreshAt = now;
+                log("Bandeau « Tâche en cours » absent : actualisation");
+                prRefresh();
+                return 2500;
+            }
+            if (since < 30000L) return 800;
+        }
+
         // 4. Liste : premiere tache connue (S'abonner / Liker ; PR.SOCIAL : Abonnement sur Instagram) visible
         Item best = null;
         String rowH = "";
@@ -1056,7 +1114,7 @@ public class TurboBotService extends AccessibilityService {
         } else {
             for (Item x : s.items) {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
-                if (Rules.rowKind(x.t) == 3 && !prefs.commentsOn()) continue;     // « Commenter » : seulement si des commentaires sont saisis
+                if (Rules.rowKind(x.t) == 3) continue;                            // v1.9.1 : jamais « Commenter » : seulement S'abonner et Liker
                 if (!rowIsInstagram(s, x)) continue;                              // TikTok, YouTube, Max... : jamais touchés
                 if (best == null || x.r.top < best.r.top) best = x;
             }
@@ -2434,6 +2492,15 @@ public class TurboBotService extends AccessibilityService {
             pushEvent("Ouverture de PR.SOCIAL (appli)");
             if (!bp.isEmpty() && !pkg.equals(bp)) { launchSiteApp(bp); return 1800; }
             // deja dans l'appli mais page inconnue : onglet Tâches
+            // v1.9.1 : tache en cours (fenetre ouverte) -> on ne touche PAS la barre du bas pendant 25 s : elle tombe sur « Annuler la tâche »
+            if ((followDone || igVisited) && pkg.equals(bp)) {
+                if (unknownTaskSince == 0L) unknownTaskSince = now;
+                if (now - unknownTaskSince < 25000L) {
+                    setStatus("Lecture de la page " + prefs.siteName() + "…");
+                    logSample("page inconnue", s);
+                    return 1200;
+                }
+            } else unknownTaskSince = 0L;
             Item tab = findTasksTab(s);
             if (tab != null) { clickWeb(tab); return 1500; }
             launchSiteApp(bp);
@@ -2549,6 +2616,9 @@ public class TurboBotService extends AccessibilityService {
     private String lastRowKey = "";
     private int rowTries;
     private int noTabTicks, tabScroll, tabSwRounds, igBacks;
+    private long unknownTaskSince, lastBannerTapAt;
+    private boolean bannerLogged;
+    private long awaitBannerSince;
     private long lastBackAt;
     private long lastRecoverAt, lastIgOpenAt;
 
@@ -3157,6 +3227,46 @@ public class TurboBotService extends AccessibilityService {
         return g;
     }
 
+    // ---- Style « argile 3D » dore du panneau flottant (v1.9.1) ----
+    private static final int GOLD_HI = 0xFFFFF3C0, GOLD = 0xFFFFC83D, GOLD_LO = 0xFFC98A12;
+    private final int[] hudStepState = {-1, -1, -1, -1, -1};
+
+    private GradientDrawable clay(int top, int bottom, int radiusDp, int stroke, int strokeDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top, bottom});
+        g.setCornerRadius(dp(radiusDp));
+        if (strokeDp > 0) g.setStroke(dp(strokeDp), stroke);
+        return g;
+    }
+
+    /** Panneau en argile : ombre portee en bas, corps degrade dore/brun, liseré dore, reflet clair. */
+    private Drawable clayPanel() {
+        GradientDrawable shadow = clay(0xFF080502, 0xFF080502, 16, 0, 0);
+        GradientDrawable body = clay(0xF2523E22, 0xF2180F07, 16, 0xFFE8B23A, 2);
+        GradientDrawable shine = new GradientDrawable();
+        shine.setColor(0);
+        shine.setCornerRadius(dp(14));
+        shine.setStroke(dp(1), 0x40FFF3C0);
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{shadow, body, shine});
+        ld.setLayerInset(0, 0, dp(3), 0, 0);
+        ld.setLayerInset(1, 0, 0, 0, dp(3));
+        ld.setLayerInset(2, dp(3), dp(3), dp(3), dp(6));
+        return ld;
+    }
+
+    /** Texte dore brillant (degrade vertical + leger relief). */
+    private void gold(TextView v) {
+        float h = v.getTextSize();
+        v.getPaint().setShader(new LinearGradient(0, 0, 0, h * 1.25f, new int[]{GOLD_HI, GOLD, GOLD_LO}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        v.setShadowLayer(dp(2), 0, dp(1), 0xB0000000);
+    }
+
+    private Drawable hudIcon(int res, int color, int sizeDp) {
+        Drawable d = getResources().getDrawable(res, null).mutate();
+        d.setColorFilter(color, PorterDuff.Mode.SRC_IN);
+        d.setBounds(0, 0, dp(sizeDp), dp(sizeDp));
+        return d;
+    }
+
     private TextView hudText(String t, float sp, int color, boolean bold) {
         TextView v = new TextView(this);
         v.setText(t);
@@ -3174,7 +3284,8 @@ public class TurboBotService extends AccessibilityService {
      */
     private final ArrayList<View> ctlViews = new ArrayList<>();
     private final ArrayList<Runnable> ctlActs = new ArrayList<>();
-    private TextView hudPauseTv, hudSpeedTv;
+    private ImageView hudPauseIv;
+    private TextView hudSpeedTv;
     private LinearLayout hudSpeedRow;
     private final TextView[] hudSpeedChips = new TextView[5];
 
@@ -3182,8 +3293,20 @@ public class TurboBotService extends AccessibilityService {
         TextView b = hudText(label, 12f, color, true);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
-        b.setBackground(rounded(0x33000000, 8, borderColor, 1));
+        b.setBackground(clay(0xFF45351F, 0xFF22180D, 8, borderColor, 1));
         b.setPadding(dp(8), 0, dp(8), 0);
+        ctlViews.add(b);
+        ctlActs.add(act);
+        return b;
+    }
+
+    private ImageView hudIconButton(int res, int color, int borderColor, Runnable act) {
+        ImageView b = new ImageView(this);
+        b.setImageResource(res);
+        b.setColorFilter(color, PorterDuff.Mode.SRC_IN);
+        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(7), dp(5), dp(7), dp(5));
+        b.setBackground(clay(0xFF45351F, 0xFF22180D, 8, borderColor, 1));
         ctlViews.add(b);
         ctlActs.add(act);
         return b;
@@ -3192,7 +3315,7 @@ public class TurboBotService extends AccessibilityService {
     private void showOverlay() {
         if (stopBtn != null) return;
         final WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-        hudAccent = pr ? 0xFFFF7A18 : 0xFF22E4FF;     // PR.SOCIAL : orange, TurboAbonnes : cyan
+        hudAccent = GOLD;     // v1.9.1 : panneau dore pour les deux sites
         ctlViews.clear();
         ctlActs.clear();
         try {
@@ -3215,12 +3338,13 @@ public class TurboBotService extends AccessibilityService {
             }
             if (!withHud) {
                 // Panneau desactive dans les parametres : seul le bouton rond ■ reste
-                TextView stop = hudText("■", 18f, 0xFFFF4D8D, true);
-                stop.setGravity(Gravity.CENTER);
-                GradientDrawable bg = new GradientDrawable();
+                ImageView stop = new ImageView(this);
+                stop.setImageResource(R.drawable.ic_hud_stop);
+                stop.setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
+                stop.setPadding(dp(13), dp(13), dp(13), dp(13));
+                GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFE8505F, 0xFF8A1626});
                 bg.setShape(GradientDrawable.OVAL);
-                bg.setColor(0xF20B1220);
-                bg.setStroke(dp(2), 0xFFFF2BD6);
+                bg.setStroke(dp(2), 0xFFFFC83D);
                 stop.setBackground(bg);
                 stop.setContentDescription("Arrêter TurboPR");
                 ctlViews.add(stop);
@@ -3318,34 +3442,45 @@ public class TurboBotService extends AccessibilityService {
     private View buildHudBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(10), dp(6), dp(10), dp(7));
-        box.setBackground(rounded(0xEB070B16, 14, hudAccent, 2));
+        java.util.Arrays.fill(hudStepState, -1);
+        box.setBackground(clayPanel());
+        box.setPadding(dp(11), dp(7), dp(11), dp(11));
 
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        hudMode = hudText(pr ? "PR.SOCIAL" : "TURBO", 11f, hudAccent, true);
+        hudMode = hudText(pr ? "PR.SOCIAL" : "TURBO", 11.5f, GOLD, true);
         hudMode.setLetterSpacing(0.12f);
+        gold(hudMode);
         View sp = new View(this);
-        hudCount = hudText("", 11f, 0xFFEAF2FF, true);
+        hudCount = hudText("", 11f, GOLD, true);
+        hudCount.setCompoundDrawables(hudIcon(R.drawable.ic_hud_check, 0xFF7DFFB8, 12), null, null, null);
+        hudCount.setCompoundDrawablePadding(dp(4));
+        gold(hudCount);
         top.addView(hudMode, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
         top.addView(hudCount, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        hudPauseTv = hudButton("II", 0xFFFFB020, 0xAAFFB020, new Runnable() { @Override public void run() { togglePause(); } });
-        hudSpeedTv = hudButton("×1", 0xFF22E4FF, 0xAA22E4FF, new Runnable() {
+        hudPauseIv = hudIconButton(R.drawable.ic_hud_pause, GOLD, 0xAAFFC83D, new Runnable() { @Override public void run() { togglePause(); } });
+        hudSpeedTv = hudButton("×1", GOLD, 0xAAFFC83D, new Runnable() {
             @Override public void run() {
                 if (hudSpeedRow != null) hudSpeedRow.setVisibility(hudSpeedRow.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
                 hudRefresh(true);
             }
         });
-        TextView stopTv = hudButton("■ ARRÊT", 0xFFFF4D8D, 0xFFFF2BD6, new Runnable() {
+        TextView stopTv = hudButton("ARRÊT", 0xFFFFFFFF, 0xFFFF6B7A, new Runnable() {
             @Override public void run() { stopInternal("arrêt manuel (bouton flottant)"); }
         });
+        stopTv.setBackground(clay(0xFFE04A5A, 0xFF8A1626, 8, 0xFFFFB3BB, 1));
+        stopTv.setCompoundDrawables(hudIcon(R.drawable.ic_hud_stop, 0xFFFFFFFF, 11), null, null, null);
+        stopTv.setCompoundDrawablePadding(dp(4));
         stopTv.setContentDescription("Arrêter TurboPR");
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26));
         bl.leftMargin = dp(6);
-        top.addView(hudPauseTv, bl);
+        LinearLayout.LayoutParams pbl = new LinearLayout.LayoutParams(dp(30), dp(26));
+        pbl.leftMargin = dp(6);
+        top.addView(hudPauseIv, pbl);
+        gold(hudSpeedTv);
         top.addView(hudSpeedTv, bl);
         top.addView(stopTv, bl);
         box.addView(top);
@@ -3355,10 +3490,10 @@ public class TurboBotService extends AccessibilityService {
         LinearLayout.LayoutParams slp0 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         slp0.topMargin = dp(4);
         for (int i = 0; i < 5; i++) {
-            TextView t = hudText(PHASES[i], 8.5f, 0xFF8FA0C0, true);
+            TextView t = hudText(PHASES[i], 8.5f, 0xFFB9A57A, true);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(3), 0, dp(3));
-            t.setBackground(rounded(0x221F2B4D, 8, 0, 0));
+            t.setBackground(clay(0xFF3A2D1B, 0xFF20170C, 8, 0, 0));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             lp.leftMargin = i == 0 ? 0 : dp(3);
             steps.addView(t, lp);
@@ -3374,7 +3509,7 @@ public class TurboBotService extends AccessibilityService {
         srl.topMargin = dp(5);
         for (int i = 0; i < 5; i++) {
             final int lv = i + 1;
-            TextView c = hudButton(Prefs.speedName(lv), 0xFF8FA0C0, 0x551F2B4D, new Runnable() {
+            TextView c = hudButton(Prefs.speedName(lv), 0xFFB9A57A, 0x55E8B23A, new Runnable() {
                 @Override public void run() { setSpeedLevel(lv); }
             });
             c.setTextSize(10f);
@@ -3387,10 +3522,11 @@ public class TurboBotService extends AccessibilityService {
         box.addView(hudSpeedRow, srl);
 
         hudMsg = hudText("", 13f, 0xFFFFFFFF, true);
+        gold(hudMsg);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         mlp.topMargin = dp(5);
         box.addView(hudMsg, mlp);
-        hudMsg2 = hudText("", 10.5f, 0xFF8FA0C0, false);
+        hudMsg2 = hudText("", 10.5f, 0xFFD9C79A, false);
         box.addView(hudMsg2);
         return box;
     }
@@ -3403,18 +3539,20 @@ public class TurboBotService extends AccessibilityService {
         lastHudAt = now;
         try {
             long sec = Math.max(0L, (SystemClock.elapsedRealtime() - sessionStartMs) / 1000);
-            hudCount.setText("✓ " + sessionDone + "   " + String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60));
+            hudCount.setText(sessionDone + "   " + String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60));
             int p = phase;
             for (int i = 0; i < 5; i++) {
                 TextView t = hudSteps[i];
-                GradientDrawable g = (GradientDrawable) t.getBackground();
-                if (i == p) { g.setColor(hudAccent); t.setTextColor(0xFF04121C); }
-                else if (i < p) { g.setColor(0x5519E68C); t.setTextColor(0xFF19E68C); }
-                else { g.setColor(0x221F2B4D); t.setTextColor(0xFF8FA0C0); }
+                int st = i == p ? 2 : i < p ? 1 : 0;
+                if (hudStepState[i] == st) continue;
+                hudStepState[i] = st;
+                if (st == 2) { t.setBackground(clay(0xFFFFE28A, 0xFFD99A1E, 8, 0xFFFFF3C0, 1)); t.setTextColor(0xFF2A1A00); }
+                else if (st == 1) { t.setBackground(clay(0xFF3C7A57, 0xFF1F4B34, 8, 0, 0)); t.setTextColor(0xFF9CFFCB); }
+                else { t.setBackground(clay(0xFF3A2D1B, 0xFF20170C, 8, 0, 0)); t.setTextColor(0xFFB9A57A); }
             }
-            if (hudPauseTv != null) {
-                hudPauseTv.setText(paused ? "▶" : "II");
-                hudPauseTv.setTextColor(paused ? 0xFF19E68C : 0xFFFFB020);
+            if (hudPauseIv != null) {
+                hudPauseIv.setImageResource(paused ? R.drawable.ic_hud_play : R.drawable.ic_hud_pause);
+                hudPauseIv.setColorFilter(paused ? 0xFF7DFFB8 : GOLD, PorterDuff.Mode.SRC_IN);
             }
             if (hudSpeedTv != null) hudSpeedTv.setText("×" + Prefs.speedFactor(prefs.speed()));
             int curSp = prefs.speed();
@@ -3422,11 +3560,11 @@ public class TurboBotService extends AccessibilityService {
                 TextView c = hudSpeedChips[i];
                 if (c == null) continue;
                 boolean on = i + 1 == curSp;
-                c.setTextColor(on ? 0xFF04121C : 0xFF8FA0C0);
-                ((GradientDrawable) c.getBackground()).setColor(on ? hudAccent : 0x33000000);
+                c.setTextColor(on ? 0xFF2A1A00 : 0xFFB9A57A);
+                ((GradientDrawable) c.getBackground()).setColors(on ? new int[]{0xFFFFE28A, 0xFFD99A1E} : new int[]{0xFF45351F, 0xFF22180D});
             }
             String[] ev = recentEvents();
-            hudMsg.setText(paused ? "⏸ En pause" : ev.length > 0 ? ev[0] : status);
+            hudMsg.setText(paused ? "En pause" : ev.length > 0 ? ev[0] : status);
             hudMsg2.setText(ev.length > 1 ? ev[1] : "");
         } catch (Throwable ignored) { }
     }
@@ -3661,11 +3799,14 @@ public class TurboBotService extends AccessibilityService {
 
     /** La ligne est-elle une tache Instagram ? Texte avec « instagram », sinon on regarde la meme carte : un autre reseau = refus. */
     private boolean rowIsInstagram(Screen s, Item x) {
-        if (x.t.contains("instagram")) return true;
+        final String want = "tt".equals(prefs.net()) ? "tiktok" : "instagram";       // un seul reseau a la fois (choix dans l'appli)
+        final String other = "tt".equals(prefs.net()) ? "instagram" : "tiktok";
+        if (x.t.contains(want)) return true;
+        if (x.t.contains(other)) return false;
         int band = Math.max(150, x.r.height() * 3);
         for (Item y : s.items) {
             if (y == x || y.t.isEmpty() || Math.abs(y.r.centerY() - x.r.centerY()) > band) continue;
-            if (y.t.contains("instagram")) return true;
+            if (y.t.contains(want)) return true;
         }
         for (Item y : s.items) {
             if (y == x || y.t.isEmpty() || Math.abs(y.r.centerY() - x.r.centerY()) > band) continue;

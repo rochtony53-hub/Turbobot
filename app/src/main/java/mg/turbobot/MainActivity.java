@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        modeTurbo = modeTile("TURBO", "bientôt disponible", Prefs.SITE_TURBO);
+        modeTurbo = modeTile("TURBO", "TurboAbonnes", Prefs.SITE_TURBO);
         modePr = modeTile("PR.SOCIAL", "pr.social", Prefs.SITE_PR);
         LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, WRAP, 1f);
         a.rightMargin = dp(6);
@@ -310,10 +310,6 @@ public class MainActivity extends Activity {
         t.addView(b);
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (Prefs.SITE_TURBO.equals(site)) {
-                    toast("TurboAbonnes : bientôt disponible");
-                    return;
-                }
                 if (TurboBotService.isRunning()) {
                     toast("Désactivez d'abord la tâche pour changer de site");
                     return;
@@ -358,7 +354,6 @@ public class MainActivity extends Activity {
             t.setElevation(0f);
         }
         t.setAlpha(locked && !selected ? 0.45f : 1f);
-        if (c1 == c(R.color.cyan)) t.setAlpha(0.4f);      // TURBO : bientôt disponible
     }
 
     /** Zone centrale : gros bouton POWER. */
@@ -570,7 +565,7 @@ public class MainActivity extends Activity {
         swl.leftMargin = dp(10);
         hrow.addView(sw, swl);
         hud.addView(hrow);
-        hud.addView(text("Tout est dans le panneau : II pause, ×N vitesse (Prudent à Ultra Pro, en direct) et ■ ARRÊT. Glissez le panneau où vous voulez ; il s'écarte seul s'il gêne un appui du robot.", 11, R.color.muted, false));
+        hud.addView(text("Tout est dans le panneau : pause, ×N vitesse (Prudent à Ultra Pro, en direct) et ARRÊT. Glissez le panneau où vous voulez ; il s'écarte seul s'il gêne un appui du robot.", 11, R.color.muted, false));
         LinearLayout crow = new LinearLayout(this);
         crow.setOrientation(LinearLayout.HORIZONTAL);
         crow.setGravity(Gravity.CENTER_VERTICAL);
