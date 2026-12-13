@@ -354,8 +354,8 @@ public class TurboBotService extends AccessibilityService {
         stableCount = 0;
         actPending = false;
         recentsUntil = 0L;
-        sessionDone = 0;
-        sessionStartMs = SystemClock.elapsedRealtime();
+        if (!autoRestarting) { sessionDone = 0; sessionStartMs = SystemClock.elapsedRealtime(); }
+        autoRestarting = false;
         showOverlay();
         status = "Démarrage…";
         paused = false;
@@ -363,6 +363,28 @@ public class TurboBotService extends AccessibilityService {
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, 800);
         return true;
+    }
+
+    // v1.9.1 : arrets « de parcours » (page introuvable, gestes refuses, erreurs internes) -> le robot se relance seul au lieu de quitter.
+    private boolean autoRestarting;
+    private final ArrayList<Long> restartTimes = new ArrayList<>();
+
+    private void scheduleAutoRestart(String why) {
+        if (handler == null || why == null) return;
+        boolean recoverable = why.startsWith("trop d'erreurs") || why.startsWith("gestes refusés") || why.startsWith("impossible de revenir");
+        if (!recoverable) return;
+        long now = SystemClock.elapsedRealtime();
+        for (int i = restartTimes.size() - 1; i >= 0; i--) if (now - restartTimes.get(i) > 1800000L) restartTimes.remove(i);
+        if (restartTimes.size() >= 4) { log("Relance automatique : 4 essais en 30 min, le robot reste arrêté"); return; }
+        restartTimes.add(now);
+        log("Relance automatique dans 20 s (" + restartTimes.size() + "/4) après : " + why);
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (running) return;
+                autoRestarting = true;
+                if (!startInternal()) autoRestarting = false;
+            }
+        }, 20000L);
     }
 
     private void stopInternal(String why) {
@@ -395,6 +417,7 @@ public class TurboBotService extends AccessibilityService {
         if (was) {
             status = "Arrêté : " + why;
             log("Tâche arrêtée : " + why);
+            scheduleAutoRestart(why);
         }
     }
 
@@ -3240,8 +3263,8 @@ public class TurboBotService extends AccessibilityService {
 
     /** Panneau en argile : ombre portee en bas, corps degrade dore/brun, liseré dore, reflet clair. */
     private Drawable clayPanel() {
-        GradientDrawable shadow = clay(0xFF080502, 0xFF080502, 16, 0, 0);
-        GradientDrawable body = clay(0xF2523E22, 0xF2180F07, 16, 0xFFE8B23A, 2);
+        GradientDrawable shadow = clay(0xFF000000, 0xFF000000, 16, 0, 0);
+        GradientDrawable body = clay(0xF52A2A2A, 0xF5000000, 16, 0xFFE8B23A, 2);
         GradientDrawable shine = new GradientDrawable();
         shine.setColor(0);
         shine.setCornerRadius(dp(14));
@@ -3293,7 +3316,7 @@ public class TurboBotService extends AccessibilityService {
         TextView b = hudText(label, 12f, color, true);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
-        b.setBackground(clay(0xFF45351F, 0xFF22180D, 8, borderColor, 1));
+        b.setBackground(clay(0xFF343434, 0xFF121212, 8, borderColor, 1));
         b.setPadding(dp(8), 0, dp(8), 0);
         ctlViews.add(b);
         ctlActs.add(act);
@@ -3306,7 +3329,7 @@ public class TurboBotService extends AccessibilityService {
         b.setColorFilter(color, PorterDuff.Mode.SRC_IN);
         b.setScaleType(ImageView.ScaleType.FIT_CENTER);
         b.setPadding(dp(7), dp(5), dp(7), dp(5));
-        b.setBackground(clay(0xFF45351F, 0xFF22180D, 8, borderColor, 1));
+        b.setBackground(clay(0xFF343434, 0xFF121212, 8, borderColor, 1));
         ctlViews.add(b);
         ctlActs.add(act);
         return b;
@@ -3490,10 +3513,10 @@ public class TurboBotService extends AccessibilityService {
         LinearLayout.LayoutParams slp0 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         slp0.topMargin = dp(4);
         for (int i = 0; i < 5; i++) {
-            TextView t = hudText(PHASES[i], 8.5f, 0xFFB9A57A, true);
+            TextView t = hudText(PHASES[i], 8.5f, 0xFFC9B98F, true);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(3), 0, dp(3));
-            t.setBackground(clay(0xFF3A2D1B, 0xFF20170C, 8, 0, 0));
+            t.setBackground(clay(0xFF2E2E2E, 0xFF111111, 8, 0, 0));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             lp.leftMargin = i == 0 ? 0 : dp(3);
             steps.addView(t, lp);
@@ -3509,7 +3532,7 @@ public class TurboBotService extends AccessibilityService {
         srl.topMargin = dp(5);
         for (int i = 0; i < 5; i++) {
             final int lv = i + 1;
-            TextView c = hudButton(Prefs.speedName(lv), 0xFFB9A57A, 0x55E8B23A, new Runnable() {
+            TextView c = hudButton(Prefs.speedName(lv), 0xFFC9B98F, 0x55E8B23A, new Runnable() {
                 @Override public void run() { setSpeedLevel(lv); }
             });
             c.setTextSize(10f);
@@ -3548,7 +3571,7 @@ public class TurboBotService extends AccessibilityService {
                 hudStepState[i] = st;
                 if (st == 2) { t.setBackground(clay(0xFFFFE28A, 0xFFD99A1E, 8, 0xFFFFF3C0, 1)); t.setTextColor(0xFF2A1A00); }
                 else if (st == 1) { t.setBackground(clay(0xFF3C7A57, 0xFF1F4B34, 8, 0, 0)); t.setTextColor(0xFF9CFFCB); }
-                else { t.setBackground(clay(0xFF3A2D1B, 0xFF20170C, 8, 0, 0)); t.setTextColor(0xFFB9A57A); }
+                else { t.setBackground(clay(0xFF2E2E2E, 0xFF111111, 8, 0, 0)); t.setTextColor(0xFFC9B98F); }
             }
             if (hudPauseIv != null) {
                 hudPauseIv.setImageResource(paused ? R.drawable.ic_hud_play : R.drawable.ic_hud_pause);
@@ -3560,8 +3583,8 @@ public class TurboBotService extends AccessibilityService {
                 TextView c = hudSpeedChips[i];
                 if (c == null) continue;
                 boolean on = i + 1 == curSp;
-                c.setTextColor(on ? 0xFF2A1A00 : 0xFFB9A57A);
-                ((GradientDrawable) c.getBackground()).setColors(on ? new int[]{0xFFFFE28A, 0xFFD99A1E} : new int[]{0xFF45351F, 0xFF22180D});
+                c.setTextColor(on ? 0xFF2A1A00 : 0xFFC9B98F);
+                ((GradientDrawable) c.getBackground()).setColors(on ? new int[]{0xFFFFE28A, 0xFFD99A1E} : new int[]{0xFF343434, 0xFF121212});
             }
             String[] ev = recentEvents();
             hudMsg.setText(paused ? "En pause" : ev.length > 0 ? ev[0] : status);
