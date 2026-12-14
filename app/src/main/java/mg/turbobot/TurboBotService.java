@@ -356,6 +356,7 @@ public class TurboBotService extends AccessibilityService {
         recentsUntil = 0L;
         if (!autoRestarting) { sessionDone = 0; sessionStartMs = SystemClock.elapsedRealtime(); }
         autoRestarting = false;
+        ttLikesHidden = false;
         showOverlay();
         status = "Démarrage…";
         paused = false;
@@ -422,6 +423,8 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private void resetTask() {
+        restartTries = 0;
+        abandonSwipes = 0;
         ttBack = false;
         ttRelinks = 0;
         ttClickAt = 0L;
@@ -823,6 +826,23 @@ public class TurboBotService extends AccessibilityService {
             if (pAdd != null || pSend != null || pAtt != null) return stepProof(s, pAdd, pSend, pAtt);
         }
 
+        // 1d. v1.9.1 : tache devenue inactive (« Cette tâche n'est plus active » + « Recommencer ») : on la recommence, 3 fois au plus, puis on la quitte
+        if (s.first(START) == null) {
+            Item rs = s.first(RESTART);
+            if (rs != null) {
+                restartTries++;
+                if (restartTries > 3) return abandonTask(s, "tâche inactive après 3 « Recommencer »");
+                setStatus("Tâche inactive : « Recommencer » (essai " + restartTries + "/3)");
+                log("Tâche inactive : « Recommencer » (" + restartTries + "/3)");
+                pushEvent("Recommencer la tâche");
+                softReset();
+                clickWeb(rs);
+                if (guardBlocked) { restartTries--; return 500; }
+                markAct(3000);
+                return 1200;
+            }
+        }
+
         // 2. Fenetre "En cours" (bouton Verifier present)
         it = s.first(VERIFY);
         if (it != null) {
@@ -851,6 +871,20 @@ public class TurboBotService extends AccessibilityService {
             if (curKind == 0) return cancelTask(s, "tâche inconnue");
             if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
             grabReward(s);
+            if (pr && s.has(LIKES_HIDDEN)) {
+                if (!ttLikesHidden) { ttLikesHidden = true; log("PR.SOCIAL : vos J'aime TikTok sont masqués (Profil → Paramètres → Confidentialité → Vidéos aimées → Tout le monde)"); pushEvent("J'aime TikTok masqués"); }
+            }
+            // « Revérifier » (apres un echec) : le lien n'est plus affiche, on ne rouvre PAS TikTok : on revérifie 3 fois puis on quitte la tâche
+            if (!followDone && Rules.isRecheck(it.t) && !s.has(LINK)) {
+                verifyTries++;
+                if (verifyTries > (ttLikesHidden ? 2 : 3)) return abandonTask(s, ttLikesHidden ? "J'aime TikTok masqués : vérification impossible" : "vérification sans résultat après 3 essais");
+                setStatus("Revérifier (essai " + verifyTries + "/3)");
+                verifyWakes = 0;
+                clickWeb(it);
+                if (guardBlocked) { verifyTries--; return 500; }
+                markAct(8000);
+                return 500;
+            }
             if (followDone && !igVisited) {
                 followDone = false;
                 log("Vérifier ignoré : Instagram pas encore ouvert pour cette tâche");
@@ -868,8 +902,8 @@ public class TurboBotService extends AccessibilityService {
                 }
                 if (prefs.testMode()) { stopInternal("mode test : prêt à vérifier, rien envoyé"); return 1000; }
                 verifyTries++;
-                if (verifyTries > 4) return cancelTask(s, "vérification sans résultat après 4 essais");
-                setStatus("Vérification… (essai " + verifyTries + "/4)");
+                if (verifyTries > 3) return abandonTask(s, ttLikesHidden ? "J'aime TikTok masqués : vérification impossible" : "vérification sans résultat après 3 essais");
+                setStatus("Vérification… (essai " + verifyTries + "/3)");
                 verifyWakes = 0;
                 clickWeb(it);
                 if (guardBlocked) { verifyTries--; return 500; }   // bouton deplace / page zoomee : on relit sans compter l'essai
@@ -1115,7 +1149,7 @@ public class TurboBotService extends AccessibilityService {
         // 4-pre. PR.SOCIAL (v1.9.1) : une tache attend sa verification (follow / like fait) mais le bandeau « Tâche en cours » n'est pas encore
         //        affiche : on NE touche AUCUNE ligne (cela effacerait la tache en cours). On laisse 8 s, puis on actualise une fois.
         if (!(pr && followDone && igVisited) || s.has(PR_BANNER)) awaitBannerSince = 0L;
-        if (pr && followDone && igVisited && !s.has(PR_BANNER) && !s.has(NOTASKS)) {
+        if (pr && followDone && igVisited && !s.has(PR_BANNER) && !s.has(NOTASKS) && !s.has(VERIFY) && !s.has(RESTART)) {
             if (awaitBannerSince == 0L) awaitBannerSince = now;
             long since = now - awaitBannerSince;
             if (since < 8000L) { setStatus("Retour : attente du bandeau « Tâche en cours »…"); return 600; }
@@ -1313,16 +1347,8 @@ public class TurboBotService extends AccessibilityService {
     private int softRetries, stuckLevel;
     private long lastStuckAt;
 
-    /**
-     * On n'annule JAMAIS une tache connue : on refait le cycle (lien -> Instagram -> verifier).
-     * Seule une tache inconnue est annulee ; derniere extremite apres 3 reprises complètes.
-     */
-    private long cancelTask(Screen s, String why) {
-        autoDump("annulation / reprise : " + why);
-        if (curKind == 0 || softRetries >= 3) return hardCancel(s, why);
-        softRetries++;
-        log("Reprise de la tâche (" + softRetries + "/3) : " + why);
-        pushEvent("Reprise : " + why);
+    /** Remet a zero l'etat de la tache en cours (sans toucher au site) pour la refaire depuis le debut. */
+    private void softReset() {
         followDone = false;
         igVisited = false;
         taskStarted = false;
@@ -1346,10 +1372,45 @@ public class TurboBotService extends AccessibilityService {
         igSince = 0L;
         intent = 0;
         setPhase(1);
+    }
+
+    /**
+     * On n'annule JAMAIS une tache connue : on refait le cycle (lien -> Instagram -> verifier).
+     * Seule une tache inconnue est annulee ; derniere extremite apres 3 reprises complètes.
+     */
+    private long cancelTask(Screen s, String why) {
+        autoDump("annulation / reprise : " + why);
+        if (curKind == 0 || softRetries >= 3) return hardCancel(s, why);
+        softRetries++;
+        log("Reprise de la tâche (" + softRetries + "/3) : " + why);
+        pushEvent("Reprise : " + why);
+        softReset();
+        setPhase(1);
         return 1500;
     }
 
     /** Annule proprement la tache : "Annuler la tache" puis "Oui, l'annuler". */
+    /** Quitte une tache qui ne passe pas (apres 3 essais) : « Annuler la tâche » (confirmation geree), sinon fermeture (X) et on l'ecarte. */
+    private long abandonTask(Screen s, String why) {
+        if (s.first(CANCEL) != null) return hardCancel(s, why);
+        if (abandonSwipes < 4) {
+            abandonSwipes++;
+            setStatus("Abandon : recherche de « Annuler la tâche »…");
+            int[] sc = screen();
+            swipe(sc[0] * 0.5f, sc[1] * 0.80f, sc[0] * 0.5f, sc[1] * 0.50f);
+            return 800;
+        }
+        String ph = prSheetHandle(s);
+        String hk = !taskHandle.isEmpty() ? taskHandle : (!ph.isEmpty() ? ph : rowKeyL);
+        if (!hk.isEmpty()) skipHandles.add(hk);
+        log("Abandon de la tâche (fermeture X) : " + why);
+        pushEvent("Abandon : " + why);
+        prefs.statAdd(Prefs.ST_CANCEL);
+        resetTask();
+        closeSheet(s);
+        return 1200;
+    }
+
     private long hardCancel(Screen s, String why) {
         log("Annulation de la tâche : " + why);
         pushEvent("Annulation : " + why);
@@ -1697,6 +1758,7 @@ public class TurboBotService extends AccessibilityService {
         for (Item x : s.items) {
             if (!Rules.isPrRowTitle(x.t)) continue;
             if (!Rules.rowNet(x.t).equals(prefs.net())) continue;      // un seul reseau a la fois (choix dans l'appli)
+            if (ttLikesHidden && x.t.contains("j'aime") && x.t.contains("tiktok")) continue;   // J'aime masqués : verification impossible
             if (x.r.top <= sc[1] * 0.10f || x.r.centerY() > sc[1] * 0.86f) continue;
             boolean places = Rules.isPrPlaces(x.t);
             String h = "";
@@ -1801,6 +1863,7 @@ public class TurboBotService extends AccessibilityService {
         long now = SystemClock.uptimeMillis();
         if (igSince == 0L) igSince = now;
         long age = now - igSince;
+        if (followDone && needProof && !shotTaken && !failedLink && !abortTask && !ttBack) return stepShot();     // PR.SOCIAL TikTok : capture du profil suivi
         if (followDone || failedLink || abortTask || ttBack) return goBack();
         if (s.has(UNAVAIL)) {
             abortTask = true;
@@ -2124,7 +2187,7 @@ public class TurboBotService extends AccessibilityService {
             shotPhase = 1;
             shotAt = now;
             setOverlayHidden(true);
-            setStatus("Capture d'écran dans Instagram…");
+            setStatus("Capture d'écran…");
             return 700;
         }
         if (shotPhase == 1) {
@@ -2640,6 +2703,8 @@ public class TurboBotService extends AccessibilityService {
     private int rowTries;
     private int noTabTicks, tabScroll, tabSwRounds, igBacks;
     private long unknownTaskSince, lastBannerTapAt;
+    private int restartTries, abandonSwipes;
+    private boolean ttLikesHidden;
     private boolean bannerLogged;
     private long awaitBannerSince;
     private long lastBackAt;
@@ -2819,6 +2884,8 @@ public class TurboBotService extends AccessibilityService {
     private interface Pred { boolean ok(String t); }
 
     private static final Pred NEXT = new Pred() { public boolean ok(String t) { return Rules.isNext(t); } };
+    private static final Pred RESTART = new Pred() { public boolean ok(String t) { return Rules.isRestartBtn(t); } };
+    private static final Pred LIKES_HIDDEN = new Pred() { public boolean ok(String t) { return Rules.isLikesHidden(t); } };
     private static final Pred VERIFY = new Pred() { public boolean ok(String t) { return Rules.isVerify(t); } };
     private static final Pred WAITBTN = new Pred() { public boolean ok(String t) { return Rules.isWaitBtn(t); } };
     private static final Pred EXAMINE = new Pred() { public boolean ok(String t) { return Rules.isExamine(t); } };
@@ -3513,7 +3580,7 @@ public class TurboBotService extends AccessibilityService {
         LinearLayout.LayoutParams slp0 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         slp0.topMargin = dp(4);
         for (int i = 0; i < 5; i++) {
-            TextView t = hudText(PHASES[i], 8.5f, 0xFFC9B98F, true);
+            TextView t = hudText(PHASES[i], 8.5f, 0xFFFF9A3D, true);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(3), 0, dp(3));
             t.setBackground(clay(0xFF2E2E2E, 0xFF111111, 8, 0, 0));
@@ -3569,9 +3636,9 @@ public class TurboBotService extends AccessibilityService {
                 int st = i == p ? 2 : i < p ? 1 : 0;
                 if (hudStepState[i] == st) continue;
                 hudStepState[i] = st;
-                if (st == 2) { t.setBackground(clay(0xFFFFE28A, 0xFFD99A1E, 8, 0xFFFFF3C0, 1)); t.setTextColor(0xFF2A1A00); }
-                else if (st == 1) { t.setBackground(clay(0xFF3C7A57, 0xFF1F4B34, 8, 0, 0)); t.setTextColor(0xFF9CFFCB); }
-                else { t.setBackground(clay(0xFF2E2E2E, 0xFF111111, 8, 0, 0)); t.setTextColor(0xFFC9B98F); }
+                if (st == 2) { t.setBackground(clay(0xFF5BE38F, 0xFF1E9E52, 8, 0xFFB6FFD3, 1)); t.setTextColor(0xFF04260F); }      // etape en cours : remplie VERTE
+                else if (st == 1) { t.setBackground(clay(0xFFFFA24A, 0xFFD9560C, 8, 0, 0)); t.setTextColor(0xFF2A1200); }          // faite : orange
+                else { t.setBackground(clay(0xFF2E2E2E, 0xFF111111, 8, 0xFFFF8A2A, 1)); t.setTextColor(0xFFFF9A3D); }             // a venir : texte orange
             }
             if (hudPauseIv != null) {
                 hudPauseIv.setImageResource(paused ? R.drawable.ic_hud_play : R.drawable.ic_hud_pause);

@@ -91,6 +91,11 @@ public class RulesFlowTest {
         ck("Turbo TikTok choisi : TikTok n'est pas un autre reseau", !Rules.isOtherNetwork(n("S'abonner sur TikTok")) && Rules.isOtherNetwork(n("Regarder sur YouTube")));
         Rules.net = "ig";
         ck("Turbo Instagram choisi : TikTok = autre reseau", Rules.isOtherNetwork(n("S'abonner sur TikTok")));
+        // ---- PR.SOCIAL : Recommencer / Revérifier / J'aime masqués (1.9.3) ----
+        ck("Recommencer reconnu, pas Commencer", Rules.isRestartBtn(n("Recommencer")) && !Rules.isStart(n("Recommencer")) && !Rules.isRestartBtn(n("Commencer · $0.001")));
+        ck("Tâche inactive", Rules.isTaskInactive(n("Cette tâche n’est plus active")));
+        ck("Revérifier", Rules.isRecheck(n("Revérifier")) && Rules.isVerify(n("Revérifier")) && Rules.isVerify(n("Vérifier mon J’aime")));
+        ck("J'aime masqués", Rules.isLikesHidden(n("Vos J’aime sur TikTok sont masqués")) && !Rules.isLikesHidden(n("J’aime sur TikTok")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

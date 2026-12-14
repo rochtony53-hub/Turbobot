@@ -47,6 +47,13 @@ final class Rules {
     /** Instagram : « Examinez ce compte avant de le suivre » (fenetre avec un gros bouton « Suivre »). */
     static boolean isExamine(String t) { return t.startsWith("examinez ce compte") || t.startsWith("review this account"); }
 
+    /** PR.SOCIAL : bouton « Recommencer » d'une tache devenue inactive (« Cette tâche n'est plus active »). */
+    static boolean isRestartBtn(String t) { return t.equals("recommencer") || t.startsWith("recommencer ") || t.equals("restart") || t.equals("try again"); }
+    static boolean isTaskInactive(String t) { return t.startsWith("cette tâche n'est plus active") || t.startsWith("cette tache n'est plus active") || t.contains("n'est plus active"); }
+    /** PR.SOCIAL : « Vos J'aime sur TikTok sont masqués » (la verification d'un like est impossible tant que le compte les cache). */
+    static boolean isLikesHidden(String t) { return t.contains("sont masqués") && (t.contains("tiktok") || t.contains("j'aime")) || t.startsWith("vos j'aime sur tiktok"); }
+    /** Bouton de nouvelle verification (apres un echec). */
+    static boolean isRecheck(String t) { return t.equals("revérifier") || t.equals("reverifier") || t.equals("re-vérifier") || t.equals("vérifier à nouveau") || t.equals("verifier a nouveau"); }
     static boolean isNext(String t) { return t.startsWith("tâche suivante") || t.startsWith("tache suivante"); }
     static boolean isVerify(String t) {
         return ((t.startsWith("vérifier mon") || t.startsWith("verifier mon") || t.startsWith("consultez mon")
