@@ -423,6 +423,8 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private void resetTask() {
+        clipStage = 0;
+        clipFull = "";
         restartTries = 0;
         abandonSwipes = 0;
         ttBack = false;
@@ -1270,8 +1272,15 @@ public class TurboBotService extends AccessibilityService {
                 noTabTicks = 0;
                 if (now - lastTabAt > 3500) {
                     lastTabAt = now;
+                    tabTries++;
                     setStatus("Retour à l'onglet Tâches…");
-                    clickWeb(tab);
+                    if (tabTries % 3 == 0) {
+                        // v1.9.5 : l'appui sur le libelle ne change pas de page : on touche l'ICONE, au-dessus du libelle
+                        int[] sci = screen();
+                        log("Onglet Tâches : appui sur l'icône (essai " + tabTries + ")");
+                        tapForce(tab.r.centerX(), tab.r.centerY() - sci[1] * 0.028f);
+                        markAct(1500);
+                    } else clickWeb(tab);
                 }
                 return 1200;
             }
@@ -1294,6 +1303,7 @@ public class TurboBotService extends AccessibilityService {
             return 1500;
         }
         noTabTicks = 0;
+        tabTries = 0;
 
         // 4c. Turbo : la fenetre de la tache est ouverte (Commencer touche) mais Chrome ne l'expose pas encore.
         //     On NE fait JAMAIS defiler la liste derriere : un appui neutre sur du texte de la fenetre reveille l'arbre, puis on relit.
@@ -1350,6 +1360,8 @@ public class TurboBotService extends AccessibilityService {
 
     /** Remet a zero l'etat de la tache en cours (sans toucher au site) pour la refaire depuis le debut. */
     private void softReset() {
+        clipStage = 0;
+        clipFull = "";
         followDone = false;
         igVisited = false;
         taskStarted = false;
@@ -1492,6 +1504,44 @@ public class TurboBotService extends AccessibilityService {
         if (badLinks.contains(link.t)) return cancelTask(s, "lien déjà reconnu inutilisable");
         if (linkSeenAt == 0L) { linkSeenAt = now; return 800; }   // laisse la fenetre se stabiliser
         if (now - linkSeenAt < 800) return 400;
+        // v1.9.5 : lien AFFICHE tronque (« instagram.com/p/Dg5jnJ… », « vt.tiktok.com/ZSGB... ») : on touche « Copier » puis on lit le lien COMPLET
+        {
+            String rawL = link.raw == null ? "" : link.raw;
+            boolean trunc = rawL.contains("\u2026") || rawL.trim().endsWith("...");
+            if (trunc && clipFull.isEmpty() && clipStage < 2) {
+                if (clipStage == 0) {
+                    clipStage = 1;
+                    Item cp = s.first(COPY);
+                    if (cp == null && pr) {
+                        int[] scc = screen();
+                        for (Item x : s.items) {          // PR.SOCIAL : icone « copier » sans texte, a droite de la ligne du lien
+                            if (!x.t.isEmpty() || x.clk == null) continue;
+                            if (x.r.centerX() < scc[0] * 0.85f || Math.abs(x.r.centerY() - link.r.centerY()) > link.r.height()) continue;
+                            cp = x; break;
+                        }
+                    }
+                    if (cp != null) {
+                        log("Lien tronqué : « Copier » pour lire le lien complet");
+                        clickWeb(cp);
+                        markAct(1200);
+                        return 900;
+                    }
+                    clipStage = 2;
+                } else {
+                    clipStage = 2;
+                    String cl = readClipLink();
+                    if (!cl.isEmpty()) { clipFull = cl; log("Lien complet lu : " + Rules.clip(cl, 50)); }
+                    else log("Lien complet illisible (presse-papiers refusé par Android) : on touche le lien");
+                }
+            }
+        }
+        Item linkFull = link;
+        if (!clipFull.isEmpty()) {
+            linkFull = new Item();
+            linkFull.raw = clipFull;
+            linkFull.t = Rules.norm(clipFull);
+            linkFull.r.set(link.r);
+        }
         // Methode 1 (la plus fiable) : ouvrir le lien directement dans l'appli Instagram, sans taper l'icone.
         // Deux essais au maximum ; ensuite on retombe sur les taps (icone, lien...).
         if (intentLaunchedAt != 0L && now - intentLaunchedAt > 3500) {
@@ -1502,7 +1552,7 @@ public class TurboBotService extends AccessibilityService {
         }
         if (intentTries < 2 && !intentBroken) {
             intentTries++;
-            if (openLinkByIntent(link, pr ? taskHandle : "")) {
+            if (openLinkByIntent(linkFull, pr ? taskHandle : "")) {
                 intentLaunchedAt = now;
                 markAct(5000);
                 setStatus("Ouverture d'Instagram…");
@@ -1602,6 +1652,24 @@ public class TurboBotService extends AccessibilityService {
         return 500;
     }
 
+    /** Lit le presse-papiers (apres « Copier ») : renvoie le lien complet s'il contient instagram.com / tiktok.com, sinon vide. */
+    private String readClipLink() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return "";
+            ClipData cd = cm.getPrimaryClip();
+            if (cd == null || cd.getItemCount() == 0) return "";
+            CharSequence t = cd.getItemAt(0).coerceToText(this);
+            if (t == null) return "";
+            String v = t.toString().trim();
+            for (String tok : v.split("\\s+")) {
+                String lo = tok.toLowerCase(Locale.ROOT);
+                if ((lo.contains("instagram.com/") || lo.contains("tiktok.com/")) && !tok.contains("\u2026") && !tok.endsWith("...")) return tok;
+            }
+        } catch (Throwable ignored) { }
+        return "";
+    }
+
     /** Largeur approchee d'un texte en « em » (police geometrique type Poppins, calee sur les captures du site). */
     private static float textWidthEm(String t) {
         float sum = 0f;
@@ -1645,7 +1713,13 @@ public class TurboBotService extends AccessibilityService {
         try {
             String url = "";
             String raw = link == null || link.raw == null ? "" : link.raw.trim();
-            int k = raw.toLowerCase(Locale.ROOT).indexOf("tiktok.com/");
+            String rawLo = raw.toLowerCase(Locale.ROOT);
+            int kShort = Math.max(rawLo.indexOf("vt.tiktok.com/"), rawLo.indexOf("vm.tiktok.com/"));
+            if (kShort >= 0 && !raw.contains("\u2026") && !raw.endsWith("...")) {
+                String sh = raw.substring(kShort).trim();
+                if (sh.matches("[A-Za-z0-9_.\\-/?=&%@:]+")) url = "https://" + sh;
+            }
+            int k = url.isEmpty() ? rawLo.indexOf("tiktok.com/") : -1;
             if (k >= 0) {
                 String r = raw.substring(k + "tiktok.com/".length()).trim();
                 if (!r.isEmpty() && !r.contains("\u2026") && !r.endsWith("...") && !r.equals("@") && r.matches("[A-Za-z0-9_.\\-/?=&%@]+")) {
@@ -2449,7 +2523,8 @@ public class TurboBotService extends AccessibilityService {
         long now = SystemClock.uptimeMillis();
         boolean returning = followDone || failedLink || abortTask || ttBack;
         boolean browserPkg = Rules.isKnownBrowser(pkg);
-        boolean igWeb = s.has(OPEN_IG) || s.has(IG_URL);
+        // v1.9.5 : le lien « instagram.com/p/… » affiche dans la fenetre de TurboAbonnes ne prouve PAS qu'on est sur une page web Instagram
+        boolean igWeb = s.has(OPEN_IG) || (s.has(IG_URL) && !s.has(MARK) && !s.has(PR_MARK));
 
         // Page web Instagram dans Chrome (« Découvrez le profil complet dans l'application ») : on ouvre l'appli, sauf au retour
         if (browserPkg && !returning && s.has(OPEN_IG)) {
@@ -2484,7 +2559,7 @@ public class TurboBotService extends AccessibilityService {
                 if (returnWait == 6) logSample("retour", s);
                 if (returnWait < 9) return 1000;
             }
-            if (browserPkg && igWeb && igBacks < 3 && now - lastBackAt > 2500) {
+            if (browserPkg && igWeb && igBacks < 3 && now - lastBackAt > 2500 && stableCount >= 3) {
                 // Page web Instagram (onglet / fenetre Chrome) restee ouverte : on la ferme avec « Retour »
                 igBacks++;
                 lastBackAt = now;
@@ -2731,7 +2806,8 @@ public class TurboBotService extends AccessibilityService {
     private int rowTries;
     private int noTabTicks, tabScroll, tabSwRounds, igBacks;
     private long unknownTaskSince, lastBannerTapAt;
-    private int restartTries, abandonSwipes, turboUnkRounds;
+    private int restartTries, abandonSwipes, turboUnkRounds, tabTries, clipStage;
+    private String clipFull = "";
     private boolean ttLikesHidden;
     private boolean bannerLogged;
     private long awaitBannerSince;
