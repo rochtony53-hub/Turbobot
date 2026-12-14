@@ -709,6 +709,7 @@ public class TurboBotService extends AccessibilityService {
 
     private long stepSite(Screen s) {
         unknownTaskSince = 0L;
+        turboUnkRounds = 0;
         returnTries = 0;
         returnCycles = 0;
         returnWait = 0;
@@ -2598,10 +2599,37 @@ public class TurboBotService extends AccessibilityService {
             if (!bp.isEmpty()) launchSiteApp(bp);
             return 1800;
         }
-        // v1.8.0 : plus de recherche d'onglet (ni de bouton des onglets) : le robot attend que la page Tâches soit ouverte.
+        // v1.9.4 : page non reconnue dans Chrome (l'arbre d'accessibilite est souvent en retard / ancien) : on la « reveille » puis on defile
+        // vers le haut et vers le bas pour que Chrome publie la vraie page ; des que la liste est lue, la tache demarre. Pas de recherche d'onglet.
         lastRecoverAt = now;
-        setStatus("En pause : ouvrez TurboAbonnes (page Tâches) dans Chrome");
-        return 1500;
+        turboUnkRounds++;
+        int[] scr = screen();
+        int phaseU = turboUnkRounds % 5;
+        if (phaseU == 1) {
+            setStatus("Page non reconnue : je la lis…");
+            wakePage(s);
+            return 1300;
+        }
+        if (phaseU == 2) {
+            setStatus("Page non reconnue : défilement vers le bas…");
+            swipe(scr[0] * 0.5f, scr[1] * 0.66f, scr[0] * 0.5f, scr[1] * 0.40f);
+            return 1100;
+        }
+        if (phaseU == 3) {
+            setStatus("Page non reconnue : défilement vers le haut…");
+            swipe(scr[0] * 0.5f, scr[1] * 0.40f, scr[0] * 0.5f, scr[1] * 0.70f);
+            return 1100;
+        }
+        if (phaseU == 4 && turboUnkRounds >= 9) {
+            Item tab = findTasksTab(s);                      // onglet « Tâches » du site (barre du bas), jamais un onglet Chrome
+            if (tab != null && !chromeBottomBar(s, tab)) {
+                setStatus("Page non reconnue : onglet Tâches du site…");
+                clickWeb(tab);
+                return 1500;
+            }
+        }
+        setStatus("Page non reconnue : j'attends la page Tâches de " + prefs.siteName() + "…");
+        return 1200;
     }
 
     /** Barre d'outils Chrome placee en bas : un voisin (Accueil / + / menu) sur la meme ligne le prouve. */
@@ -2703,7 +2731,7 @@ public class TurboBotService extends AccessibilityService {
     private int rowTries;
     private int noTabTicks, tabScroll, tabSwRounds, igBacks;
     private long unknownTaskSince, lastBannerTapAt;
-    private int restartTries, abandonSwipes;
+    private int restartTries, abandonSwipes, turboUnkRounds;
     private boolean ttLikesHidden;
     private boolean bannerLogged;
     private long awaitBannerSince;
@@ -3561,7 +3589,7 @@ public class TurboBotService extends AccessibilityService {
         TextView stopTv = hudButton("ARRÊT", 0xFFFFFFFF, 0xFFFF6B7A, new Runnable() {
             @Override public void run() { stopInternal("arrêt manuel (bouton flottant)"); }
         });
-        stopTv.setBackground(clay(0xFFE04A5A, 0xFF8A1626, 8, 0xFFFFB3BB, 1));
+        stopTv.setBackground(clay(0xFFE04A5A, 0xFF8A1626, 8, 0xFFFFC83D, 2));
         stopTv.setCompoundDrawables(hudIcon(R.drawable.ic_hud_stop, 0xFFFFFFFF, 11), null, null, null);
         stopTv.setCompoundDrawablePadding(dp(4));
         stopTv.setContentDescription("Arrêter TurboPR");
