@@ -534,6 +534,8 @@ public class TurboBotService extends AccessibilityService {
         if (now - lastGestureAt < Math.max(450L, Math.round(900 / Math.max(1f, speedF)))) return 250;
         resetMagnification(now);
         AccessibilityNodeInfo root = getRootInActiveWindow();
+        // v1.9.7 : relecture SANS le cache d'Android (le cache gardait l'ancienne page de Chrome)
+        if (root != null) { try { root.refresh(); } catch (Throwable ignored) { } }
         if (root == null) {
             nullRoots++;
             setStatus("Écran illisible, nouvel essai…");
