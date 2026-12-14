@@ -2603,6 +2603,50 @@ public class TurboBotService extends AccessibilityService {
         return 1500;
     }
 
+    /** Journal de diagnostic : tous les textes de l'arbre (« ~ » = noeud marque invisible), meme hors ecran. */
+    private void logTreeDigest(String tag) {
+        AccessibilityNodeInfo root = null;
+        try {
+            root = getRootInActiveWindow();
+            if (root == null) { log("Arbre (" + tag + ") : aucune fenêtre lisible"); return; }
+            StringBuilder sb = new StringBuilder();
+            int[] cnt = {0, 0, 0, 0};          // noeuds, visibles, textes, marqueurs de fenetre invisibles
+            digestNode(root, 0, sb, cnt);
+            log("Arbre (" + tag + ") " + root.getPackageName() + " : " + cnt[0] + " nœuds, " + cnt[1] + " visibles, " + cnt[2] + " textes, "
+                    + cnt[3] + " marqueur(s) de fenêtre invisible(s)");
+            String d = sb.toString();
+            for (int i = 0; i < d.length() && i < 3000; i += 300) log("  " + d.substring(i, Math.min(d.length(), i + 300)));
+        } catch (Throwable t) {
+            log("Arbre illisible : " + t.getClass().getSimpleName());
+        } finally {
+            safeRecycle(root);
+        }
+    }
+
+    private void digestNode(AccessibilityNodeInfo n, int depth, StringBuilder sb, int[] cnt) {
+        if (n == null || depth > MAX_DEPTH || cnt[0] >= MAX_NODES) return;
+        cnt[0]++;
+        boolean v = n.isVisibleToUser();
+        if (v) cnt[1]++;
+        String t = Rules.norm(n.getText());
+        if (t.isEmpty()) t = Rules.norm(n.getContentDescription());
+        if (!t.isEmpty()) {
+            cnt[2]++;
+            if (!v && (Rules.isTurboOnly(t) || Rules.isVerify(t) || Rules.isStart(t) || Rules.isNext(t))) cnt[3]++;
+            if (sb.length() < 3000) {
+                Rect b = new Rect();
+                n.getBoundsInScreen(b);
+                sb.append(v ? "" : "~").append(Rules.clip(t, 24)).append('@').append(b.centerY()).append(" | ");
+            }
+        }
+        int cc = n.getChildCount();
+        for (int k = 0; k < cc; k++) {
+            AccessibilityNodeInfo c = n.getChild(k);
+            if (c == null) continue;
+            try { digestNode(c, depth + 1, sb, cnt); } finally { safeRecycle(c); }
+        }
+    }
+
     private void launchSiteApp(String bp) {
         try {
             Intent i = getPackageManager().getLaunchIntentForPackage(bp);
@@ -2679,6 +2723,32 @@ public class TurboBotService extends AccessibilityService {
         lastRecoverAt = now;
         turboUnkRounds++;
         int[] scr = screen();
+        // v1.9.6 : journal complet de l'arbre (texte + visible ou non) pour comprendre pourquoi la fenetre n'est pas lue
+        if (turboUnkRounds == 3 || turboUnkRounds % 12 == 0) logTreeDigest("non reconnue " + turboUnkRounds);
+        // v1.9.6 : l'arbre de Chrome reste fige (ancienne page) : on monte d'un cran toutes les ~25 s
+        //   lecture 10, 30, 50... : retour a l'accueil puis reouverture de Chrome (il reconstruit son arbre)
+        //   lecture 20, 40, 60... : rechargement de la page Tâches (nouvelle page = arbre neuf ; la tache en cours reste cote serveur)
+        if (turboUnkRounds % 20 == 10) {
+            setStatus("Page non reconnue : je rouvre Chrome…");
+            pushEvent("Chrome : retour accueil puis réouverture");
+            log("Page non reconnue depuis " + turboUnkRounds + " lectures : accueil puis réouverture de Chrome");
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            markAct(1500);
+            return 1800;
+        }
+        if (turboUnkRounds % 20 == 0) {
+            setStatus("Page non reconnue : je recharge la page Tâches…");
+            pushEvent("Rechargement de la page Tâches");
+            log("Page non reconnue depuis " + turboUnkRounds + " lectures : rechargement de la page Tâches");
+            try {
+                Intent v = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://app.turboabonnes.com/tasks"));
+                v.setPackage(pkg);
+                v.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(v);
+                markAct(3000);
+            } catch (Throwable t) { log("Rechargement impossible : " + t.getClass().getSimpleName()); launchSiteApp(bp); }
+            return 3000;
+        }
         int phaseU = turboUnkRounds % 5;
         if (phaseU == 1) {
             setStatus("Page non reconnue : je la lis…");
@@ -2695,7 +2765,7 @@ public class TurboBotService extends AccessibilityService {
             swipe(scr[0] * 0.5f, scr[1] * 0.40f, scr[0] * 0.5f, scr[1] * 0.70f);
             return 1100;
         }
-        if (phaseU == 4 && turboUnkRounds >= 9) {
+        if (phaseU == 4 && turboUnkRounds == 9) {          // un seul essai : la barre du bas peut etre cachee derriere la fenetre
             Item tab = findTasksTab(s);                      // onglet « Tâches » du site (barre du bas), jamais un onglet Chrome
             if (tab != null && !chromeBottomBar(s, tab)) {
                 setStatus("Page non reconnue : onglet Tâches du site…");
