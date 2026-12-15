@@ -692,6 +692,19 @@ public class MainActivity extends Activity {
         app.addView(outlineButton("Choisir l'application (navigateur ou appli du site)", R.color.cyan, new View.OnClickListener() {
             @Override public void onClick(View v) { pickBrowser(null); }
         }));
+        btnWebOpen = outlineButton("Ouvrir TurboAbonnes (WebView) : connexion", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(MainActivity.this, TurboWebActivity.class)); } catch (Throwable t) { toast("Ouverture impossible"); }
+            }
+        });
+        app.addView(btnWebOpen);
+        btnWebToggle = outlineButton("Mode WebView", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                prefs.setTurboWeb(!prefs.turboWeb());
+                refresh();
+            }
+        });
+        app.addView(btnWebToggle);
         root.addView(app);
 
         // ----- Outils -----
@@ -1236,6 +1249,7 @@ public class MainActivity extends Activity {
 
     /** Memorise une appli pour le site choisi si on en trouve une sans ambiguite. Retourne vrai si elle est connue. */
     private boolean ensureBrowser() {
+        if (!prefs.isPr() && prefs.turboWeb()) return true;       // v1.10.0 : TurboAbonnes s'ouvre dans la WebView de TurboPR
         String cur = prefs.browserPkg();
         String site = findSiteApp();
         if (!prefs.browserManual()) {
@@ -1260,6 +1274,8 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
         return false;
     }
+
+    private Button btnWebOpen, btnWebToggle;
 
     private void ensureBrowserQuiet() {
         if (prefs.browserPkg().isEmpty()) { try { ensureBrowser(); } catch (Throwable ignored) { } }
@@ -1296,6 +1312,9 @@ public class MainActivity extends Activity {
     }
 
     private boolean openBrowser() {
+        if (!prefs.isPr() && prefs.turboWeb()) {
+            try { startActivity(new Intent(this, TurboWebActivity.class)); return true; } catch (Throwable t) { return false; }
+        }
         Intent launch = getPackageManager().getLaunchIntentForPackage(prefs.browserPkg());
         if (launch == null) return false;
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -1325,10 +1344,17 @@ public class MainActivity extends Activity {
             tvAccess.setTextColor(c(R.color.green));
         }
         String bp = prefs.browserPkg();
-        String where = bp.isEmpty() ? "pas encore choisie" : appLabel(bp);
+        boolean webMode = !pr && prefs.turboWeb();
+        String where = webMode ? "WebView TurboPR" : (bp.isEmpty() ? "pas encore choisie" : appLabel(bp));
         tvBrowser.setText(prefs.siteName() + " · application : " + where + " · vitesse : " + Prefs.speedName(prefs.speed()));
+        if (btnWebOpen != null) btnWebOpen.setVisibility(webMode ? View.VISIBLE : View.GONE);
+        if (btnWebToggle != null) {
+            btnWebToggle.setVisibility(pr ? View.GONE : View.VISIBLE);
+            btnWebToggle.setText("Mode WebView : " + (prefs.turboWeb() ? "activé" : "désactivé") + " (toucher pour changer)");
+        }
         if (tvBrowserSet != null) {
-            tvBrowserSet.setText(prefs.siteName() + " s'ouvre dans : " + (bp.isEmpty() ? "pas encore choisie" : appLabel(bp) + "\n" + bp)
+            tvBrowserSet.setText(webMode ? prefs.siteName() + " s'ouvre dans TurboPR (WebView). Ouvrez-le une fois pour vous connecter."
+                    : prefs.siteName() + " s'ouvre dans : " + (bp.isEmpty() ? "pas encore choisie" : appLabel(bp) + "\n" + bp)
                     + (pr ? "\nAstuce : si PR.SOCIAL est installé comme appli (PWA), choisissez-la ici." : ""));
         }
 

@@ -98,6 +98,10 @@ final class Prefs {
     String net() { return "tt".equals(sp.getString("net", "ig")) ? "tt" : "ig"; }
     void setNet(String n) { sp.edit().putString("net", "tt".equals(n) ? "tt" : "ig").apply(); }
 
+    /** v1.10.0 : TurboAbonnes s'ouvre dans la WebView de TurboPR (lecture par script, plus par l'arbre de Chrome). */
+    boolean turboWeb() { return sp.getBoolean("turbo_web", true); }
+    void setTurboWeb(boolean v) { sp.edit().putBoolean("turbo_web", v).apply(); }
+
     String browserPkg() {
         String p = sp.getString(browserKey(), "");
         if (!p.isEmpty() && isBadHost(p)) {            // memorisation fausse (ecran d'accueil) : effacee, l'appli est re-detectee

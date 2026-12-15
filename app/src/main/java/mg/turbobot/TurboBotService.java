@@ -548,7 +548,8 @@ public class TurboBotService extends AccessibilityService {
             nullRoots = 0;
             CharSequence pc = root.getPackageName();
             String pkg = pc == null ? "" : pc.toString();
-            s = scan(root);
+            if (webOn() && pkg.equals(getPackageName())) s = TurboWebActivity.isResumed() ? scanWeb() : new Screen();
+            else s = scan(root);
             computeDanger(s);
             long sig = sigOf(pkg, s);
             if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; lastProgressAt = now; stuckLevel = 0; }
@@ -559,15 +560,15 @@ public class TurboBotService extends AccessibilityService {
             boolean hasT = pr ? s.has(T_STRICT) : s.has(T_ONLY), hasP = s.has(P_ONLY);   // PR : « abonne-toi » / « confirme ton » sont aussi ses textes
             boolean sameSite = pr ? hasP : hasT;
             boolean otherSite = pr ? hasT : hasP;
-            boolean hostOk = pkg.equals(prefs.browserPkg()) || hostKindOk(pkg);
-            if (!tabSw && sameSite && !otherSite && !pkg.equals(prefs.browserPkg()) && hostOk && autoPkgOk(pkg)) {
+            boolean hostOk = pkg.equals(siteHost()) || hostKindOk(pkg);
+            if (!tabSw && sameSite && !otherSite && !pkg.equals(siteHost()) && hostOk && autoPkgOk(pkg)) {
                 prefs.setBrowserPkg(pkg);
                 log("Application du site mémorisée : " + pkg);
             }
-            boolean ours = !tabSw && hostOk && ((sameSite && !otherSite) || (!hasT && !hasP && s.has(SHARED) && pkg.equals(prefs.browserPkg())));
+            boolean ours = !tabSw && hostOk && ((sameSite && !otherSite) || (!hasT && !hasP && s.has(SHARED) && pkg.equals(siteHost())));
             // Chrome met 2 a 5 s a reconstruire la page apres un changement d'onglet : « non reconnu » ne vaut pas « mauvaise page »
             if (ours || tabSw) notOursSince = 0L; else if (notOursSince == 0L) notOursSince = now;
-            boolean inBrowser = pkg.equals(prefs.browserPkg()) || ours;
+            boolean inBrowser = pkg.equals(siteHost()) || ours;
             // Chien de garde : rien ne s'est passe depuis 20 s sur la page web -> on relance (dezoom puis relecture)
             if (inBrowser && nextSeenAt == 0L && now - Math.max(lastProgressAt, lastGestureAt) > 20000 && now - lastWatchdogAt > 20000) {
                 lastWatchdogAt = now;
@@ -596,7 +597,7 @@ public class TurboBotService extends AccessibilityService {
                         return 1500;
                     case 2:
                         setStatus("Récupération : réouverture de " + prefs.siteName());
-                        launchSiteApp(prefs.browserPkg());
+                        launchSiteApp(siteHost());
                         return 2000;
                     default:
                         setStatus("Récupération : nouvelle tâche");
@@ -714,6 +715,7 @@ public class TurboBotService extends AccessibilityService {
     private long stepSite(Screen s) {
         unknownTaskSince = 0L;
         turboUnkRounds = 0;
+        webUnk = 0;
         returnTries = 0;
         returnCycles = 0;
         returnWait = 0;
@@ -1269,6 +1271,18 @@ public class TurboBotService extends AccessibilityService {
 
         // 4b. PR.SOCIAL : pas sur la page « Tâches » (Accueil, Mes tâches, Portefeuille...) : onglet « Tâches » de la barre du bas
         if (!s.has(pr ? PR_HEAD : T_HEAD)) {
+            if (webReady() && tabTries < 4) {
+                // v1.10.0 : en WebView on revient a la page Tâches par son adresse (plus fiable que l'onglet du bas)
+                if (now - lastTabAt > 6000) {
+                    lastTabAt = now;
+                    tabTries++;
+                    setStatus("Retour à la page Tâches…");
+                    log("WebView : ouverture de la page Tâches (essai " + tabTries + ")");
+                    TurboWebActivity.openTasks();
+                    markAct(2500);
+                }
+                return 1500;
+            }
             Item tab = findTasksTab(s);
             if (tab != null) {
                 noTabTicks = 0;
@@ -1350,7 +1364,7 @@ public class TurboBotService extends AccessibilityService {
         int[] sc = screen();
         Item x = null;
         for (Item i : s.items) {
-            if (!i.t.isEmpty() || i.clk == null) continue;
+            if (!i.t.isEmpty() || !i.isClk()) continue;
             if (i.r.centerX() < sc[0] * 0.85f || i.r.centerY() < sc[1] * 0.35f) continue;
             if (x == null || i.r.centerY() < x.r.centerY()) x = i;
         }
@@ -1441,6 +1455,7 @@ public class TurboBotService extends AccessibilityService {
      * focus d'accessibilite + appui sur un TEXTE non cliquable lu dans l'arbre (au bord gauche de ce texte) ; sinon petit defilement.
      */
     private void wakePage(Screen s) {
+        if (webReady()) return;        // WebView : la page est lue par script, rien a reveiller
         int[] sc = screen();
         Item best = null;
         if (s != null) {
@@ -1517,7 +1532,7 @@ public class TurboBotService extends AccessibilityService {
                     if (cp == null && pr) {
                         int[] scc = screen();
                         for (Item x : s.items) {          // PR.SOCIAL : icone « copier » sans texte, a droite de la ligne du lien
-                            if (!x.t.isEmpty() || x.clk == null) continue;
+                            if (!x.t.isEmpty() || !x.isClk()) continue;
                             if (x.r.centerX() < scc[0] * 0.85f || Math.abs(x.r.centerY() - link.r.centerY()) > link.r.height()) continue;
                             cp = x; break;
                         }
@@ -1592,7 +1607,7 @@ public class TurboBotService extends AccessibilityService {
         }
         Item icon = null;
         for (Item x : s.items) {
-            if (!x.t.isEmpty() || x.clk == null) continue;
+            if (!x.t.isEmpty() || !x.isClk()) continue;
             if (x.r.left < link.r.left || Math.abs(x.r.centerY() - cy) > link.r.height()) continue;
             if (pr && x.r.centerX() > w * 0.85f) continue;     // PR.SOCIAL : tout a droite = « copier »
             if (icon == null || x.r.left < icon.r.left) icon = x;
@@ -2521,7 +2536,7 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private long stepElsewhere(String pkg, Screen s, boolean otherSite) {
-        String bp = prefs.browserPkg();
+        String bp = siteHost();
         long now = SystemClock.uptimeMillis();
         boolean returning = followDone || failedLink || abortTask || ttBack;
         boolean browserPkg = Rules.isKnownBrowser(pkg);
@@ -2585,6 +2600,7 @@ public class TurboBotService extends AccessibilityService {
             return goBack();      // Instagram ou autre appli : retour direct vers le site
         }
 
+        if (webOn() && pkg.equals(getPackageName()) && TurboWebActivity.isResumed()) return webUnknown(s);
         if (pkg.equals(getPackageName()) && !bp.isEmpty()) {
             if (now - lastLaunchAt > 6000) { lastLaunchAt = now; launchSiteApp(bp); }
             setStatus("Ouverture de " + prefs.siteName() + "…");
@@ -2603,6 +2619,78 @@ public class TurboBotService extends AccessibilityService {
         }
         setStatus("En pause : ouvrez " + prefs.siteName() + " (page Tâches). Écran lu : " + pkg);
         return 1500;
+    }
+
+    // =====================================================================
+    //  Mode WebView (v1.10.0) : TurboAbonnes dans TurboPR, page lue par script
+    // =====================================================================
+
+    private int webUnk;
+    private long lastWebSnapReq;
+
+    /** Mode WebView actif pour le site choisi (TurboAbonnes seulement). */
+    private boolean webOn() { return !pr && prefs.turboWeb(); }
+
+    /** La WebView est ouverte au premier plan. */
+    private boolean webReady() { return webOn() && TurboWebActivity.isResumed(); }
+
+    /** Paquet qui heberge le site : TurboPR lui-meme en mode WebView, sinon le navigateur choisi. */
+    private String siteHost() { return webOn() ? getPackageName() : prefs.browserPkg(); }
+
+    private Intent siteLaunchIntent(String bp) {
+        if (webOn()) {
+            Intent i = new Intent(this, TurboWebActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            return i;
+        }
+        return getPackageManager().getLaunchIntentForPackage(bp);
+    }
+
+    /** Ecran lu par script : textes + positions de la page, converties en pixels d'ecran. */
+    private Screen scanWeb() {
+        Screen s = new Screen();
+        TurboWebActivity w = TurboWebActivity.current();
+        if (w == null) return s;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastWebSnapReq > 250) { lastWebSnapReq = now; TurboWebActivity.requestSnap(); }
+        String json = w.snapshotJson();
+        if (json == null) return s;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            float dpr = (float) o.optDouble("dpr", 1.0);
+            int ox = w.originX(), oy = w.originY();
+            org.json.JSONArray a = o.getJSONArray("i");
+            for (int k = 0; k < a.length(); k++) {
+                org.json.JSONArray e = a.getJSONArray(k);
+                Item i = new Item();
+                i.raw = e.getString(0);
+                i.t = Rules.norm(i.raw);
+                i.r.set(ox + Math.round((float) e.getDouble(1) * dpr), oy + Math.round((float) e.getDouble(2) * dpr),
+                        ox + Math.round((float) e.getDouble(3) * dpr), oy + Math.round((float) e.getDouble(4) * dpr));
+                int fl = e.optInt(5, 0);
+                i.webClk = (fl & 1) != 0;
+                i.edit = (fl & 2) != 0;
+                s.items.add(i);
+            }
+        } catch (Throwable t) {
+            log("Lecture WebView illisible : " + t.getClass().getSimpleName());
+        }
+        return s;
+    }
+
+    /** Page de la WebView non reconnue (connexion, erreur, page inconnue) : on patiente, puis on recharge la page Tâches. */
+    private long webUnknown(Screen s) {
+        webUnk++;
+        setStatus("Page non reconnue (WebView) : " + s.sample(4));
+        if (webUnk == 3 || webUnk % 10 == 0) logSample("WebView non reconnue " + TurboWebActivity.currentUrl(), s);
+        if (webUnk % 8 == 0) {
+            pushEvent("Rechargement de la page Tâches");
+            log("WebView : page non reconnue depuis " + webUnk + " lectures, rechargement de la page Tâches");
+            TurboWebActivity.openTasks();
+            markAct(3000);
+            return 3000;
+        }
+        return 1200;
     }
 
     /** Journal de diagnostic : tous les textes de l'arbre (« ~ » = noeud marque invisible), meme hors ecran. */
@@ -2651,11 +2739,11 @@ public class TurboBotService extends AccessibilityService {
 
     private void launchSiteApp(String bp) {
         try {
-            Intent i = getPackageManager().getLaunchIntentForPackage(bp);
+            Intent i = siteLaunchIntent(bp);
             if (i != null) {
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
                 startActivity(i);
-                log("Ouverture de " + prefs.siteName());
+                log("Ouverture de " + prefs.siteName() + (webOn() ? " (WebView)" : ""));
                 markAct(2500);
             }
         } catch (Throwable t) {
@@ -2677,6 +2765,11 @@ public class TurboBotService extends AccessibilityService {
 
     /** On n'est pas sur le site choisi : PR.SOCIAL -> on relance la PWA ; TurboAbonnes -> on cherche son onglet dans Chrome. */
     private long recoverSite(String pkg, Screen s, String bp, long now) {
+        if (webOn() && pkg.equals(getPackageName())) {
+            if (TurboWebActivity.isResumed()) return webUnknown(s);
+            if (now - lastLaunchAt > 4000) { lastLaunchAt = now; launchSiteApp(bp); }
+            return 1500;
+        }
         if (now - lastRecoverAt < 2200) return 600;
         diagSeen++;
         if (diagSeen % 3 == 1) logSample("non reconnue (" + pkg + ")", s);
@@ -3002,11 +3095,11 @@ public class TurboBotService extends AccessibilityService {
             log("Retour difficile : pause de 20 s puis nouvel essai (" + returnCycles + "/4)");
             return 20000;
         }
-        String bp = prefs.browserPkg();
+        String bp = siteHost();
         int m = (returnTries - 1) % 3;
         if (m == 0 && !bp.isEmpty()) {
             try {
-                Intent i = getPackageManager().getLaunchIntentForPackage(bp);
+                Intent i = siteLaunchIntent(bp);
                 if (i != null) {
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
                     startActivity(i);
@@ -3031,7 +3124,7 @@ public class TurboBotService extends AccessibilityService {
                     AccessibilityNodeInfo r2 = getRootInActiveWindow();
                     String p2 = "";
                     if (r2 != null) { CharSequence c2 = r2.getPackageName(); p2 = c2 == null ? "" : c2.toString(); safeRecycle(r2); }
-                    if (!p2.isEmpty() && !p2.equals(prefs.browserPkg()) && !Rules.isSocial(p2)) tapForce(sc[0] * 0.035f, sc[1] * 0.45f);
+                    if (!p2.isEmpty() && !p2.equals(siteHost()) && !Rules.isSocial(p2)) tapForce(sc[0] * 0.035f, sc[1] * 0.45f);
                     } catch (Throwable t) { log("Retour (récentes) : erreur " + t.getClass().getSimpleName()); }
                 }
             }, 1100);
@@ -3055,6 +3148,8 @@ public class TurboBotService extends AccessibilityService {
         AccessibilityNodeInfo clk;    // ancetre cliquable (ou le noeud lui-meme)
         AccessibilityNodeInfo node;   // le noeud lui-meme (saisie de texte)
         boolean edit;                 // champ de saisie
+        boolean webClk;               // mode WebView : element cliquable (pas de noeud d'accessibilite)
+        boolean isClk() { return clk != null || webClk; }
     }
 
     private interface Pred { boolean ok(String t); }
@@ -3273,7 +3368,12 @@ public class TurboBotService extends AccessibilityService {
         if (key.equals(webKey) && now - webAt < 30000) webRepeat++; else { webKey = key; webRepeat = 0; }
         webAt = now;
         boolean ok = false;
-        if (webRepeat % 2 == 1 && it.clk != null) {
+        if (webRepeat % 2 == 1 && webReady() && it.webClk && !inDanger(it.r.centerX(), it.r.centerY())) {
+            // v1.10.0 : essais impairs en WebView = clic JavaScript au meme endroit (sans geste)
+            showCursor(it.r.centerX(), it.r.centerY(), it.r.centerX(), it.r.centerY(), Math.max(110L, Math.round(240 / Math.max(1f, speedF))), 0L, true);
+            ok = TurboWebActivity.jsClickAt(it.r.centerX(), it.r.centerY());
+            log("Clic WebView « " + Rules.clip(it.t, 30) + " » : " + (ok ? "envoyé" : "refusé"));
+        } else if (webRepeat % 2 == 1 && it.clk != null) {
             // Essais impairs : action d'accessibilité (precise, sans coordonnees)
             showCursor(it.r.centerX(), it.r.centerY(), it.r.centerX(), it.r.centerY(), Math.max(110L, Math.round(240 / Math.max(1f, speedF))), 0L, true);
             try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
@@ -3287,6 +3387,15 @@ public class TurboBotService extends AccessibilityService {
 
     /** Relit l'ecran : le bouton est-il toujours au meme endroit, et la page n'est-elle pas zoomee ? */
     private boolean stillThere(Item it) {
+        if (webReady()) {
+            Screen wf = scanWeb();
+            int tolw = Math.max(8, it.r.height() / 4);
+            for (Item x : wf.items) {
+                if (!x.t.equals(it.t)) continue;
+                if (Math.abs(x.r.centerX() - it.r.centerX()) <= tolw && Math.abs(x.r.centerY() - it.r.centerY()) <= tolw) return true;
+            }
+            return false;
+        }
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return false;
         Screen f = null;
