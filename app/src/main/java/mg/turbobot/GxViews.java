@@ -108,6 +108,82 @@ final class GxViews {
         }
     }
 
+    private static int shadeC(int color, float f) {
+        int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
+        if (f >= 0) { r += (int) ((255 - r) * f); g += (int) ((255 - g) * f); b += (int) ((255 - b) * f); }
+        else { r = (int) (r * (1 + f)); g = (int) (g * (1 + f)); b = (int) (b * (1 + f)); }
+        return 0xFF000000 | (Math.max(0, Math.min(255, r)) << 16) | (Math.max(0, Math.min(255, g)) << 8) | Math.max(0, Math.min(255, b));
+    }
+
+    /** Argile 3D « gamer » : opaque, coins coupes (grands en haut-gauche / bas-droit, petits aux deux autres), epaisseur dessous, reflet en haut. */
+    static final class ClayCutDrawable extends Drawable {
+        private final Paint shadowP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bodyP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glossP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint edgeP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path shadowPath = new Path();
+        private final Path bodyPath = new Path();
+        private final Path glossPath = new Path();
+        private final int base;
+        private final float cut;
+        private final float depth;
+
+        ClayCutDrawable(int base, float cut, float depth) {
+            this.base = base;
+            this.cut = cut;
+            this.depth = depth;
+            shadowP.setStyle(Paint.Style.FILL);
+            shadowP.setColor(shadeC(base, -0.55f));
+            bodyP.setStyle(Paint.Style.FILL);
+            glossP.setStyle(Paint.Style.FILL);
+            edgeP.setStyle(Paint.Style.STROKE);
+            edgeP.setStrokeWidth(Math.max(1f, depth / 4f));
+            edgeP.setStrokeJoin(Paint.Join.MITER);
+            edgeP.setColor(shadeC(base, 0.42f));
+        }
+
+        private void poly(Path p, float l, float t, float r, float b, float big, float small) {
+            p.reset();
+            p.moveTo(l + big, t);
+            p.lineTo(r - small, t);
+            p.lineTo(r, t + small);
+            p.lineTo(r, b - big);
+            p.lineTo(r - big, b);
+            p.lineTo(l + small, b);
+            p.lineTo(l, b - small);
+            p.lineTo(l, t + big);
+            p.close();
+        }
+
+        @Override
+        protected void onBoundsChange(Rect b) {
+            float h = edgeP.getStrokeWidth() / 2f;
+            float l = b.left + h, t = b.top + h, r = b.right - h, bt = b.bottom - h;
+            float bodyB = Math.max(t + 2f, bt - depth);
+            float k = Math.max(0f, Math.min(cut, Math.min(r - l, bodyB - t) / 2.2f));
+            float sm = k * 0.38f;
+            poly(shadowPath, l, t + depth, r, bt, k, sm);
+            poly(bodyPath, l, t, r, bodyB, k, sm);
+            float gh = Math.max(2f, (bodyB - t) * 0.42f);
+            poly(glossPath, l + h + 2f, t + h + 2f, r - h - 2f, t + gh, Math.max(0f, k - 3f), sm);
+            bodyP.setShader(new LinearGradient(0f, t, 0f, bodyB, new int[]{shadeC(base, 0.26f), base, shadeC(base, -0.14f)},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            glossP.setShader(new LinearGradient(0f, t, 0f, t + gh, 0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            canvas.drawPath(shadowPath, shadowP);
+            canvas.drawPath(bodyPath, bodyP);
+            canvas.drawPath(glossPath, glossP);
+            canvas.drawPath(bodyPath, edgeP);
+        }
+
+        @Override public void setAlpha(int a) { shadowP.setAlpha(a); bodyP.setAlpha(a); glossP.setAlpha(a); edgeP.setAlpha(a); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter cf) { invalidateSelf(); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
     /** Gros bouton rond "power" (comme les applications VPN) : bleu au repos, vert + ondes quand actif. */
     static final class PowerButton extends View {
         private static final int OFF_COLOR = 0xFF2D9BFF;

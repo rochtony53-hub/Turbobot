@@ -691,6 +691,15 @@ public class TurboBotService extends AccessibilityService {
             if (Rules.isIg(pkg)) return stepInstagram(s);
             if (shotPhase == 2) return stepShot();                                   // capture en cours (SystemUI peut passer devant)
             if (picking && needProof && !ours && looksLikePicker(pkg, s)) return stepPicker(s);
+            if (hopUntil != 0L && (ours || (webOn() && pkg.equals(getPackageName())))) {
+                // v1.10.8 : pause sur un autre onglet (Portefeuille...) avant de revenir a la page Taches
+                if (now < hopUntil) {
+                    setStatus("Autre onglet : pause avant de revenir aux tâches…");
+                    lastProgressAt = now;
+                    return 600;
+                }
+                hopUntil = 0L;
+            }
             if (ours) {
                 long zr = fixZoomIfNeeded(s, now);
                 if (zr > 0) return zr;
@@ -1306,6 +1315,10 @@ public class TurboBotService extends AccessibilityService {
                 notifyAlert("TurboPR : pas de tâche", "Aucune tâche disponible depuis 10 min sur " + prefs.siteName() + ". Le robot attend.");
             }
             setStatus("Aucune tâche pour le moment : en attente…");
+            if (now - noTaskSince > 6000L) {
+                long hp = tabHop(s, now);
+                if (hp > 0L) return hp;
+            }
             if (now - lastBtnRefreshAt > 20000L) {
                 // Page vide avec un bouton « Actualiser / Rafraîchir / Recharger » : on le touche (au plus toutes les 20 s)
                 for (Item x : s.items) {
@@ -1441,8 +1454,45 @@ public class TurboBotService extends AccessibilityService {
             return 700;
         }
         if (clickNextPage(s)) return 1800;
+        {
+            long hp = tabHop(s, now);
+            if (hp > 0L) return hp;
+        }
         setStatus("Aucune tâche connue visible, en attente…");
         return 4000;
+    }
+
+    /**
+     * v1.10.8 : plus de tache (page vide ou rien d'utilisable apres defilement) : on ouvre un AUTRE onglet de la barre du bas
+     * (Portefeuille, Accueil, Profil...), on y reste quelques secondes, puis la logique habituelle revient a « Tâches » et recherche.
+     * Retourne le delai (ms) si l'onglet a ete touche, sinon -1.
+     */
+    private long tabHop(Screen s, long now) {
+        if (followDone || taskStarted || needProof || s.has(PR_BANNER) || now - lastHopAt < 15000L) return -1L;
+        int[] sc = screen();
+        String[] order = {"portefeuille", "accueil", "profil", "mes tâches", "mes taches"};
+        for (int k = 0; k < order.length; k++) {
+            int idx = (hopIdx + k) % order.length;
+            Item tab = null;
+            for (Item x : s.items) {
+                if (x.edit || x.t.isEmpty() || x.r.top <= 0 || x.r.centerY() < sc[1] * 0.78f) continue;
+                if (x.t.equals(order[idx])) { tab = x; break; }
+            }
+            if (tab == null) continue;
+            hopIdx = idx + 1;
+            lastHopAt = now;
+            hopUntil = now + 3500L;
+            lastProgressAt = now;
+            noRowTicks = 0;
+            idleTicks = 0;
+            tabTries = 0;
+            log("Aucune tâche : passage par l'onglet « " + Rules.clip(tab.raw, 16) + " » puis retour aux tâches");
+            setStatus("Aucune tâche : j'ouvre « " + Rules.clip(tab.raw, 16) + " »…");
+            clickWeb(tab);
+            markAct(1500);
+            return 1500L;
+        }
+        return -1L;
     }
 
     private void waitingIgCheck() {
@@ -2363,14 +2413,38 @@ public class TurboBotService extends AccessibilityService {
             return 500;
         }
         String key = Rules.norm(commentText);
-        String probe = key.length() > 18 ? key.substring(0, 18) : key;
-        Item field = null;
-        for (Item x : s.items) if (x.edit && x.r.top > 0) { field = x; break; }
+        String probe = alnumOnly(key);
+        if (probe.length() > 16) probe = probe.substring(0, 16);
+        // champ de saisie = zone d'edition en HAUT de l'ecran (ecran de redaction) ; la barre « Postez votre réponse » du bas n'est qu'un bouton d'ouverture
+        Item field = null, lowEdit = null;
+        for (Item x : s.items) {
+            if (!x.edit || x.r.top <= 0) continue;
+            if (x.r.centerY() > sc[1] * 0.6f) { if (lowEdit == null) lowEdit = x; }
+            else if (field == null) field = x;
+        }
         if (cmSent) {
+            // 1. toast « Réponse envoyée · Voir le post » : il disparait vite, on le touche tout de suite (ouvre notre réponse)
+            if (now - cmAt < 12000L && now - xcViewAt > 3000L) {
+                for (Item x : s.items) {
+                    if (x.edit || x.r.top <= 0) continue;
+                    if (x.t.equals("voir le post") || x.t.equals("voir la publication") || x.t.equals("voir le tweet") || x.t.equals("view post")
+                            || x.t.equals("view") || x.t.equals("afficher")) {
+                        xcViewAt = now;
+                        log("X : « " + Rules.clip(x.raw, 20) + " » touché (ma réponse)");
+                        click(x);
+                        return 900;
+                    }
+                }
+            }
+            // 2. notre reponse est visible (page « Post » de la reponse, ou sous la publication)
             if (field == null) {
                 Item mine = null;
+                boolean shortTxt = probe.length() < 8;
                 for (Item x : s.items) {
-                    if (x.edit || x.r.top <= 0 || !x.t.contains(probe)) continue;
+                    if (x.edit || x.r.top <= 0) continue;
+                    String a = alnumOnly(x.t);
+                    boolean ok = shortTxt ? (a.equals(probe) || (a.endsWith(probe) && a.length() < probe.length() + 40)) : a.contains(probe);
+                    if (!ok) continue;
                     if (x.r.centerY() < sc[1] * 0.14f || x.r.centerY() > sc[1] * 0.80f) continue;
                     mine = x;
                     break;
@@ -2379,24 +2453,25 @@ public class TurboBotService extends AccessibilityService {
                     if (!igStable(mine)) { setStatus("X : j'attends que la réponse se stabilise…"); return 300; }
                     followDone = true;
                     setPhase(3);
-                    log("X : réponse visible sous la publication");
+                    log("X : réponse visible : capture");
                     setStatus("X : réponse publiée, capture…");
                     return 600;
                 }
             }
             long since = now - cmAt;
-            if (since < 3000L) { setStatus("X : envoi de la réponse…"); return 500; }
+            if (since < 2500L) { setStatus("X : envoi de la réponse…"); return 250; }
+            if (since > 12000L) logSample("x-réponse", s);
             if (since > 30000L) {
                 abortTask = true;
                 log("X : réponse non retrouvée après 30 s : tâche abandonnée");
                 return 500;
             }
-            if (field == null && now - xcScrollAt > 1800L) {
+            if (since > 9000L && field == null && now - xcScrollAt > 1800L) {
                 xcScrollAt = now;
                 setStatus("X : je cherche ma réponse…");
                 swipe(sc[0] * 0.5f, sc[1] * 0.72f, sc[0] * 0.5f, sc[1] * 0.46f);
             }
-            return 600;
+            return 350;
         }
         if (field == null) {
             Item open = null;
@@ -2404,6 +2479,7 @@ public class TurboBotService extends AccessibilityService {
                 if (x.edit || x.r.top <= 0) continue;
                 if (x.t.startsWith("postez votre réponse") || x.t.startsWith("postez votre reponse") || x.t.startsWith("post your reply")) { open = x; break; }
             }
+            if (open == null && lowEdit != null) open = lowEdit;
             if (open == null && age > 6000L) {
                 for (Item x : s.items) {
                     if (x.edit || x.r.top <= sc[1] * 0.25f) continue;
@@ -2444,10 +2520,19 @@ public class TurboBotService extends AccessibilityService {
         if (send != null) click(send); else tap(sc[0] * 0.84f, sc[1] * 0.079f);
         cmSent = true;
         cmAt = now;
-        return 1300;
+        return 400;
     }
 
-    private long xcScrollAt;
+    private long xcScrollAt, xcViewAt;
+    private long hopUntil, lastHopAt;
+    private int hopIdx;
+
+    /** Lettres et chiffres seulement (apostrophes, ponctuation et espaces ignores) : comparaison tolerante des textes. */
+    private static String alnumOnly(String t) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < t.length(); i++) { char c = t.charAt(i); if (Character.isLetterOrDigit(c)) b.append(c); }
+        return b.toString();
+    }
 
     /** v1.10.3 : appli X (PR.SOCIAL) : « Suivre » -> « Abonné », ou coeur « J'aime ». Jamais de repost / commentaire / partage. */
     private long stepX(Screen s) {

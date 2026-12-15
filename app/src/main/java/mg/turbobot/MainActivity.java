@@ -182,16 +182,7 @@ public class MainActivity extends Activity {
     private View buildUi() {
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(c(R.color.bg));
-        // Fond de l'application (image fournie) + voile sombre pour garder les cartes lisibles
-        try {
-            ImageView bgImg = new ImageView(this);
-            bgImg.setImageResource(R.drawable.bg_app);
-            bgImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            rootFrame.addView(bgImg, new FrameLayout.LayoutParams(MATCH, MATCH));
-            View dim = new View(this);
-            dim.setBackgroundColor(0xB804060F);
-            rootFrame.addView(dim, new FrameLayout.LayoutParams(MATCH, MATCH));
-        } catch (Throwable ignored) { }
+        addAppBackground(rootFrame);
 
         // ---------- ecran principal ----------
         ScrollView sv = new ScrollView(this);
@@ -229,10 +220,32 @@ public class MainActivity extends Activity {
         fabView = fab;
 
         // ---------- panneau Parametres (au-dessus) ----------
-        settingsPanel = buildSettingsPanel();
+        FrameLayout spWrap = new FrameLayout(this);
+        spWrap.setBackgroundColor(c(R.color.bg));
+        addAppBackground(spWrap);                                   // meme fond que l'accueil
+        spWrap.addView(buildSettingsPanel(), new FrameLayout.LayoutParams(MATCH, MATCH));
+        settingsPanel = spWrap;
         settingsPanel.setVisibility(View.GONE);
         rootFrame.addView(settingsPanel, new FrameLayout.LayoutParams(MATCH, MATCH));
         return rootFrame;
+    }
+
+    /** Fond de l'application (image fournie) + voile sombre pour garder les cartes lisibles : le meme sur l'accueil et les parametres. */
+    private void addAppBackground(FrameLayout f) {
+        try {
+            ImageView bgImg = new ImageView(this);
+            bgImg.setImageResource(R.drawable.bg_app);
+            bgImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            f.addView(bgImg, new FrameLayout.LayoutParams(MATCH, MATCH));
+            View dim = new View(this);
+            dim.setBackgroundColor(0xB804060F);
+            f.addView(dim, new FrameLayout.LayoutParams(MATCH, MATCH));
+        } catch (Throwable ignored) { }
+    }
+
+    /** Panneau « argile 3D » gamer : coins coupes + epaisseur. */
+    private Drawable clayCut(int base, int cutDp, int depthDp) {
+        return new GxViews.ClayCutDrawable(base, dp(cutDp), dp(depthDp));
     }
 
     private View buildHeader() {
@@ -367,7 +380,7 @@ public class MainActivity extends Activity {
         TextView a = (TextView) t.getChildAt(0);
         TextView b = (TextView) t.getChildAt(1);
         int base = selected ? c1 : shade(c1, -0.38f);       // choisie : couleur vive ; l'autre : même couleur, plus sombre (jamais transparente)
-        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), clay(base, 18, !selected), null));
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), clayCut(base, 16, selected ? 7 : 3), null));
         t.setPadding(dp(8), dp(14), dp(8), dp(selected ? 19 : 17));
         a.setTextColor(0xFFFFFFFF);
         a.setShadowLayer(dp(2), 0, dp(1), shade(base, -0.6f));
@@ -436,7 +449,7 @@ public class MainActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
             t.setPadding(0, dp(7), 0, dp(7));
-            t.setBackground(rounded(0x221F2B4D, 8, 0, 0));
+            t.setBackground(clayCut(0xFF1C2850, 7, 3));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             lp.leftMargin = i == 0 ? 0 : dp(4);
             steps.addView(t, lp);
@@ -489,15 +502,14 @@ public class MainActivity extends Activity {
     private View buildSettingsPanel() {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(c(R.color.bg));
         panel.setClickable(true);   // ne laisse pas passer les touches vers l'ecran principal
 
         // barre du haut
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(14), dp(16), dp(10));
-        bar.setBackgroundColor(c(R.color.panel));
+        bar.setPadding(dp(8), dp(14), dp(16), dp(10) + dp(6));
+        bar.setBackground(clayCut(0xFF16224A, 14, 6));
         FrameLayout back = new FrameLayout(this);
         back.setBackground(ripple(rounded(0x00000000, 24, 0, 0), 24));
         back.addView(new IconView(this, IconView.BACK, c(R.color.cyan)), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
@@ -514,10 +526,9 @@ public class MainActivity extends Activity {
         tc.addView(t);
         tc.addView(text("Réglages du robot", 12, R.color.muted, false));
         bar.addView(tc, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        panel.addView(bar, new LinearLayout.LayoutParams(MATCH, WRAP));
-        View line = new View(this);
-        line.setBackground(gradient(c(R.color.cyan), c(R.color.pink), 0));
-        panel.addView(line, new LinearLayout.LayoutParams(MATCH, dp(2)));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        barLp.setMargins(dp(10), dp(8), dp(10), dp(4));
+        panel.addView(bar, barLp);
 
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
@@ -807,11 +818,11 @@ public class MainActivity extends Activity {
             int accent = i >= 3 ? c(R.color.pink) : (i == 2 ? c(R.color.orange) : c(R.color.cyan));
             if (sel) {
                 b.setTextColor(c(R.color.ink));
-                b.setBackground(ripple(gradient(accent, c(R.color.violet), 12), 12));
-                glow(b, accent);
+                b.setBackground(ripple(clayCut(accent, 10, 5), 10));
+                b.setElevation(0f);
             } else {
                 b.setTextColor(accent);
-                b.setBackground(ripple(rounded(alpha(accent, 0x14), 12, alpha(accent, 0x77), 1), 12));
+                b.setBackground(ripple(clayCut(shade(accent, -0.62f), 10, 3), 10));
                 b.setElevation(0f);
             }
         }
@@ -960,8 +971,8 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(cut(c(R.color.card), c(R.color.border), 1, 16));
-        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(clayCut(0xFF182550, 16, 6));
+        card.setPadding(dp(16), dp(16), dp(16), dp(16) + dp(6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
         lp.bottomMargin = dp(14);
         card.setLayoutParams(lp);
@@ -972,8 +983,8 @@ public class MainActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(cut(c(R.color.field), c(R.color.border), 1, 8));
-        t.setPadding(dp(6), dp(12), dp(6), dp(10));
+        t.setBackground(clayCut(0xFF0F1B42, 9, 4));
+        t.setPadding(dp(6), dp(12), dp(6), dp(10) + dp(4));
         TextView v = text("0", 22, accentRes, true);
         v.setGravity(Gravity.CENTER);
         v.setShadowLayer(dp(6), 0, 0, c(accentRes));
@@ -1007,8 +1018,8 @@ public class MainActivity extends Activity {
     private Button primaryButton(String label, int fromRes, int toRes, View.OnClickListener l) {
         Button b = baseButton(label, l);
         b.setTextColor(c(R.color.ink));
-        b.setBackground(ripple(cutGradient(c(fromRes), c(toRes), 10), 10));
-        glow(b, c(fromRes));
+        b.setBackground(ripple(clayCut(c(fromRes), 10, 5), 10));
+        b.setPadding(dp(16), dp(12), dp(16), dp(12) + dp(5));
         return b;
     }
 
@@ -1016,8 +1027,9 @@ public class MainActivity extends Activity {
     private Button outlineButton(String label, int accentRes, View.OnClickListener l) {
         Button b = baseButton(label, l);
         int a = c(accentRes);
-        b.setTextColor(a);
-        b.setBackground(ripple(cut(alpha(a, 0x14), alpha(a, 0x99), 1, 10), 10));
+        b.setTextColor(shade(a, 0.25f));
+        b.setBackground(ripple(clayCut(shade(a, -0.62f), 10, 5), 10));
+        b.setPadding(dp(16), dp(12), dp(16), dp(12) + dp(5));
         return b;
     }
 
@@ -1037,8 +1049,9 @@ public class MainActivity extends Activity {
     /** Bouton discret (action secondaire). */
     private Button ghostButton(String label, View.OnClickListener l) {
         Button b = baseButton(label, l);
-        b.setTextColor(c(R.color.muted));
-        b.setBackground(ripple(cut(0x00000000, c(R.color.border), 1, 10), 10));
+        b.setTextColor(0xFFC3CFEA);
+        b.setBackground(ripple(clayCut(0xFF27335E, 10, 4), 10));
+        b.setPadding(dp(16), dp(12), dp(16), dp(12) + dp(4));
         return b;
     }
 
@@ -1400,7 +1413,7 @@ public class MainActivity extends Activity {
         if (pc != pillColor) {
             pillColor = pc;
             tvStatus.setTextColor(pc);
-            tvStatus.setBackground(rounded(alpha(pc, 0x22), 12, alpha(pc, 0x66), 1));
+            tvStatus.setBackground(clayCut(shade(pc, -0.72f), 12, 4));
         }
 
         // etapes + dernieres actions
@@ -1408,10 +1421,13 @@ public class MainActivity extends Activity {
         int accent = c(pr ? R.color.orange : R.color.cyan);
         for (int i = 0; i < 5; i++) {
             TextView t = stepChips[i];
-            GradientDrawable g = (GradientDrawable) t.getBackground();
-            if (i == ph) { g.setColor(accent); t.setTextColor(c(R.color.ink)); }
-            else if (ph >= 0 && i < ph) { g.setColor(alpha(c(R.color.green), 0x44)); t.setTextColor(c(R.color.green)); }
-            else { g.setColor(0x221F2B4D); t.setTextColor(c(R.color.muted)); }
+            int chip = (i == ph) ? 1 : (ph >= 0 && i < ph ? 2 : 0);
+            if (t.getTag() == null || ((Integer) t.getTag()) != chip + 10 * (pr ? 1 : 0)) {
+                t.setTag(chip + 10 * (pr ? 1 : 0));
+                if (chip == 1) { t.setBackground(clayCut(accent, 7, 3)); t.setTextColor(c(R.color.ink)); }
+                else if (chip == 2) { t.setBackground(clayCut(shade(c(R.color.green), -0.55f), 7, 3)); t.setTextColor(c(R.color.green)); }
+                else { t.setBackground(clayCut(0xFF1C2850, 7, 3)); t.setTextColor(c(R.color.muted)); }
+            }
         }
         if (running) {
             String[] ev = TurboBotService.recentEvents();
