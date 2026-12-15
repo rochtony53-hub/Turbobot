@@ -96,6 +96,14 @@ public class RulesFlowTest {
         ck("Tâche inactive", Rules.isTaskInactive(n("Cette tâche n’est plus active")));
         ck("Revérifier", Rules.isRecheck(n("Revérifier")) && Rules.isVerify(n("Revérifier")) && Rules.isVerify(n("Vérifier mon J’aime")));
         ck("J'aime masqués", Rules.isLikesHidden(n("Vos J’aime sur TikTok sont masqués")) && !Rules.isLikesHidden(n("J’aime sur TikTok")));
+        // ---- v1.10.1 : tous les reseaux coches, connexion, Take a breath ----
+        Rules.net = "all";
+        ck("Reseaux Instagram+TikTok : aucun n'est un autre reseau", !Rules.isOtherNetwork(n("S'abonner sur TikTok")) && !Rules.isOtherNetwork(n("Liker sur Instagram"))
+                && Rules.isOtherNetwork(n("Regarder sur YouTube")) && !Rules.isOtherNetLink("tiktok.com/@abc") && Rules.isOtherNetLink("youtube.com/watch/abc"));
+        Rules.net = "ig";
+        ck("Connexion TurboAbonnes", Rules.isLoginMarker(n("Bon retour parmi nous")) && Rules.isLoginMarker(n("Se connecter")) && Rules.isLoginMarker(n("Mot de passe"))
+                && Rules.isLoginMarker(n("E-mail ou nom sur le site")) && !Rules.isLoginMarker(n("S'abonner sur TikTok")) && !Rules.isLoginMarker(n("Tâches sociales")));
+        ck("Take a breath", Rules.isWaitBtn(n("Take a breath: next task in 1 s.")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

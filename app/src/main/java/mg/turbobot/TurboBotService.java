@@ -553,6 +553,17 @@ public class TurboBotService extends AccessibilityService {
             computeDanger(s);
             long sig = sigOf(pkg, s);
             if (sig == lastSig) stableCount++; else { lastSig = sig; stableCount = 1; lastProgressAt = now; stuckLevel = 0; }
+            // v1.10.1 : page de connexion TurboAbonnes : le robot ne touche a RIEN, il attend que l'utilisateur se connecte
+            if (!pr && isLoginScreen(s)) {
+                lastProgressAt = now;
+                lastGestureAt = now;
+                lastWatchdogAt = now;
+                actPending = false;
+                setStatus("Connectez-vous à " + prefs.siteName() + " : j'attends…");
+                if (!loginLogged) { loginLogged = true; log("Page de connexion : le robot attend"); pushEvent("Connexion requise : j'attends"); }
+                return 1500;
+            }
+            loginLogged = false;
             // Reconnaissance STRICTE du site choisi : jamais de melange TurboAbonnes / PR.SOCIAL
             // v1.9.1 : certains navigateurs ont une barre d'onglets permanente (puce « Fermer l'onglet … ») : ce n'est la grille d'onglets
             // que si AUCUN texte de la page du site n'est lisible (la grille ne montre que des vignettes).
@@ -953,10 +964,13 @@ public class TurboBotService extends AccessibilityService {
                 return 1200;
             }
             if (pr && curKind == 0) curKind = 1;        // PR.SOCIAL : seules les taches d'abonnement / like arrivent ici (commentaires deja ecartes)
-            if (pr && s.has(WAITBTN) && waitBtnTicks++ < 40) {
-                // « Take a breath : next task in 1 s » : le bouton n'est pas encore actif, on patiente sans compter d'essai
-                setStatus("PR.SOCIAL : le bouton Commencer s'active…");
-                return 350;
+            if (s.has(WAITBTN) && waitBtnTicks++ < 60) {
+                // « Take a breath : next task in 1 s » : le bouton n'est pas encore actif, on patiente sans compter d'essai (jamais d'annulation)
+                setStatus(pr ? "PR.SOCIAL : le bouton Commencer s'active…" : "« Take a breath » : j'attends que Commencer s'active…");
+                startClickAt = 0;
+                webStartAt = 0;
+                actPending = false;
+                return 450;
             }
             if (curKind == 0) {
                 // Tache que le robot ne sait pas faire : on ferme la fenetre sans la commencer
@@ -993,7 +1007,29 @@ public class TurboBotService extends AccessibilityService {
                     }
                 }
             }
-            if (!pr) {
+            if (!pr && webReady()) {
+                // WebView : coordonnees exactes (pas d'arbre en retard) -> on peut retaper « Commencer » s'il est toujours la, sans jamais annuler
+                long tnow = SystemClock.uptimeMillis();
+                long since = webStartAt > 0 ? tnow - webStartAt : Long.MAX_VALUE;
+                if (since < 3500) {
+                    setStatus("Attente de la fenêtre « En cours »…");
+                    actPending = false;
+                    return 700;
+                } else if (since < 8000) {
+                    webStartTries++;
+                    if (webStartTries > 6) {
+                        log("« Commencer » sans effet après 6 essais : tâche ignorée (non annulée)");
+                        pushEvent("Commencer sans effet : tâche ignorée");
+                        prefs.statAdd(Prefs.ST_SKIP);
+                        webStartTries = 0;
+                        webStartAt = 0;
+                        resetTask();
+                        closeSheet(s);
+                        return 1500;
+                    }
+                } else webStartTries = 0;
+            }
+            if (!pr && !webReady()) {
                 long tnow = SystemClock.uptimeMillis();
                 if (startClickAt > 0 && tnow - startClickAt < 60000) {
                     // v1.7.4 : « Commencer » deja touche : Chrome n'a peut-etre pas encore publie la fenetre « En cours ».
@@ -1023,7 +1059,7 @@ public class TurboBotService extends AccessibilityService {
             int keep = curKind;
             resetTask();
             curKind = keep;
-            if (!pr) { startClickAt = SystemClock.uptimeMillis(); startRetry = 0; }
+            if (!pr) { startClickAt = SystemClock.uptimeMillis(); startRetry = 0; webStartAt = startClickAt; }
             setPhase(1);
             setStatus(pr ? "Commencer" + (taskHandle.isEmpty() ? "" : " : @" + taskHandle)
                     : curKind == 2 ? "Début d'une tâche « Liker »…" : "Début d'une tâche « S'abonner »…");
@@ -1036,7 +1072,7 @@ public class TurboBotService extends AccessibilityService {
 
         // 2c. PR.SOCIAL (v1.9.1) : on revient d'Instagram / TikTok, la fenetre « En cours » est fermee et la liste montre le bandeau
         //     « Tâche en cours · Continuer » : on touche « Continuer » AVANT toute autre action, puis « Vérifier mon abonnement ».
-        if (pr && s.has(PR_BANNER) && !s.has(START) && !s.has(PR_SHEET)) {
+        if (s.has(PR_BANNER) && !s.has(START) && !s.has(PR_SHEET) && (pr || (!s.has(VERIFY) && !s.has(NEXT)))) {
             Item cont = s.first(CONTINUE);
             if (cont == null) {
                 for (Item x : s.items) {                       // repli : bouton lu dans le meme noeud que le bandeau (« ... continuer »)
@@ -1133,7 +1169,7 @@ public class TurboBotService extends AccessibilityService {
 
         // 3c'. PR.SOCIAL : page actualisee -> bandeau « Tâche en cours » + « Continuer ». On continue AVANT de toucher la liste,
         //      puis « Verifier mon abonnement ».
-        if (s.has(PR_BANNER)) {
+        if (s.has(PR_BANNER) && (pr || (!s.has(VERIFY) && !s.has(NEXT) && !s.has(START)))) {
             Item cont = s.first(CONTINUE);
             if (cont != null) {
                 idleTicks = 0;
@@ -1155,7 +1191,39 @@ public class TurboBotService extends AccessibilityService {
 
         // 4-pre. PR.SOCIAL (v1.9.1) : une tache attend sa verification (follow / like fait) mais le bandeau « Tâche en cours » n'est pas encore
         //        affiche : on NE touche AUCUNE ligne (cela effacerait la tache en cours). On laisse 8 s, puis on actualise une fois.
-        if (!(pr && followDone && igVisited) || s.has(PR_BANNER)) awaitBannerSince = 0L;
+        if (!(followDone && igVisited) || s.has(PR_BANNER)) { awaitBannerSince = 0L; awaitScrolls = 0; }
+        if (!pr && followDone && igVisited && !s.has(PR_BANNER) && !s.has(NOTASKS) && !s.has(VERIFY) && !s.has(RESTART) && !s.has(NEXT) && !s.has(START)) {
+            // v1.10.2 : retour d'Instagram / TikTok / autre reseau : ni fenetre « Vérifier » ni bandeau visible -> on defile vers le haut puis vers le bas
+            // pour retrouver « Tâche en cours · Continuer » (sans toucher aucune ligne de la liste)
+            if (awaitBannerSince == 0L) awaitBannerSince = now;
+            long since = now - awaitBannerSince;
+            if (since < 1500L) { setStatus("Retour : recherche de « Continuer »…"); return 500; }
+            if (since > 90000L) {
+                log("Bandeau « Continuer » introuvable depuis 90 s : tâche abandonnée côté robot");
+                pushEvent("Bandeau introuvable : tâche ignorée");
+                awaitBannerSince = 0L;
+                awaitScrolls = 0;
+                resetTask();
+                return 800;
+            }
+            if (since > 40000L && webReady() && now - lastRefreshAt > 25000L) {
+                lastRefreshAt = now;
+                log("Bandeau « Continuer » introuvable : rechargement de la page Tâches");
+                TurboWebActivity.openTasks();
+                markAct(3000);
+                return 3000;
+            }
+            int[] scw = screen();
+            int cyc = awaitScrolls++ % 14;
+            if (cyc < 7) {
+                setStatus("Retour : défilement vers le haut pour trouver « Continuer »…");
+                swipe(scw[0] * 0.5f, scw[1] * 0.36f, scw[0] * 0.5f, scw[1] * 0.80f);
+            } else {
+                setStatus("Retour : défilement vers le bas pour trouver « Continuer »…");
+                swipe(scw[0] * 0.5f, scw[1] * 0.78f, scw[0] * 0.5f, scw[1] * 0.34f);
+            }
+            return 900;
+        }
         if (pr && followDone && igVisited && !s.has(PR_BANNER) && !s.has(NOTASKS) && !s.has(VERIFY) && !s.has(RESTART)) {
             if (awaitBannerSince == 0L) awaitBannerSince = now;
             long since = now - awaitBannerSince;
@@ -1769,9 +1837,18 @@ public class TurboBotService extends AccessibilityService {
         }
     }
 
+    /** Le lien de la tache est-il un lien TikTok ? (reseau unique choisi, sinon on lit l'adresse du lien). */
+    private boolean linkIsTikTok(Item link) {
+        String n = prefs.net();
+        if ("tt".equals(n)) return true;
+        if ("ig".equals(n)) return false;
+        String raw = link == null || link.raw == null ? "" : link.raw.toLowerCase(Locale.ROOT);
+        return raw.contains("tiktok.com") && !raw.contains("instagram.com");
+    }
+
     private boolean openLinkByIntent(Item link, String handle) {
         try {
-            if ("tt".equals(prefs.net())) return openTikTokByIntent(link, handle);
+            if (linkIsTikTok(link)) return openTikTokByIntent(link, handle);
             String rest = "";
             String raw = link == null || link.raw == null ? "" : link.raw.trim();
             int k = raw.toLowerCase(Locale.ROOT).indexOf("instagram.com/");
@@ -1849,7 +1926,7 @@ public class TurboBotService extends AccessibilityService {
         String bestH = "", bestL = "";
         for (Item x : s.items) {
             if (!Rules.isPrRowTitle(x.t)) continue;
-            if (!Rules.rowNet(x.t).equals(prefs.net())) continue;      // un seul reseau a la fois (choix dans l'appli)
+            if (!"all".equals(prefs.net()) && !Rules.rowNet(x.t).equals(prefs.net())) continue;      // reseaux choisis dans l'appli
             if (ttLikesHidden && x.t.contains("j'aime") && x.t.contains("tiktok")) continue;   // J'aime masqués : verification impossible
             if (x.r.top <= sc[1] * 0.10f || x.r.centerY() > sc[1] * 0.86f) continue;
             boolean places = Rules.isPrPlaces(x.t);
@@ -2625,7 +2702,20 @@ public class TurboBotService extends AccessibilityService {
     //  Mode WebView (v1.10.0) : TurboAbonnes dans TurboPR, page lue par script
     // =====================================================================
 
-    private int webUnk;
+    private boolean loginLogged;
+
+    /** Page de connexion / d'inscription (au moins 2 textes typiques : « Se connecter », « Mot de passe »...). */
+    private boolean isLoginScreen(Screen s) {
+        int n = 0;
+        for (Item x : s.items) {
+            if (!x.t.isEmpty() && Rules.isLoginMarker(x.t)) n++;
+            if (n >= 2) return true;
+        }
+        return false;
+    }
+
+    private int webUnk, webStartTries;
+    private long webStartAt;
     private long lastWebSnapReq;
 
     /** Mode WebView actif pour le site choisi (TurboAbonnes seulement). */
@@ -2680,6 +2770,7 @@ public class TurboBotService extends AccessibilityService {
 
     /** Page de la WebView non reconnue (connexion, erreur, page inconnue) : on patiente, puis on recharge la page Tâches. */
     private long webUnknown(Screen s) {
+        if (isLoginScreen(s)) { setStatus("Connectez-vous à " + prefs.siteName() + " : j'attends…"); return 1500; }
         webUnk++;
         setStatus("Page non reconnue (WebView) : " + s.sample(4));
         if (webUnk == 3 || webUnk % 10 == 0) logSample("WebView non reconnue " + TurboWebActivity.currentUrl(), s);
@@ -2976,6 +3067,7 @@ public class TurboBotService extends AccessibilityService {
     private boolean ttLikesHidden;
     private boolean bannerLogged;
     private long awaitBannerSince;
+    private int awaitScrolls;
     private long lastBackAt;
     private long lastRecoverAt, lastIgOpenAt;
 
@@ -3832,6 +3924,21 @@ public class TurboBotService extends AccessibilityService {
         hudCount.setCompoundDrawables(hudIcon(R.drawable.ic_hud_check, 0xFF7DFFB8, 12), null, null, null);
         hudCount.setCompoundDrawablePadding(dp(4));
         gold(hudCount);
+        ImageView hudBackIv = hudIconButton(R.drawable.ic_hud_back, GOLD, 0xAAFFC83D, new Runnable() {
+            @Override public void run() {
+                // v1.10.1 : retour sur TurboPR (le robot se met en pause pour ne pas rouvrir le site)
+                if (!paused) togglePause();
+                try {
+                    Intent bi = new Intent(TurboBotService.this, MainActivity.class);
+                    bi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(bi);
+                } catch (Throwable t) { log("Retour TurboPR impossible : " + t.getClass().getSimpleName()); }
+            }
+        });
+        hudBackIv.setContentDescription("Retour sur TurboPR");
+        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(dp(30), dp(26));
+        backLp.rightMargin = dp(8);
+        top.addView(hudBackIv, backLp);
         top.addView(hudMode, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
         top.addView(hudCount, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -4174,14 +4281,15 @@ public class TurboBotService extends AccessibilityService {
 
     /** La ligne est-elle une tache Instagram ? Texte avec « instagram », sinon on regarde la meme carte : un autre reseau = refus. */
     private boolean rowIsInstagram(Screen s, Item x) {
-        final String want = "tt".equals(prefs.net()) ? "tiktok" : "instagram";       // un seul reseau a la fois (choix dans l'appli)
+        final boolean all = "all".equals(prefs.net());       // v1.10.1 : Instagram + TikTok (defaut)
+        final String want = "tt".equals(prefs.net()) ? "tiktok" : "instagram";
         final String other = "tt".equals(prefs.net()) ? "instagram" : "tiktok";
-        if (x.t.contains(want)) return true;
-        if (x.t.contains(other)) return false;
+        if (all ? (x.t.contains("instagram") || x.t.contains("tiktok")) : x.t.contains(want)) return true;
+        if (!all && x.t.contains(other)) return false;
         int band = Math.max(150, x.r.height() * 3);
         for (Item y : s.items) {
             if (y == x || y.t.isEmpty() || Math.abs(y.r.centerY() - x.r.centerY()) > band) continue;
-            if (y.t.contains(want)) return true;
+            if (all ? (y.t.contains("instagram") || y.t.contains("tiktok")) : y.t.contains(want)) return true;
         }
         for (Item y : s.items) {
             if (y == x || y.t.isEmpty() || Math.abs(y.r.centerY() - x.r.centerY()) > band) continue;

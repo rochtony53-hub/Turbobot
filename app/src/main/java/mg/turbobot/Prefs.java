@@ -94,9 +94,13 @@ final class Prefs {
     String siteName() { return isPr() ? "PR.SOCIAL" : "TurboAbonnes"; }
 
     private String browserKey() { return isPr() ? "browser_pr" : "browser"; }
-    /** Reseau des taches PR.SOCIAL : "ig" (Instagram, defaut) ou "tt" (TikTok). */
-    String net() { return "tt".equals(sp.getString("net", "ig")) ? "tt" : "ig"; }
-    void setNet(String n) { sp.edit().putString("net", "tt".equals(n) ? "tt" : "ig").apply(); }
+    /** v1.10.1 : reseaux des taches (les deux sites) : Instagram et TikTok coches par defaut. */
+    boolean netIg() { return sp.getBoolean("net_ig", true); }
+    boolean netTt() { return sp.getBoolean("net_tt", true); }
+    void setNetIg(boolean v) { sp.edit().putBoolean("net_ig", v).apply(); }
+    void setNetTt(boolean v) { sp.edit().putBoolean("net_tt", v).apply(); }
+    /** "all" (les deux, defaut), "ig" ou "tt". */
+    String net() { boolean a = netIg(), b = netTt(); return a == b ? "all" : b ? "tt" : "ig"; }
 
     /** v1.10.0 : TurboAbonnes s'ouvre dans la WebView de TurboPR (lecture par script, plus par l'arbre de Chrome). */
     boolean turboWeb() { return sp.getBoolean("turbo_web", true); }

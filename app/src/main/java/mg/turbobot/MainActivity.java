@@ -638,28 +638,25 @@ public class MainActivity extends Activity {
         }));
         root.addView(cm);
 
-        // ----- Reseau des taches PR.SOCIAL : Instagram OU TikTok -----
+        // ----- Reseaux des taches (PR.SOCIAL et TurboAbonnes) : Instagram + TikTok coches par defaut -----
         LinearLayout nc = card();
-        nc.addView(sectionTitle("Réseau des tâches (PR.SOCIAL)", R.color.blue));
-        nc.addView(text("Le robot ne fait que le réseau choisi, et seulement « Abonnement » et « J'aime ». Jamais de partage ni d'autres réseaux.", 11, R.color.muted, false));
-        final Button netIg = outlineButton("Instagram", R.color.blue, null);
-        final Button netTt = outlineButton("TikTok", R.color.cyan, null);
-        final Runnable netRefresh = new Runnable() {
-            @Override public void run() {
-                boolean tt = "tt".equals(prefs.net());
-                netIg.setText(tt ? "Instagram" : "✔  Instagram");
-                netTt.setText(tt ? "✔  TikTok" : "TikTok");
+        nc.addView(sectionTitle("Réseaux des tâches", R.color.blue));
+        nc.addView(text("Le robot fait les réseaux cochés, et seulement « Abonnement » et « J'aime ». Jamais de partage ni de commentaire.", 11, R.color.muted, false));
+        final android.widget.Switch[] netSw = new android.widget.Switch[2];
+        View rowIg = switchRow("Instagram", prefs.netIg(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                if (!on && !prefs.netTt()) { b.setChecked(true); toast("Au moins un réseau doit rester coché"); return; }
+                prefs.setNetIg(on);
             }
-        };
-        netIg.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { prefs.setNet("ig"); netRefresh.run(); toast("Réseau : Instagram"); }
         });
-        netTt.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { prefs.setNet("tt"); netRefresh.run(); toast("Réseau : TikTok"); }
+        View rowTt = switchRow("TikTok", prefs.netTt(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                if (!on && !prefs.netIg()) { b.setChecked(true); toast("Au moins un réseau doit rester coché"); return; }
+                prefs.setNetTt(on);
+            }
         });
-        nc.addView(netIg);
-        nc.addView(netTt);
-        netRefresh.run();
+        nc.addView(rowIg);
+        nc.addView(rowTt);
         root.addView(nc);
 
         // ----- Outils : notifications, mode test, statistiques -----
@@ -689,9 +686,10 @@ public class MainActivity extends Activity {
         app.addView(sectionTitle("Application du site", R.color.cyan));
         tvBrowserSet = text("", 12, R.color.muted, false);
         app.addView(tvBrowserSet);
-        app.addView(outlineButton("Choisir l'application (navigateur ou appli du site)", R.color.cyan, new View.OnClickListener() {
+        btnPick = outlineButton("Choisir l'application (navigateur ou appli du site)", R.color.cyan, new View.OnClickListener() {
             @Override public void onClick(View v) { pickBrowser(null); }
-        }));
+        });
+        app.addView(btnPick);
         btnWebOpen = outlineButton("Ouvrir TurboAbonnes (WebView) : connexion", R.color.cyan, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try { startActivity(new Intent(MainActivity.this, TurboWebActivity.class)); } catch (Throwable t) { toast("Ouverture impossible"); }
@@ -1275,7 +1273,7 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private Button btnWebOpen, btnWebToggle;
+    private Button btnWebOpen, btnWebToggle, btnPick;
 
     private void ensureBrowserQuiet() {
         if (prefs.browserPkg().isEmpty()) { try { ensureBrowser(); } catch (Throwable ignored) { } }
@@ -1346,14 +1344,17 @@ public class MainActivity extends Activity {
         String bp = prefs.browserPkg();
         boolean webMode = !pr && prefs.turboWeb();
         String where = webMode ? "WebView TurboPR" : (bp.isEmpty() ? "pas encore choisie" : appLabel(bp));
-        tvBrowser.setText(prefs.siteName() + " · application : " + where + " · vitesse : " + Prefs.speedName(prefs.speed()));
+        tvBrowser.setText(webMode ? prefs.siteName() + " · vitesse : " + Prefs.speedName(prefs.speed())
+                : prefs.siteName() + " · application : " + where + " · vitesse : " + Prefs.speedName(prefs.speed()));
         if (btnWebOpen != null) btnWebOpen.setVisibility(webMode ? View.VISIBLE : View.GONE);
+        if (btnPick != null) btnPick.setVisibility(webMode ? View.GONE : View.VISIBLE);
         if (btnWebToggle != null) {
             btnWebToggle.setVisibility(pr ? View.GONE : View.VISIBLE);
             btnWebToggle.setText("Mode WebView : " + (prefs.turboWeb() ? "activé" : "désactivé") + " (toucher pour changer)");
         }
         if (tvBrowserSet != null) {
-            tvBrowserSet.setText(webMode ? prefs.siteName() + " s'ouvre dans TurboPR (WebView). Ouvrez-le une fois pour vous connecter."
+            tvBrowserSet.setVisibility(webMode ? View.GONE : View.VISIBLE);
+            tvBrowserSet.setText(webMode ? ""
                     : prefs.siteName() + " s'ouvre dans : " + (bp.isEmpty() ? "pas encore choisie" : appLabel(bp) + "\n" + bp)
                     + (pr ? "\nAstuce : si PR.SOCIAL est installé comme appli (PWA), choisissez-la ici." : ""));
         }

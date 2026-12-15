@@ -8,7 +8,7 @@ final class Rules {
 
     static final String IG_PKG = "com.instagram.android";
     static final String IG_LITE = "com.instagram.lite";
-    /** Reseau choisi pour PR.SOCIAL : "ig" (Instagram) ou "tt" (TikTok). Mis a jour par le service a chaque cycle. */
+    /** Reseaux choisis : "all" (Instagram + TikTok, defaut), "ig" ou "tt". Mis a jour par le service a chaque cycle. */
     static volatile String net = "ig";
     /** TikTok, TikTok Lite, TikTok Asie... */
     static boolean isTt(String pkg) {
@@ -37,6 +37,13 @@ final class Rules {
         if (cs == null) return "";
         return cs.toString().replace('’', '\'').replace('‘', '\'')
                 .replace(' ', ' ').replace(' ', ' ').trim().toLowerCase(Locale.ROOT);
+    }
+
+    /** TurboAbonnes : texte des pages de connexion / d'inscription (le robot ne touche a rien et attend l'utilisateur). */
+    static boolean isLoginMarker(String t) {
+        return t.startsWith("bon retour parmi nous") || t.startsWith("connecte-toi pour retrouver") || t.equals("se connecter")
+                || t.startsWith("mot de passe") || t.startsWith("e-mail ou nom sur le site") || t.startsWith("créer mon compte")
+                || t.startsWith("nouveau site, nouveau compte") || t.equals("créer un compte") || t.startsWith("confirmer le mot de passe");
     }
 
     /** PR.SOCIAL : le bouton « Commencer » n'est pas encore actif (« Take a breath: next task in 1 s », « Le bouton est prêt dans quelques secondes »). */
@@ -155,7 +162,7 @@ final class Rules {
     /** Nom d'un autre reseau (TikTok, YouTube, Max...) : ligne / tache que le robot ne prend JAMAIS. */
     static boolean isOtherNetwork(String t) {
         if (t == null || t.isEmpty() || t.contains("instagram")) return false;
-        if ("tt".equals(Rules.net) && t.contains("tiktok")) return false;      // reseau choisi = TikTok
+        if (("tt".equals(Rules.net) || "all".equals(Rules.net)) && t.contains("tiktok")) return false;      // TikTok fait partie des reseaux choisis
         String net = "(tiktok|tik tok|youtube|facebook|twitter|telegram|snapchat|threads|spotify|pinterest|linkedin|twitch|discord|reddit|whatsapp|kick|vk|vkontakte|likee|kwai|soundcloud|deezer|max)";
         // « S'abonner sur TikTok », « Regarder sur YouTube » ou le nom du reseau seul ; pas « Récompense max »
         return t.matches("^" + net + "$") || t.matches("^.{0,40}\\b(sur|on|pour)\\s+" + net + "\\b.*$");
@@ -163,7 +170,7 @@ final class Rules {
     /** Lien d'un autre reseau affiche dans la fenetre de tache (tiktok.com/..., youtube.com/..., x.com/...). */
     static boolean isOtherNetLink(String t) {
         if (t == null || t.length() > 120 || t.contains("instagram.com")) return false;
-        if ("tt".equals(net) && t.contains("tiktok.com")) return false;      // reseau choisi = TikTok : son lien n'est pas « autre reseau »
+        if (("tt".equals(net) || "all".equals(net)) && t.contains("tiktok.com")) return false;      // TikTok choisi : son lien n'est pas « autre reseau »
         return t.matches(".*(^|[^a-z0-9])(tiktok\\.com|youtube\\.com|youtu\\.be|facebook\\.com|fb\\.com|fb\\.watch|twitter\\.com|x\\.com|t\\.me|snapchat\\.com|threads\\.net|spotify\\.com|pinterest\\.[a-z]+|linkedin\\.com|twitch\\.tv|discord\\.(gg|com)|telegram\\.(me|org)|reddit\\.com|vk\\.com|kick\\.com|wa\\.me|whatsapp\\.com|max\\.ru)/.*");
     }
 
