@@ -10,13 +10,75 @@ final class Rules {
     static final String IG_LITE = "com.instagram.lite";
     /** Reseaux choisis : "all" (Instagram + TikTok, defaut), "ig" ou "tt". Mis a jour par le service a chaque cycle. */
     static volatile String net = "ig";
+    /** v1.10.3 : X (PR.SOCIAL) et Facebook (TurboAbonnes) coches : mis a jour par le service a chaque cycle. */
+    static volatile boolean netX = false, netFb = false;
+    static final String X_LINK = ".*(^|[^a-z0-9])(x\\.com|twitter\\.com)/.*";
+    static final String FB_LINK = ".*(^|[^a-z0-9])(facebook\\.com|fb\\.com|fb\\.watch|fb\\.me)/.*";
     /** TikTok, TikTok Lite, TikTok Asie... */
     static boolean isTt(String pkg) {
         return pkg != null && (pkg.startsWith("com.zhiliaoapp.musically") || pkg.startsWith("com.ss.android.ugc.trill") || pkg.startsWith("com.tiktok"));
     }
-    static boolean isSocial(String pkg) { return isIg(pkg) || isTt(pkg); }
+    static boolean isSocial(String pkg) { return isIg(pkg) || isTt(pkg) || isX(pkg) || isFb(pkg); }
+    /** X (Twitter) et Facebook (appli classique ou Lite). */
+    static boolean isX(String pkg) { return pkg != null && (pkg.equals("com.twitter.android") || pkg.equals("com.twitter.android.lite")); }
+    static boolean isFb(String pkg) { return pkg != null && (pkg.equals("com.facebook.katana") || pkg.equals("com.facebook.lite")); }
     /** Reseau d'une ligne de tache PR.SOCIAL : "tt" si le titre parle de TikTok, sinon "ig". */
-    static String rowNet(String t) { return t.contains("tiktok") ? "tt" : "ig"; }
+    static String rowNet(String t) {
+        if (t.contains("tiktok")) return "tt";
+        if (t.contains("facebook")) return "fb";
+        if (isXTitle(t) || t.contains("twitter") || t.matches(".*\\bsur x\\b.*")) return "x";
+        return "ig";
+    }
+    private static boolean xStart(String t, String p) {
+        if (!t.startsWith(p)) return false;
+        if (t.length() == p.length()) return true;
+        return !Character.isLetterOrDigit(t.charAt(p.length()));
+    }
+    /** PR.SOCIAL : « Abonnement sur X », « Suivez-nous sur X/Twitter ». */
+    static boolean isXFollowTitle(String t) {
+        return xStart(t, "abonnement sur x") || xStart(t, "suivez-nous sur x") || xStart(t, "suivez nous sur x") || xStart(t, "suivez sur x")
+                || xStart(t, "abonnez-vous sur x") || xStart(t, "follow us on x") || xStart(t, "follow on x") || xStart(t, "subscription on x");
+    }
+    /** PR.SOCIAL : « J'aime sur X ». */
+    static boolean isXLikeTitle(String t) {
+        return xStart(t, "j'aime sur x") || xStart(t, "aimez sur x") || xStart(t, "aimez-nous sur x") || xStart(t, "like on x");
+    }
+    /** PR.SOCIAL : « Commenter sur X » (copier le texte, repondre sur X, capture). */
+    static boolean isXCommentTitle(String t) {
+        return xStart(t, "commenter sur x") || xStart(t, "commentaire sur x") || xStart(t, "comment on x") || xStart(t, "répondre sur x") || xStart(t, "repondre sur x");
+    }
+    static boolean isXTitle(String t) { return isXFollowTitle(t) || isXLikeTitle(t) || isXCommentTitle(t); }
+    /** Bouton « Suivre » de l'appli X. */
+    static boolean isXFollowBtn(String t) {
+        return t.equals("suivre") || t.equals("follow") || t.equals("suivre en retour") || t.equals("follow back")
+                || t.startsWith("suivre @") || t.startsWith("follow @");
+    }
+    static boolean isXFollowed(String t) {
+        return t.equals("abonné") || t.equals("abonné(e)") || t.equals("following") || t.equals("suivi") || t.equals("suivi(e)")
+                || t.equals("demande envoyée") || t.equals("pending") || t.equals("en attente")
+                || t.startsWith("abonné @") || t.startsWith("following @") || t.startsWith("se désabonner") || t.startsWith("unfollow");
+    }
+    static boolean isXLiked(String t) { return t.equals("aimé") || t.equals("liked") || t.startsWith("aimé ") || t.startsWith("j'aime retiré") || t.startsWith("liked "); }
+    static boolean isXUnavailable(String t) {
+        return t.contains("ce compte n'existe pas") || t.contains("this account doesn't exist") || t.contains("compte suspendu")
+                || t.contains("account suspended") || t.contains("cette publication n'existe pas") || t.contains("this post is unavailable")
+                || t.contains("cette page n'existe pas") || t.contains("hmm...this page doesn't exist");
+    }
+    /** Facebook : gros bouton « Suivre » du profil, etat « Suivi(e) » / « Favoris », feuille d'options du fil. */
+    static boolean isFbFollowBtn(String t) { return t.equals("suivre") || t.equals("follow") || t.equals("suivre la page") || t.equals("follow page"); }
+    static boolean isFbFollowed(String t) {
+        return t.equals("suivi(e)") || t.equals("suivi") || t.equals("favoris") || t.equals("abonné(e)") || t.equals("abonné") || t.equals("following")
+                || t.equals("favorites") || t.equals("demande envoyée");
+    }
+    static boolean isFbOptionsSheet(String t) { return t.equals("par défaut") || t.equals("ne plus suivre") || t.equals("dans votre fil") || t.equals("unfollow") || t.equals("default"); }
+    static boolean isFbUnavailable(String t) {
+        return t.contains("ce contenu n'est pas disponible") || t.contains("this content isn't available") || t.contains("cette page n'est pas disponible")
+                || t.contains("page introuvable") || t.contains("contenu indisponible") || t.contains("ce lien est peut-être rompu");
+    }
+    /** TikTok : le bouton « Suivre » a laisse la place a « Message » (profil deja suivi). */
+    static boolean isTtMessageBtn(String t) {
+        return t.equals("message") || t.equals("messages") || t.equals("envoyer un message") || t.equals("send message") || t.equals("mensaje") || t.equals("nachricht");
+    }
     /** Bouton « Suivre » de TikTok (jamais « Abonnement » / « S'abonner » : c'est l'abonnement payant du createur). */
     static boolean isTtFollowBtn(String t) {
         return t.equals("suivre") || t.equals("follow") || t.equals("suivre en retour") || t.equals("follow back")
@@ -61,7 +123,11 @@ final class Rules {
     static boolean isLikesHidden(String t) { return t.contains("sont masqués") && (t.contains("tiktok") || t.contains("j'aime")) || t.startsWith("vos j'aime sur tiktok"); }
     /** Bouton de nouvelle verification (apres un echec). */
     static boolean isRecheck(String t) { return t.equals("revérifier") || t.equals("reverifier") || t.equals("re-vérifier") || t.equals("vérifier à nouveau") || t.equals("verifier a nouveau"); }
-    static boolean isNext(String t) { return t.startsWith("tâche suivante") || t.startsWith("tache suivante"); }
+    static boolean isNext(String t) {
+        if (t.startsWith("tâche suivante") || t.startsWith("tache suivante")) return true;
+        // PR.SOCIAL : « Prochaine tâche → » (jamais « Prochaine tâche dans 5 s » = bouton d'attente)
+        return (t.startsWith("prochaine tâche") || t.startsWith("prochaine tache")) && !t.contains(" dans ") && !isWaitBtn(t) && t.length() <= 24;
+    }
     static boolean isVerify(String t) {
         return ((t.startsWith("vérifier mon") || t.startsWith("verifier mon") || t.startsWith("consultez mon")
                 || t.startsWith("vérifiez mon") || t.startsWith("check my")) && t.length() <= 40)
@@ -90,6 +156,8 @@ final class Rules {
         // TurboAbonnes + TikTok : uniquement S'abonner et Liker (jamais Partager en story, profil, commentaire)
         if (t.startsWith("s'abonner sur tiktok")) return 1;
         if (t.startsWith("liker sur tiktok") || t.startsWith("aimer sur tiktok")) return 2;
+        // TurboAbonnes + Facebook : uniquement S'abonner (les « Liker sur Facebook » ne sont jamais prises)
+        if (t.startsWith("s'abonner sur fac")) return 1;
         return 0;
     }
 
@@ -163,6 +231,8 @@ final class Rules {
     static boolean isOtherNetwork(String t) {
         if (t == null || t.isEmpty() || t.contains("instagram")) return false;
         if (("tt".equals(Rules.net) || "all".equals(Rules.net)) && t.contains("tiktok")) return false;      // TikTok fait partie des reseaux choisis
+        if (netX && (t.contains("twitter") || isXTitle(t))) return false;                                    // v1.10.3 : X (PR.SOCIAL)
+        if (netFb && t.contains("facebook")) return false;                                                   // v1.10.3 : Facebook (TurboAbonnes)
         String net = "(tiktok|tik tok|youtube|facebook|twitter|telegram|snapchat|threads|spotify|pinterest|linkedin|twitch|discord|reddit|whatsapp|kick|vk|vkontakte|likee|kwai|soundcloud|deezer|max)";
         // « S'abonner sur TikTok », « Regarder sur YouTube » ou le nom du reseau seul ; pas « Récompense max »
         return t.matches("^" + net + "$") || t.matches("^.{0,40}\\b(sur|on|pour)\\s+" + net + "\\b.*$");
@@ -171,6 +241,8 @@ final class Rules {
     static boolean isOtherNetLink(String t) {
         if (t == null || t.length() > 120 || t.contains("instagram.com")) return false;
         if (("tt".equals(net) || "all".equals(net)) && t.contains("tiktok.com")) return false;      // TikTok choisi : son lien n'est pas « autre reseau »
+        if (netX && t.matches(X_LINK)) return false;
+        if (netFb && t.matches(FB_LINK)) return false;
         return t.matches(".*(^|[^a-z0-9])(tiktok\\.com|youtube\\.com|youtu\\.be|facebook\\.com|fb\\.com|fb\\.watch|twitter\\.com|x\\.com|t\\.me|snapchat\\.com|threads\\.net|spotify\\.com|pinterest\\.[a-z]+|linkedin\\.com|twitch\\.tv|discord\\.(gg|com)|telegram\\.(me|org)|reddit\\.com|vk\\.com|kick\\.com|wa\\.me|whatsapp\\.com|max\\.ru)/.*");
     }
 
@@ -183,7 +255,12 @@ final class Rules {
                 || t.startsWith("start ·") || t.equals("start") || t.equals("start task");
     }
     static boolean isTaskRow(String t) { return rowKind(t) != 0; }
-    static boolean isLinkText(String t) { return (t.contains("instagram.com/") || t.contains("tiktok.com/")) && t.length() <= 80; }
+    static boolean isLinkText(String t) {
+        if (t.length() > 80) return false;
+        if (t.contains("instagram.com/") || t.contains("tiktok.com/")) return true;
+        if (netX && t.matches(X_LINK)) return true;
+        return netFb && t.matches(FB_LINK);
+    }
     /** Textes propres a une fenetre de tache que le robot ne sait pas faire (story, capture d'ecran a envoyer...). */
     static boolean isUnknownSheetText(String t) {
         return t.startsWith("enregistrer ou partager")
@@ -360,7 +437,8 @@ final class Rules {
                 || t.startsWith("follow us on instagram") || t.startsWith("follow on instagram")
                 || t.startsWith("like on instagram") || t.startsWith("subscription on instagram")
                 || t.startsWith("abonnement sur tiktok") || t.startsWith("j'aime sur tiktok") || t.startsWith("suivez-nous sur tiktok")
-                || t.startsWith("follow on tiktok") || t.startsWith("like on tiktok") || t.startsWith("follow us on tiktok");
+                || t.startsWith("follow on tiktok") || t.startsWith("like on tiktok") || t.startsWith("follow us on tiktok")
+                || isXTitle(t);
     }
 
     /** Sous-titre d'une vraie tache de la liste : « @compte · places : 22,000 » (les lignes de l'historique n'ont pas « places : »). */

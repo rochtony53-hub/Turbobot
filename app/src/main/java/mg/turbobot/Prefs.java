@@ -100,7 +100,15 @@ final class Prefs {
     void setNetIg(boolean v) { sp.edit().putBoolean("net_ig", v).apply(); }
     void setNetTt(boolean v) { sp.edit().putBoolean("net_tt", v).apply(); }
     /** "all" (les deux, defaut), "ig" ou "tt". */
-    String net() { boolean a = netIg(), b = netTt(); return a == b ? "all" : b ? "tt" : "ig"; }
+    String net() { boolean a = netIg(), b = netTt(); return a == b ? (a ? "all" : "none") : b ? "tt" : "ig"; }
+    /** v1.10.3 : X (PR.SOCIAL : abonnement + J'aime) et Facebook (TurboAbonnes : S'abonner), coches par defaut. */
+    boolean netX() { return sp.getBoolean("net_x", true); }
+    boolean netFb() { return sp.getBoolean("net_fb", true); }
+    /** v1.10.4 : « Commenter sur X » (PR.SOCIAL), coche par defaut. */
+    boolean xComment() { return sp.getBoolean("x_comment", true); }
+    void setXComment(boolean v) { sp.edit().putBoolean("x_comment", v).apply(); }
+    void setNetX(boolean v) { sp.edit().putBoolean("net_x", v).apply(); }
+    void setNetFb(boolean v) { sp.edit().putBoolean("net_fb", v).apply(); }
 
     /** v1.10.0 : TurboAbonnes s'ouvre dans la WebView de TurboPR (lecture par script, plus par l'arbre de Chrome). */
     boolean turboWeb() { return sp.getBoolean("turbo_web", true); }

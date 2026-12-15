@@ -337,23 +337,43 @@ public class MainActivity extends Activity {
         styleTile(modePr, pr, c(R.color.orange), c(R.color.pink), running);
     }
 
+    /** Eclaircit (f > 0) ou assombrit (f < 0) une couleur opaque. */
+    private int shade(int color, float f) {
+        int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
+        if (f >= 0) { r += (int) ((255 - r) * f); g += (int) ((255 - g) * f); b += (int) ((255 - b) * f); }
+        else { r = (int) (r * (1 + f)); g = (int) (g * (1 + f)); b = (int) (b * (1 + f)); }
+        return 0xFF000000 | (Math.max(0, Math.min(255, r)) << 16) | (Math.max(0, Math.min(255, g)) << 8) | Math.max(0, Math.min(255, b));
+    }
+
+    /** Tuile « argile 3D » : opaque, colorée, avec épaisseur (ombre dure dessous) et reflet en haut. */
+    private Drawable clay(int base, int radiusDp, boolean pressedLook) {
+        int depth = dp(pressedLook ? 3 : 7);
+        GradientDrawable shadow = new GradientDrawable();
+        shadow.setColor(shade(base, -0.45f));
+        shadow.setCornerRadius(dp(radiusDp));
+        GradientDrawable body = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{shade(base, 0.28f), base, shade(base, -0.12f)});
+        body.setCornerRadius(dp(radiusDp));
+        body.setStroke(dp(1), shade(base, 0.45f));
+        GradientDrawable gloss = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x66FFFFFF, 0x00FFFFFF});
+        gloss.setCornerRadius(dp(radiusDp));
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new Drawable[]{shadow, body, gloss});
+        ld.setLayerInset(0, 0, depth, 0, 0);
+        ld.setLayerInset(1, 0, 0, 0, depth);
+        ld.setLayerInset(2, dp(5), dp(3), dp(5), depth + dp(26));
+        return ld;
+    }
+
     private void styleTile(LinearLayout t, boolean selected, int c1, int c2, boolean locked) {
         TextView a = (TextView) t.getChildAt(0);
         TextView b = (TextView) t.getChildAt(1);
-        if (selected) {
-            t.setBackground(ripple(gradient(alpha(c1, 0x55), alpha(c2, 0x33), 16, c1, 2), 16));
-            a.setTextColor(0xFFFFFFFF);
-            a.setShadowLayer(dp(8), 0, 0, c1);
-            b.setTextColor(c1);
-            glow(t, c1);
-        } else {
-            t.setBackground(ripple(rounded(c(R.color.card), 16, c(R.color.border), 1), 16));
-            a.setTextColor(c(R.color.muted));
-            a.setShadowLayer(0, 0, 0, 0);
-            b.setTextColor(c(R.color.muted));
-            t.setElevation(0f);
-        }
-        t.setAlpha(locked && !selected ? 0.45f : 1f);
+        int base = selected ? c1 : shade(c1, -0.38f);       // choisie : couleur vive ; l'autre : même couleur, plus sombre (jamais transparente)
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), clay(base, 18, !selected), null));
+        t.setPadding(dp(8), dp(14), dp(8), dp(selected ? 19 : 17));
+        a.setTextColor(0xFFFFFFFF);
+        a.setShadowLayer(dp(2), 0, dp(1), shade(base, -0.6f));
+        b.setTextColor(selected ? 0xFFFFFFFF : 0xFFE6E6E6);
+        if (selected) glow(t, c1); else t.setElevation(0f);
+        t.setAlpha(locked && !selected ? 0.8f : 1f);
     }
 
     /** Zone centrale : gros bouton POWER. */
@@ -642,21 +662,37 @@ public class MainActivity extends Activity {
         LinearLayout nc = card();
         nc.addView(sectionTitle("Réseaux des tâches", R.color.blue));
         nc.addView(text("Le robot fait les réseaux cochés, et seulement « Abonnement » et « J'aime ». Jamais de partage ni de commentaire.", 11, R.color.muted, false));
-        final android.widget.Switch[] netSw = new android.widget.Switch[2];
         View rowIg = switchRow("Instagram", prefs.netIg(), new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                if (!on && !prefs.netTt()) { b.setChecked(true); toast("Au moins un réseau doit rester coché"); return; }
+                if (!on && !prefs.netTt() && !prefs.netX() && !prefs.netFb()) { b.setChecked(true); toast("Au moins un réseau doit rester coché"); return; }
                 prefs.setNetIg(on);
             }
         });
         View rowTt = switchRow("TikTok", prefs.netTt(), new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                if (!on && !prefs.netIg()) { b.setChecked(true); toast("Au moins un réseau doit rester coché"); return; }
+                if (!on && !prefs.netIg() && !prefs.netX() && !prefs.netFb()) { b.setChecked(true); toast("Au moins un réseau doit rester coché"); return; }
                 prefs.setNetTt(on);
+            }
+        });
+        View rowX = switchRow("X (Twitter) : PR.SOCIAL, Abonnement + J'aime", prefs.netX(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                if (!on && !prefs.netIg() && !prefs.netTt() && !prefs.netFb()) { b.setChecked(true); toast("Au moins un réseau doit rester coché"); return; }
+                prefs.setNetX(on);
+            }
+        });
+        View rowFb = switchRow("Facebook : TurboAbonnes, S'abonner (avec capture)", prefs.netFb(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                if (!on && !prefs.netIg() && !prefs.netTt() && !prefs.netX()) { b.setChecked(true); toast("Au moins un réseau doit rester coché"); return; }
+                prefs.setNetFb(on);
             }
         });
         nc.addView(rowIg);
         nc.addView(rowTt);
+        nc.addView(rowX);
+        nc.addView(switchRow("X : « Commenter » (copier, répondre, capture) : PR.SOCIAL", prefs.xComment(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) { prefs.setXComment(on); }
+        }));
+        nc.addView(rowFb);
         root.addView(nc);
 
         // ----- Outils : notifications, mode test, statistiques -----

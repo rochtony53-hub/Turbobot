@@ -146,6 +146,8 @@ public class TurboBotService extends AccessibilityService {
     private int shotPhase, pickTaps, pickOk, sendTries, addTries, cmSendTries, cmTypeTries;
     private long shotAt, pickAt, cmAt, lastRefreshAt;
     private String commentText = "";
+    private boolean xcCopied;            // v1.10.4 : « Commenter sur X » : icone « copier » du commentaire touchee
+    private int xcCopyTries, xcReadTries;
     /** Attente apres « C'est note » avant « Tache suivante » (modifiable par les tests). */
     static long NEXT_WAIT_MS = 5000;
     /** PR.SOCIAL : la verification est faite par le site (jusqu'a 25 min), « Tache suivante » apparait tout de suite. */
@@ -430,6 +432,8 @@ public class TurboBotService extends AccessibilityService {
         ttBack = false;
         ttRelinks = 0;
         ttClickAt = 0L;
+        ttMsgSince = 0L;
+        fbFavTries = 0;
         stabY = -1;
         waitBtnTicks = 0;
         startClickAt = 0L;
@@ -439,7 +443,7 @@ public class TurboBotService extends AccessibilityService {
         intentLaunchedAt = 0L;
         if (shotPhase != 0) setOverlayHidden(false);
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
-        pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false;
+        pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false; xcCopied = false; xcCopyTries = 0; xcReadTries = 0;
         cmSendTries = 0; cmTypeTries = 0; cmAt = 0L;
         softRetries = 0;
         followDone = false;
@@ -516,6 +520,8 @@ public class TurboBotService extends AccessibilityService {
 
     private long step() {
         Rules.net = prefs.net();
+        Rules.netX = prefs.isPr() && prefs.netX();
+        Rules.netFb = !prefs.isPr() && prefs.netFb();
         long now = SystemClock.uptimeMillis();
         if (gestureBusy) {
             if (now - gestureStartedAt > 4000) {
@@ -678,6 +684,8 @@ public class TurboBotService extends AccessibilityService {
             }
             if (stableCount < 2) return 250;      // l'ecran bouge encore (animation) : on attend qu'il soit stable
             if (Rules.isTt(pkg)) return stepTikTok(s);
+            if (Rules.isX(pkg)) return stepX(s);
+            if (Rules.isFb(pkg)) return stepFacebook(s);
             if (Rules.isIg(pkg)) return stepInstagram(s);
             if (shotPhase == 2) return stepShot();                                   // capture en cours (SystemUI peut passer devant)
             if (picking && needProof && !ours && looksLikePicker(pkg, s)) return stepPicker(s);
@@ -780,6 +788,12 @@ public class TurboBotService extends AccessibilityService {
         // 1. Ecran "C'est note" : compter puis tache suivante
         it = s.first(NEXT);
         if (it != null) {
+            boolean placesTaken = false;
+            for (Item x : s.items) if (x.t.startsWith("toutes les places sont prises")) { placesTaken = true; break; }
+            if (!nextCounted && placesTaken) {
+                nextCounted = true;
+                log("« Toutes les places sont prises » : tâche non comptée, on passe à la suivante");
+            }
             if (!nextCounted) {   // compte UNE seule fois par ecran « C'est note » (meme si le tap sur « Tache suivante » est refait)
                 nextCounted = true;
                 prefs.addDone();
@@ -836,6 +850,14 @@ public class TurboBotService extends AccessibilityService {
                     return 1500;
                 }
             }
+        }
+
+        // 1c-X. v1.10.3 : « J'aime sur X » qui demande une capture d'ecran : on annule la tache (« Annuler la tâche » puis « Oui, l'annuler »)
+        if (pr && s.first(START) == null && s.first(PROOF_ADD) != null && prSheetIsXLike(s)) {
+            xLikeBlockUntil = SystemClock.uptimeMillis() + 600000L;
+            log("J'aime sur X : capture d'écran demandée → tâche annulée (les J'aime X sont ignorés 10 min)");
+            pushEvent("J'aime X : capture demandée, annulée");
+            return hardCancel(s, "J'aime sur X : capture d'écran demandée");
         }
 
         // 1c. Preuve par capture d'ecran (« Ajouter une capture » / « Envoyer pour verification »), TurboAbonnes et PR.SOCIAL
@@ -944,7 +966,8 @@ public class TurboBotService extends AccessibilityService {
             noRowTicks = 0;
             int k = s.kind();
             if (k != 0) curKind = k;
-            if (pr && k == 0 && s.has(PR_COMMENT)) {
+            if (pr && k == 0 && prSheetIsXComment(s)) { curKind = 3; if (!prefs.testMode()) log("« Commenter sur X » : tâche prise (copier, répondre, capture)"); }
+            if (pr && k == 0 && s.has(PR_COMMENT) && curKind != 3) {
                 // PR.SOCIAL « Commentaire sur Instagram » : jamais prise (capture + texte), on ferme avec la croix X
                 String ck = prSheetHandle(s);
                 if (ck.isEmpty()) ck = !taskHandle.isEmpty() ? taskHandle : rowKeyL;
@@ -1311,6 +1334,7 @@ public class TurboBotService extends AccessibilityService {
             int kk = pr ? 1 : Rules.rowKind(best.t);
             resetTask();
             curKind = kk;
+            curNet = Rules.rowNet(best.t);
             taskHandle = rowH;
             setPhase(0);
             setStatus(pr && !rowH.isEmpty() ? "Ouverture de la tâche @" + rowH : "Ouverture d'une tâche…");
@@ -1559,6 +1583,7 @@ public class TurboBotService extends AccessibilityService {
         if (pr) {
             String h = prSheetHandle(s);
             if (!h.isEmpty()) taskHandle = h;
+            curNet = prSheetNet(s);
         }
         if (link == null) {
             linkWait++;
@@ -1749,7 +1774,7 @@ public class TurboBotService extends AccessibilityService {
             String v = t.toString().trim();
             for (String tok : v.split("\\s+")) {
                 String lo = tok.toLowerCase(Locale.ROOT);
-                if ((lo.contains("instagram.com/") || lo.contains("tiktok.com/")) && !tok.contains("\u2026") && !tok.endsWith("...")) return tok;
+                if ((lo.contains("instagram.com/") || lo.contains("tiktok.com/") || lo.matches(Rules.X_LINK) || lo.matches(Rules.FB_LINK)) && !tok.contains("\u2026") && !tok.endsWith("...")) return tok;
             }
         } catch (Throwable ignored) { }
         return "";
@@ -1846,9 +1871,90 @@ public class TurboBotService extends AccessibilityService {
         return raw.contains("tiktok.com") && !raw.contains("instagram.com");
     }
 
+    /** Reseau du lien (« ig », « tt », « x », « fb ») : par l'adresse affichee, sinon par la tache en cours. */
+    private String linkNetOf(Item link) {
+        String raw = link == null || link.raw == null ? "" : link.raw.toLowerCase(Locale.ROOT);
+        if (raw.contains("instagram.com")) return "ig";
+        if (raw.contains("tiktok.com")) return "tt";
+        if (raw.matches(Rules.X_LINK)) return "x";
+        if (raw.matches(Rules.FB_LINK)) return "fb";
+        if (!curNet.isEmpty()) return curNet;
+        return "tt".equals(prefs.net()) ? "tt" : "ig";
+    }
+
+    private String installedPkg(String[] pk) {
+        for (String p : pk) {
+            try { getPackageManager().getPackageInfo(p, 0); return p; } catch (Throwable ignored) { }
+        }
+        return "";
+    }
+
+    /** Ouvre https://x.com/... directement dans l'appli X (abonnement : @compte lu dans la fenetre si le lien est tronque). */
+    private boolean openXByIntent(Item link, String handle) {
+        try {
+            String raw = link == null || link.raw == null ? "" : link.raw.trim();
+            String lo = raw.toLowerCase(Locale.ROOT);
+            int k = Math.max(lo.indexOf("x.com/"), lo.indexOf("twitter.com/"));
+            String url = "";
+            if (k >= 0) {
+                String r = raw.substring(raw.indexOf('/', k) + 1).trim();
+                if (!r.isEmpty() && !r.contains("\u2026") && !r.endsWith("...") && r.matches("[A-Za-z0-9_.\\-/?=&%@]+")) url = "https://x.com/" + r;
+                else log("Lien X tronqué : " + Rules.clip(raw, 40));
+            }
+            if (url.isEmpty() && handle != null && !handle.isEmpty() && curKind == 1 && handle.matches("[A-Za-z0-9_]+")) {
+                url = "https://x.com/" + handle;
+                log("Compte lu dans la fenêtre : @" + handle);
+            }
+            if (url.isEmpty()) return false;
+            String use = installedPkg(new String[]{"com.twitter.android", "com.twitter.android.lite"});
+            if (use.isEmpty()) return false;
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.setPackage(use);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            log("Lien ouvert directement dans X (essai " + intentTries + ") : " + Rules.clip(url, 50));
+            pushEvent("X ouvert");
+            return true;
+        } catch (Throwable t) {
+            log("Ouverture X impossible : " + t.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** Ouvre le profil Facebook directement dans l'appli Facebook (seulement si le lien affiche est complet). */
+    private boolean openFbByIntent(Item link, String handle) {
+        try {
+            String raw = link == null || link.raw == null ? "" : link.raw.trim();
+            String lo = raw.toLowerCase(Locale.ROOT);
+            int k = Math.max(lo.indexOf("facebook.com/"), lo.indexOf("fb.com/"));
+            String url = "";
+            if (k >= 0) {
+                String r = raw.substring(raw.indexOf('/', k) + 1).trim();
+                if (!r.isEmpty() && !r.contains("\u2026") && !r.endsWith("...") && r.matches("[A-Za-z0-9_.\\-/?=&%@]+")) url = "https://www.facebook.com/" + r;
+                else log("Lien Facebook tronqué : " + Rules.clip(raw, 40));
+            }
+            if (url.isEmpty()) return false;
+            String use = installedPkg(new String[]{"com.facebook.katana", "com.facebook.lite"});
+            if (use.isEmpty()) return false;
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.setPackage(use);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            log("Lien ouvert directement dans Facebook (essai " + intentTries + ") : " + Rules.clip(url, 50));
+            pushEvent("Facebook ouvert");
+            return true;
+        } catch (Throwable t) {
+            log("Ouverture Facebook impossible : " + t.getClass().getSimpleName());
+            return false;
+        }
+    }
+
     private boolean openLinkByIntent(Item link, String handle) {
         try {
-            if (linkIsTikTok(link)) return openTikTokByIntent(link, handle);
+            String ln = linkNetOf(link);
+            if ("tt".equals(ln)) return openTikTokByIntent(link, handle);
+            if ("x".equals(ln)) return openXByIntent(link, handle);
+            if ("fb".equals(ln)) return openFbByIntent(link, handle);
             String rest = "";
             String raw = link == null || link.raw == null ? "" : link.raw.trim();
             int k = raw.toLowerCase(Locale.ROOT).indexOf("instagram.com/");
@@ -1926,7 +2032,9 @@ public class TurboBotService extends AccessibilityService {
         String bestH = "", bestL = "";
         for (Item x : s.items) {
             if (!Rules.isPrRowTitle(x.t)) continue;
-            if (!"all".equals(prefs.net()) && !Rules.rowNet(x.t).equals(prefs.net())) continue;      // reseaux choisis dans l'appli
+            if (!netAllows(Rules.rowNet(x.t))) continue;                                           // reseaux choisis dans l'appli
+            if (xLikeBlockUntil > SystemClock.uptimeMillis() && Rules.isXLikeTitle(x.t)) continue;   // J'aime X : capture demandee
+            if (Rules.isXCommentTitle(x.t) && !prefs.xComment()) continue;                           // « Commenter sur X » decoche
             if (ttLikesHidden && x.t.contains("j'aime") && x.t.contains("tiktok")) continue;   // J'aime masqués : verification impossible
             if (x.r.top <= sc[1] * 0.10f || x.r.centerY() > sc[1] * 0.86f) continue;
             boolean places = Rules.isPrPlaces(x.t);
@@ -1957,7 +2065,50 @@ public class TurboBotService extends AccessibilityService {
         }
         rowHandle = bestH;
         rowKeyL = bestL;
+        if (best != null) curNet = Rules.rowNet(best.t);
         return best;
+    }
+
+    /** Le reseau d'une ligne (« ig », « tt », « x », « fb ») est-il coche dans l'appli ? */
+    private boolean netAllows(String rn) {
+        if ("tt".equals(rn)) return prefs.netTt();
+        if ("x".equals(rn)) return prefs.isPr() && prefs.netX();
+        if ("fb".equals(rn)) return !prefs.isPr() && prefs.netFb();
+        return prefs.netIg();
+    }
+
+    /** Titre de la fenetre PR.SOCIAL ouverte (le plus bas, au-dessus de « Récompense »), ou null. */
+    private Item prSheetTitle(Screen s) {
+        Item recomp = null;
+        for (Item i : s.items) if (i.t.equals("récompense")) { recomp = i; break; }
+        Item title = null;
+        for (Item i : s.items) {
+            if (!Rules.isPrRowTitle(i.t)) continue;
+            if (recomp != null && i.r.top >= recomp.r.top) continue;
+            if (title == null || i.r.top > title.r.top) title = i;
+        }
+        return recomp == null ? null : title;      // sans « Récompense » a l'ecran, le titre pourrait etre celui d'une ligne de la liste
+    }
+
+    /** Reseau de la tache dans la fenetre PR.SOCIAL (sinon celui memorise a l'ouverture de la ligne). */
+    private String prSheetNet(Screen s) {
+        Item t = prSheetTitle(s);
+        if (t != null) return Rules.rowNet(t.t);
+        return curNet.isEmpty() ? "ig" : curNet;
+    }
+
+    /** Fenetre « Commenter sur X » (si les commentaires X sont coches dans l'appli). */
+    private boolean prSheetIsXComment(Screen s) {
+        if (!pr || !prefs.xComment() || !prefs.netX()) return false;
+        Item t = prSheetTitle(s);
+        if (t != null) return Rules.isXCommentTitle(t.t);
+        return "x".equals(curNet) && s.has(PR_COMMENT);
+    }
+
+    private boolean prSheetIsXLike(Screen s) {
+        Item t = prSheetTitle(s);
+        if (t != null) return Rules.isXLikeTitle(t.t);
+        return "x".equals(curNet) && (curKind == 2 || s.kind() == 2);
     }
 
     /** @compte de la tache dans la fenetre ouverte : celui qui suit le titre, jamais la colonne « COMPTE » ni notre compte. */
@@ -2007,6 +2158,9 @@ public class TurboBotService extends AccessibilityService {
     // =====================================================================
 
     private boolean ttBack;
+    private String curNet = "";            // v1.10.3 : reseau de la tache en cours ("ig", "tt", "x", "fb")
+    private long xLikeBlockUntil;          // v1.10.3 : « J'aime sur X » avec capture : lignes ignorees jusqu'a cette heure
+    private long ttMsgSince;               // v1.10.3 : TikTok « Message » vu depuis
     private int ttRelinks;
     private long ttClickAt;
 
@@ -2100,6 +2254,28 @@ public class TurboBotService extends AccessibilityService {
             setStatus("TikTok : déjà suivi, retour à " + prefs.siteName() + "…");
             return 300;
         }
+        {
+            // v1.10.3 : le bouton « Suivre » est devenu « Message » (profil deja suivi) : on retourne a la verification
+            boolean fol = false, msg = false;
+            for (Item x : s.items) {
+                if (x.r.top <= 0) continue;
+                if (Rules.isTtFollowBtn(x.t) && x.r.width() >= sc[0] * 0.2f) fol = true;
+                if (Rules.isTtMessageBtn(x.t) && x.r.centerY() < sc[1] * 0.75f && x.r.width() >= sc[0] * 0.12f) msg = true;
+            }
+            if (msg && !fol && !feed && age >= 2500L) {
+                if (ttMsgSince == 0L) ttMsgSince = now;
+                if (now - ttMsgSince >= 1200L) {
+                    followDone = true;
+                    setPhase(3);
+                    log("TikTok : « Message » à la place de « Suivre » : abonnement fait, retour pour vérifier");
+                    setStatus("TikTok : déjà suivi (Message), retour à " + prefs.siteName() + "…");
+                    return 300;
+                }
+                setStatus("TikTok : « Message » vu, je confirme…");
+                return 300;
+            }
+            ttMsgSince = 0L;
+        }
         Item f = null;
         for (Item x : s.items) {
             if (!Rules.isTtFollowBtn(x.t) || x.r.top <= 0) continue;
@@ -2117,6 +2293,343 @@ public class TurboBotService extends AccessibilityService {
         setStatus("TikTok : j'attends le profil…");
         return 400;
     }
+
+    /** « Commenter sur X » : lit le texte a publier dans la fenetre et touche l'icone « copier » (une fois). Retourne 0 si pret. */
+    private long xcPrepare(Screen s) {
+        Item head = null, foot = null;
+        for (Item x : s.items) {
+            if (x.r.top <= 0) continue;
+            if (x.t.startsWith("copiez le commentaire") && (head == null || x.r.top < head.r.top)) head = x;
+            if (x.t.startsWith("publiez-le exactement") && (foot == null || x.r.top < foot.r.top)) foot = x;
+        }
+        if (commentText.isEmpty()) {
+            Item best = null;
+            if (head != null) {
+                for (Item x : s.items) {
+                    if (x.edit || x.t.length() < 3 || x.r.top <= 0) continue;
+                    if (x.r.top < head.r.bottom - 6) continue;
+                    if (foot != null && x.r.bottom > foot.r.top + 6) continue;
+                    if (x.t.startsWith("copiez le commentaire") || x.t.startsWith("publiez-le") || x.t.startsWith("le texte apparaît")) continue;
+                    if (x.r.width() > screen()[0] * 0.95f) continue;
+                    if (best == null || x.t.length() > best.t.length()) best = x;
+                }
+            }
+            if (best != null) {
+                commentText = (best.raw == null || best.raw.isEmpty() ? best.t : best.raw).trim();
+                log("Commentaire X lu : " + Rules.clip(commentText, 40));
+            } else {
+                xcReadTries++;
+                if (xcReadTries > 5) return abandonTask(s, "texte du commentaire X illisible");
+                setStatus("Commentaire X : lecture du texte…");
+                if (xcReadTries == 3) {
+                    int[] sw = screen();
+                    swipe(sw[0] * 0.5f, sw[1] * 0.45f, sw[0] * 0.5f, sw[1] * 0.70f);   // fenetre defilee : on remonte
+                }
+                return 700;
+            }
+        }
+        if (!xcCopied) {
+            Item icon = null;
+            int[] sc = screen();
+            if (head != null) {
+                for (Item x : s.items) {
+                    if (!(x.t.isEmpty() || x.t.startsWith("copier")) || !x.isClk() || x.r.top <= 0) continue;
+                    if (x.r.centerX() < sc[0] * 0.8f || x.r.centerY() < head.r.bottom || (foot != null && x.r.centerY() > foot.r.top)) continue;
+                    if (icon == null || x.r.top < icon.r.top) icon = x;
+                }
+            }
+            xcCopyTries++;
+            if (icon != null) {
+                xcCopied = true;
+                log("Commentaire X : « copier » touché");
+                setStatus("Commentaire X : copie du texte");
+                click(icon);
+                markAct(1500);
+                return 1000;
+            }
+            if (xcCopyTries >= 3) { xcCopied = true; log("Commentaire X : icône « copier » introuvable (le texte sera saisi directement)"); }
+            else return 500;
+        }
+        return 0;
+    }
+
+    /** Appli X : « Postez votre réponse » -> champ -> texte -> « Répondre » -> la réponse doit apparaitre (puis capture). */
+    private long stepXComment(Screen s, long now, long age, int[] sc) {
+        if (commentText.isEmpty()) {
+            abortTask = true;
+            log("Commentaire X : texte inconnu (non lu dans PR.SOCIAL) : tâche abandonnée");
+            return 500;
+        }
+        String key = Rules.norm(commentText);
+        String probe = key.length() > 18 ? key.substring(0, 18) : key;
+        Item field = null;
+        for (Item x : s.items) if (x.edit && x.r.top > 0) { field = x; break; }
+        if (cmSent) {
+            if (field == null) {
+                Item mine = null;
+                for (Item x : s.items) {
+                    if (x.edit || x.r.top <= 0 || !x.t.contains(probe)) continue;
+                    if (x.r.centerY() < sc[1] * 0.14f || x.r.centerY() > sc[1] * 0.80f) continue;
+                    mine = x;
+                    break;
+                }
+                if (mine != null) {
+                    if (!igStable(mine)) { setStatus("X : j'attends que la réponse se stabilise…"); return 300; }
+                    followDone = true;
+                    setPhase(3);
+                    log("X : réponse visible sous la publication");
+                    setStatus("X : réponse publiée, capture…");
+                    return 600;
+                }
+            }
+            long since = now - cmAt;
+            if (since < 3000L) { setStatus("X : envoi de la réponse…"); return 500; }
+            if (since > 30000L) {
+                abortTask = true;
+                log("X : réponse non retrouvée après 30 s : tâche abandonnée");
+                return 500;
+            }
+            if (field == null && now - xcScrollAt > 1800L) {
+                xcScrollAt = now;
+                setStatus("X : je cherche ma réponse…");
+                swipe(sc[0] * 0.5f, sc[1] * 0.72f, sc[0] * 0.5f, sc[1] * 0.46f);
+            }
+            return 600;
+        }
+        if (field == null) {
+            Item open = null;
+            for (Item x : s.items) {
+                if (x.edit || x.r.top <= 0) continue;
+                if (x.t.startsWith("postez votre réponse") || x.t.startsWith("postez votre reponse") || x.t.startsWith("post your reply")) { open = x; break; }
+            }
+            if (open == null && age > 6000L) {
+                for (Item x : s.items) {
+                    if (x.edit || x.r.top <= sc[1] * 0.25f) continue;
+                    if (x.t.endsWith("répondre") || x.t.endsWith(". reply") || x.t.equals("répondre") || x.t.equals("reply")) {
+                        if (open == null || x.r.top < open.r.top) open = x;
+                    }
+                }
+            }
+            if (open != null && now - cmAt > 2200L) {
+                cmAt = now;
+                setStatus("X : ouverture de la réponse");
+                click(open);
+                return 1100;
+            }
+            if (age > 12000L) logSample("x-commentaire", s);
+            setStatus("X : j'attends la publication…");
+            return 700;
+        }
+        if (!cmTyped) {
+            setStatus("X : saisie du commentaire");
+            if (setEditText(field, commentText)) {
+                cmTyped = true;
+                cmAt = now;
+                log("Commentaire X saisi : " + Rules.clip(commentText, 30));
+                return 1100;
+            }
+            cmTypeTries++;
+            if (cmTypeTries > 4) { abortTask = true; log("Saisie du commentaire X impossible : tâche abandonnée"); }
+            return 700;
+        }
+        if (prefs.testMode()) { stopInternal("mode test : commentaire saisi, non envoyé"); return 1000; }
+        Item send = null;
+        for (Item x : s.items) {
+            if (x.edit || x.r.top <= 0 || x.r.centerX() < sc[0] * 0.55f || x.r.centerY() > sc[1] * 0.25f) continue;
+            if (x.t.equals("répondre") || x.t.equals("reply") || x.t.equals("poster") || x.t.equals("publier")) { send = x; break; }
+        }
+        setStatus("X : envoi de la réponse");
+        if (send != null) click(send); else tap(sc[0] * 0.84f, sc[1] * 0.079f);
+        cmSent = true;
+        cmAt = now;
+        return 1300;
+    }
+
+    private long xcScrollAt;
+
+    /** v1.10.3 : appli X (PR.SOCIAL) : « Suivre » -> « Abonné », ou coeur « J'aime ». Jamais de repost / commentaire / partage. */
+    private long stepX(Screen s) {
+        igTicks++;
+        igVisited = true;
+        setPhase(2);
+        intentLaunchedAt = 0L;
+        waitingIg = false;
+        long now = SystemClock.uptimeMillis();
+        if (igSince == 0L) igSince = now;
+        long age = now - igSince;
+        if (followDone && needProof && !shotTaken && !failedLink && !abortTask) return stepShot();
+        if (followDone || failedLink || abortTask) return goBack();
+        for (Item x : s.items) {
+            if (Rules.isXUnavailable(x.t)) {
+                abortTask = true;
+                log("X : compte / publication indisponible : tâche annulée (jamais « Le lien ne marche pas »)");
+                return goBack();
+            }
+        }
+        if (age > (curKind == 3 ? 75000L : 40000L)) {
+            abortTask = true;
+            log("X illisible après " + (curKind == 3 ? 75 : 40) + " s : tâche annulée");
+            return goBack();
+        }
+        if (age >= 9000L) logSample("x", s);
+        int[] sc = screen();
+        if (curKind == 3) return stepXComment(s, now, age, sc);
+        if (followClicked) {
+            boolean done = curKind == 2 ? now - ttClickAt > 1500L : now - ttClickAt > 2200L;
+            if (!done) {
+                if (curKind != 2) for (Item x : s.items) if (Rules.isXFollowed(x.t) && x.r.top > 0) { done = true; break; }
+            }
+            if (done) {
+                followDone = true;
+                setPhase(3);
+                setStatus("X : fait, retour à " + prefs.siteName() + "…");
+                return 300;
+            }
+            return 300;
+        }
+        if (curKind == 2) {
+            if (age < 2500L) { setStatus("X : j'attends que la publication se charge…"); return 300; }
+            for (Item x : s.items) {
+                if (Rules.isXLiked(x.t) && x.r.top > 0 && x.r.centerY() > sc[1] * 0.10f && x.r.centerY() < sc[1] * 0.92f) {
+                    followDone = true;
+                    log("X : publication déjà aimée");
+                    return 300;
+                }
+            }
+            Item h = null;
+            for (Item x : s.items) {
+                if (!Rules.isLikeBtn(x.t) || x.r.top <= 0) continue;
+                if (x.r.centerY() < sc[1] * 0.12f || x.r.centerY() > sc[1] * 0.92f) continue;
+                if (h == null || x.r.top < h.r.top) h = x;
+            }
+            if (h != null) {
+                if (!igStable(h)) { setStatus("X : j'attends que la publication arrête de bouger…"); return 250; }
+                click(h);
+                followClicked = true;
+                ttClickAt = now;
+                log("X : J'aime (coeur)");
+                setStatus("X : J'aime");
+                return 800;
+            }
+            setStatus("X : recherche du coeur…");
+            return 500;
+        }
+        for (Item x : s.items) {
+            if (Rules.isXFollowed(x.t) && x.r.top > 0 && x.r.centerY() > sc[1] * 0.08f && x.r.centerY() < sc[1] * 0.6f && x.r.width() >= sc[0] * 0.12f) {
+                followDone = true;
+                setPhase(3);
+                setStatus("X : déjà abonné, retour à " + prefs.siteName() + "…");
+                return 300;
+            }
+        }
+        Item f = null;
+        for (Item x : s.items) {
+            if (!Rules.isXFollowBtn(x.t) || x.r.top <= 0) continue;
+            if (x.r.centerY() < sc[1] * 0.10f || x.r.centerY() > sc[1] * 0.70f) continue;
+            if (x.r.width() < sc[0] * 0.14f) continue;
+            if (f == null || x.r.top < f.r.top) f = x;
+        }
+        if (f != null) {
+            if (age < 2000L || !igStable(f)) { setStatus("X : j'attends que le profil arrête de bouger…"); return 250; }
+            click(f);
+            followClicked = true;
+            ttClickAt = now;
+            log("X : Suivre" + (!taskHandle.isEmpty() ? " @" + taskHandle : ""));
+            setStatus("X : Suivre" + (!taskHandle.isEmpty() ? " @" + taskHandle : ""));
+            return 800;
+        }
+        setStatus("X : j'attends le profil…");
+        return 500;
+    }
+
+    /** v1.10.3 : appli Facebook (TurboAbonnes) : « Suivre » (si fenetre d'options : « Favoris »), puis capture du profil. Jamais « Ne plus suivre ». */
+    private long stepFacebook(Screen s) {
+        igTicks++;
+        igVisited = true;
+        setPhase(2);
+        intentLaunchedAt = 0L;
+        waitingIg = false;
+        long now = SystemClock.uptimeMillis();
+        if (igSince == 0L) igSince = now;
+        long age = now - igSince;
+        if (followDone && needProof && !shotTaken && !failedLink && !abortTask) return stepShot();
+        if (followDone || failedLink || abortTask) return goBack();
+        for (Item x : s.items) {
+            if (Rules.isFbUnavailable(x.t)) {
+                abortTask = true;
+                log("Facebook : page indisponible : tâche annulée (jamais « Le lien ne marche pas »)");
+                return goBack();
+            }
+        }
+        if (age > 45000L) {
+            abortTask = true;
+            log("Facebook illisible après 45 s : tâche annulée");
+            return goBack();
+        }
+        if (age >= 9000L) logSample("facebook", s);
+        int[] sc = screen();
+        boolean sheet = false;
+        for (Item x : s.items) if (Rules.isFbOptionsSheet(x.t)) { sheet = true; break; }
+        if (sheet) {
+            // « Dans votre fil : Ne plus suivre / Par défaut / Favoris » : on touche « Favoris » (jamais « Ne plus suivre »)
+            Item fav = null;
+            for (Item x : s.items) {
+                if (x.t.equals("favoris") && x.r.top > 0 && x.r.centerY() > sc[1] * 0.45f) fav = x;
+            }
+            if (fav != null && fbFavTries < 3) {
+                fbFavTries++;
+                click(fav);
+                followClicked = true;
+                ttClickAt = now;
+                log("Facebook : fenêtre d'options → Favoris");
+                setStatus("Facebook : Favoris");
+                return 900;
+            }
+            setStatus("Facebook : fenêtre d'options…");
+            return 500;
+        }
+        Item done = null;
+        for (Item x : s.items) {
+            if (!Rules.isFbFollowed(x.t) || x.r.top <= 0) continue;
+            if (x.r.centerY() < sc[1] * 0.12f || x.r.centerY() > sc[1] * 0.72f) continue;
+            if (x.r.width() < sc[0] * 0.12f) continue;
+            done = x;
+            break;
+        }
+        if (done != null) {
+            if (followClicked && now - ttClickAt < 1500L) { setStatus("Facebook : j'attends l'affichage de « " + Rules.clip(done.raw, 12) + " »…"); return 300; }
+            followDone = true;
+            setPhase(3);
+            log("Facebook : « " + Rules.clip(done.raw, 14) + " » affiché : " + (needProof ? "capture du profil" : "retour"));
+            setStatus("Facebook : fait, " + (needProof ? "capture du profil…" : "retour à " + prefs.siteName() + "…"));
+            return 400;
+        }
+        Item f = null;
+        for (Item x : s.items) {
+            if (!Rules.isFbFollowBtn(x.t) || x.r.top <= 0) continue;
+            if (x.r.width() < sc[0] * 0.45f) continue;                       // les petits « Suivre » = suggestions : jamais
+            if (x.r.centerY() < sc[1] * 0.12f || x.r.centerY() > sc[1] * 0.80f) continue;
+            if (f == null || x.r.width() > f.r.width()) f = x;
+        }
+        if (f != null) {
+            if (followClicked && now - ttClickAt < 3500L) { setStatus("Facebook : j'attends le résultat…"); return 400; }
+            if (followClicked) {
+                followRetries++;
+                if (followRetries >= 3) { followDone = true; log("Facebook : pas de changement visible, la vérification décidera"); return 400; }
+            }
+            if (age < 2000L || !igStable(f)) { setStatus("Facebook : j'attends que le profil arrête de bouger…"); return 250; }
+            click(f);
+            followClicked = true;
+            ttClickAt = now;
+            log("Facebook : Suivre");
+            setStatus("Facebook : Suivre");
+            return 900;
+        }
+        setStatus("Facebook : j'attends le profil…");
+        return 500;
+    }
+
+    private int fbFavTries;
 
     private int stabY = -1;
     private long stabSince;
@@ -2285,11 +2798,14 @@ public class TurboBotService extends AccessibilityService {
         int k = s.kind();
         if (k != 0) curKind = k;
         if (s.has(OTHER_LINK) && !s.has(LINK)) { prefs.statAdd(Prefs.ST_SKIP); return hardCancel(s, "autre réseau (TikTok, YouTube…) : non pris en charge"); }
+        if (curKind == 0 && prSheetIsXComment(s)) curKind = 3;
         if (curKind == 0) return cancelTask(s, "tâche inconnue (capture)");
         grabReward(s);
         if (!needProof) { logSample("preuve", s); }
         if (!needProof) { needProof = true; log("Tâche avec capture d'écran requise"); pushEvent("Capture d'écran requise"); }
+        if (curKind == 0 && prSheetIsXComment(s)) curKind = 3;
         if (abortTask) return cancelTask(s, "Instagram n'a pas répondu");
+        if (pr && curKind == 3 && !followDone) { long xr = xcPrepare(s); if (xr > 0) return xr; }
         if (followDone && !igVisited) { followDone = false; log("Capture : Instagram pas encore ouvert pour cette tâche"); }
         if (!followDone || !igVisited) {
             if (att == null) return openLink(s);          // 1) lien -> Instagram (action + capture la-bas)
@@ -4281,21 +4797,23 @@ public class TurboBotService extends AccessibilityService {
 
     /** La ligne est-elle une tache Instagram ? Texte avec « instagram », sinon on regarde la meme carte : un autre reseau = refus. */
     private boolean rowIsInstagram(Screen s, Item x) {
-        final boolean all = "all".equals(prefs.net());       // v1.10.1 : Instagram + TikTok (defaut)
-        final String want = "tt".equals(prefs.net()) ? "tiktok" : "instagram";
-        final String other = "tt".equals(prefs.net()) ? "instagram" : "tiktok";
-        if (all ? (x.t.contains("instagram") || x.t.contains("tiktok")) : x.t.contains(want)) return true;
-        if (!all && x.t.contains(other)) return false;
+        if (netName(x.t)) return true;
+        if (x.t.contains("instagram") || x.t.contains("tiktok") || x.t.contains("facebook")) return false;   // reseau decoche
         int band = Math.max(150, x.r.height() * 3);
         for (Item y : s.items) {
             if (y == x || y.t.isEmpty() || Math.abs(y.r.centerY() - x.r.centerY()) > band) continue;
-            if (all ? (y.t.contains("instagram") || y.t.contains("tiktok")) : y.t.contains(want)) return true;
+            if (netName(y.t)) return true;
         }
         for (Item y : s.items) {
             if (y == x || y.t.isEmpty() || Math.abs(y.r.centerY() - x.r.centerY()) > band) continue;
             if (Rules.isOtherNetwork(y.t)) return false;
         }
         return true;
+    }
+
+    /** Le texte nomme-t-il un reseau coche (Instagram, TikTok, Facebook pour TurboAbonnes) ? */
+    private boolean netName(String t) {
+        return (prefs.netIg() && t.contains("instagram")) || (prefs.netTt() && t.contains("tiktok")) || (!prefs.isPr() && prefs.netFb() && t.contains("facebook"));
     }
 
     /** Montant de la « Récompense » lu dans la fenetre de tache (le plus proche sous le mot « Récompense »). */

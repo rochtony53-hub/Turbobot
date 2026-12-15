@@ -104,6 +104,32 @@ public class RulesFlowTest {
         ck("Connexion TurboAbonnes", Rules.isLoginMarker(n("Bon retour parmi nous")) && Rules.isLoginMarker(n("Se connecter")) && Rules.isLoginMarker(n("Mot de passe"))
                 && Rules.isLoginMarker(n("E-mail ou nom sur le site")) && !Rules.isLoginMarker(n("S'abonner sur TikTok")) && !Rules.isLoginMarker(n("Tâches sociales")));
         ck("Take a breath", Rules.isWaitBtn(n("Take a breath: next task in 1 s.")));
+        // ---- v1.10.3 : X, Facebook, Prochaine tâche, TikTok Message ----
+        ck("Prochaine tâche = suivante, pas l'attente", Rules.isNext(n("Prochaine tâche")) && Rules.isNext(n("Prochaine tâche →")) && !Rules.isNext(n("Prochaine tâche dans 5 s")) && !Rules.isNext(n("Ouvrir Mes tâches")));
+        ck("Lignes X PR.SOCIAL", Rules.isPrRowTitle(n("Abonnement sur X")) && Rules.isPrRowTitle(n("J'aime sur X")) && Rules.isPrRowTitle(n("Suivez-nous sur X/Twitter"))
+                && !Rules.isPrRowTitle(n("Abonnement sur Xyz")) && "x".equals(Rules.rowNet(n("Suivez-nous sur X/Twitter"))) && "x".equals(Rules.rowNet(n("Abonnement sur X")))
+                && "ig".equals(Rules.rowNet(n("Abonnement sur Instagram"))) && "tt".equals(Rules.rowNet(n("J'aime sur TikTok"))));
+        ck("Titres X : abonnement / like", Rules.isXFollowTitle(n("Abonnement sur X")) && Rules.isXLikeTitle(n("J'aime sur X")) && !Rules.isXLikeTitle(n("Abonnement sur X")));
+        Rules.netX = false;
+        ck("X decoche : lien x.com = autre reseau", Rules.isOtherNetLink("x.com/intersteller_x") && !Rules.isLinkText("x.com/intersteller_x"));
+        Rules.netX = true;
+        ck("X coche : lien x.com reconnu, netflix.com non", !Rules.isOtherNetLink("x.com/intersteller_x") && Rules.isLinkText("x.com/intersteller_x") && Rules.isLinkText("x.com/mediavault/s\u2026")
+                && !Rules.isLinkText("netflix.com/abc") && !Rules.isOtherNetwork(n("Suivez-nous sur X/Twitter")));
+        ck("X : boutons", Rules.isXFollowBtn("suivre") && Rules.isXFollowBtn("suivre @abc") && !Rules.isXFollowBtn("abonnements")
+                && Rules.isXFollowed("abonné") && !Rules.isXFollowed("abonnés") && !Rules.isXFollowed("146 abonnements") && Rules.isXLiked("aimé"));
+        Rules.netX = false;
+        Rules.netFb = true;
+        ck("Facebook Turbo : ligne S'abonner prise, Liker non", Rules.rowKind(n("S'abonner sur Facebook")) == 1 && Rules.isTurboRow(n("S'abonner sur Facebook"))
+                && Rules.rowKind(n("Liker sur Facebook")) == 0 && !Rules.isOtherNetwork(n("S'abonner sur Facebook")) && "fb".equals(Rules.rowNet(n("S'abonner sur Facebook"))));
+        ck("Facebook : lien reconnu", Rules.isLinkText("facebook.com/valentin.l\u2026") && !Rules.isOtherNetLink("facebook.com/valentin.l\u2026"));
+        Rules.netFb = false;
+        ck("Facebook decoche : autre reseau", Rules.isOtherNetwork(n("S'abonner sur Facebook")) && Rules.isOtherNetLink("facebook.com/abc") && !Rules.isLinkText("facebook.com/abc"));
+        ck("Facebook : etats", Rules.isFbFollowBtn("suivre") && Rules.isFbFollowed("suivi(e)") && Rules.isFbFollowed("favoris") && !Rules.isFbFollowed("suivi(e)s")
+                && Rules.isFbOptionsSheet("ne plus suivre") && Rules.isFbOptionsSheet("par défaut"));
+        ck("Packages X / Facebook", Rules.isX("com.twitter.android") && Rules.isFb("com.facebook.katana") && Rules.isSocial("com.facebook.lite") && !Rules.isSocial("com.google.android.apps.photos"));
+        ck("TikTok : bouton Message", Rules.isTtMessageBtn("message") && !Rules.isTtMessageBtn("messages privés"));
+        ck("Commenter sur X (PR.SOCIAL)", Rules.isXCommentTitle(n("Commenter sur X")) && Rules.isPrRowTitle(n("Commenter sur X")) && "x".equals(Rules.rowNet(n("Commenter sur X")))
+                && !Rules.isXCommentTitle(n("Commenter sur Instagram")) && Rules.isPrCommentSheet(n("Copiez le commentaire")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

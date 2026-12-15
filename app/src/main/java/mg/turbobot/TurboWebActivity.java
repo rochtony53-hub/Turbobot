@@ -14,6 +14,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -162,6 +163,26 @@ public class TurboWebActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            // v1.10.3 : « Ajouter une capture » -> selecteur de photos du telephone (sans cela la WebView n'ouvre rien)
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams p) {
+                if (fileCb != null) { try { fileCb.onReceiveValue(null); } catch (Throwable ignored) { } }
+                fileCb = cb;
+                try {
+                    Intent in;
+                    try { in = p.createIntent(); }
+                    catch (Throwable t) {
+                        in = new Intent(Intent.ACTION_GET_CONTENT);
+                        in.addCategory(Intent.CATEGORY_OPENABLE);
+                        in.setType("image/*");
+                    }
+                    startActivityForResult(in, 4711);
+                    return true;
+                } catch (Throwable t) {
+                    try { fileCb.onReceiveValue(null); } catch (Throwable ignored) { }
+                    fileCb = null;
+                    return false;
+                }
+            }
             @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message msg) {
                 // Lien « nouvel onglet » (target=_blank / window.open) : on l'envoie a Instagram / TikTok / au navigateur
                 WebView tmp = new WebView(TurboWebActivity.this);
@@ -197,6 +218,22 @@ public class TurboWebActivity extends Activity {
         web.loadUrl(start);
     }
 
+    private ValueCallback<Uri[]> fileCb;
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 4711) {
+            ValueCallback<Uri[]> cb = fileCb;
+            fileCb = null;
+            if (cb != null) {
+                Uri[] r = null;
+                try { r = WebChromeClient.FileChooserParams.parseResult(res, data); } catch (Throwable ignored) { }
+                try { cb.onReceiveValue(r); } catch (Throwable ignored) { }
+            }
+            return;
+        }
+        super.onActivityResult(req, res, data);
+    }
+
     private void updateOrigin() {
         try {
             int[] loc = new int[2];
@@ -219,6 +256,19 @@ public class TurboWebActivity extends Activity {
             if (scheme.equals("about") || scheme.equals("data") || scheme.equals("blob") || scheme.equals("javascript")) return false;
             Intent i = scheme.equals("intent") ? Intent.parseUri(url, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, u);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // v1.10.3 : X / Facebook : directement dans leur appli (jamais le navigateur ni une fenetre « Ouvrir avec »)
+            String app = "";
+            if (host.equals("x.com") || host.endsWith(".x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com")) app = "com.twitter.android";
+            else if (host.equals("facebook.com") || host.endsWith(".facebook.com") || host.equals("fb.com") || host.endsWith(".fb.com")) app = "com.facebook.katana";
+            if (!app.isEmpty() && !scheme.equals("intent")) {
+                try {
+                    getPackageManager().getPackageInfo(app, 0);
+                    Intent j = new Intent(i);
+                    j.setPackage(app);
+                    startActivity(j);
+                    return true;
+                } catch (Throwable ignored) { }
+            }
             startActivity(i);
         } catch (ActivityNotFoundException ignored) {
         } catch (Throwable ignored) {
