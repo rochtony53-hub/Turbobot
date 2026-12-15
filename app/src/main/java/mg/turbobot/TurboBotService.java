@@ -148,6 +148,8 @@ public class TurboBotService extends AccessibilityService {
     private String commentText = "";
     private boolean xcCopied;            // v1.10.4 : « Commenter sur X » : icone « copier » du commentaire touchee
     private int xcCopyTries, xcReadTries;
+    private int proofScrolls;            // v1.10.5 : defilements de la fenetre pour trouver « Ajouter » / « Envoyer »
+    private long proofScrollAt, proofLogAt;
     /** Attente apres « C'est note » avant « Tache suivante » (modifiable par les tests). */
     static long NEXT_WAIT_MS = 5000;
     /** PR.SOCIAL : la verification est faite par le site (jusqu'a 25 min), « Tache suivante » apparait tout de suite. */
@@ -443,7 +445,7 @@ public class TurboBotService extends AccessibilityService {
         intentLaunchedAt = 0L;
         if (shotPhase != 0) setOverlayHidden(false);
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
-        pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false; xcCopied = false; xcCopyTries = 0; xcReadTries = 0;
+        pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false; xcCopied = false; xcCopyTries = 0; xcReadTries = 0; proofScrolls = 0;
         cmSendTries = 0; cmTypeTries = 0; cmAt = 0L;
         softRetries = 0;
         followDone = false;
@@ -2515,7 +2517,7 @@ public class TurboBotService extends AccessibilityService {
             return 500;
         }
         for (Item x : s.items) {
-            if (Rules.isXFollowed(x.t) && x.r.top > 0 && x.r.centerY() > sc[1] * 0.08f && x.r.centerY() < sc[1] * 0.6f && x.r.width() >= sc[0] * 0.12f) {
+            if (Rules.isXFollowed(x.t) && x.r.top > 0 && x.r.centerY() > sc[1] * 0.08f && x.r.centerY() < sc[1] * 0.6f && x.r.width() >= sc[0] * 0.05f) {
                 followDone = true;
                 setPhase(3);
                 setStatus("X : déjà abonné, retour à " + prefs.siteName() + "…");
@@ -2526,7 +2528,7 @@ public class TurboBotService extends AccessibilityService {
         for (Item x : s.items) {
             if (!Rules.isXFollowBtn(x.t) || x.r.top <= 0) continue;
             if (x.r.centerY() < sc[1] * 0.10f || x.r.centerY() > sc[1] * 0.70f) continue;
-            if (x.r.width() < sc[0] * 0.14f) continue;
+            if (x.r.width() < sc[0] * 0.05f) continue;
             if (f == null || x.r.top < f.r.top) f = x;
         }
         if (f != null) {
@@ -2817,10 +2819,27 @@ public class TurboBotService extends AccessibilityService {
             return openLink(s);
         }
         setPhase(3);
+        if (now - proofLogAt > 6000L) {
+            proofLogAt = now;
+            log("Preuve : followDone=" + followDone + " capture=" + shotTaken + " ajouter=" + (add != null) + " jointe=" + (att != null) + " envoyer=" + (send != null) + " essais=" + addTries + "/" + sendTries);
+        }
         if (att != null) {
             // capture jointe (« Appuie pour changer ») -> « Envoyer pour vérification »
             picking = false;
-            if (send == null) { setStatus("Capture jointe, attente du bouton d'envoi…"); return 500; }
+            if (send == null) {
+                // le bouton est sous la ligne de flottaison : on fait defiler la fenetre (bas puis haut)
+                setStatus("Capture jointe : je cherche « Envoyer pour vérification »…");
+                if (now - proofScrollAt > 1300L) {
+                    proofScrollAt = now;
+                    proofScrolls++;
+                    int[] sw = screen();
+                    boolean down = (proofScrolls / 4) % 2 == 0;
+                    if (down) swipe(sw[0] * 0.5f, sw[1] * 0.78f, sw[0] * 0.5f, sw[1] * 0.42f);
+                    else swipe(sw[0] * 0.5f, sw[1] * 0.42f, sw[0] * 0.5f, sw[1] * 0.78f);
+                }
+                return 600;
+            }
+            proofScrolls = 0;
             if (prefs.testMode()) { stopInternal("mode test : capture jointe, « Envoyer » non touché"); return 1000; }
             sendTries++;
             if (sendTries > 5) return cancelTask(s, "envoi de la capture sans résultat");
@@ -2835,7 +2854,15 @@ public class TurboBotService extends AccessibilityService {
             return 500;
         }
         if (add == null) {
-            setStatus("Preuve : lecture de la page…");
+            setStatus("Preuve : je cherche « Ajouter une capture »…");
+            if (now - proofScrollAt > 1500L) {
+                proofScrollAt = now;
+                proofScrolls++;
+                int[] sw = screen();
+                boolean down = (proofScrolls / 3) % 2 == 0;
+                if (down) swipe(sw[0] * 0.5f, sw[1] * 0.78f, sw[0] * 0.5f, sw[1] * 0.42f);
+                else swipe(sw[0] * 0.5f, sw[1] * 0.42f, sw[0] * 0.5f, sw[1] * 0.78f);
+            }
             return 700;
         }
         addTries++;
@@ -3290,6 +3317,13 @@ public class TurboBotService extends AccessibilityService {
         webUnk++;
         setStatus("Page non reconnue (WebView) : " + s.sample(4));
         if (webUnk == 3 || webUnk % 10 == 0) logSample("WebView non reconnue " + TurboWebActivity.currentUrl(), s);
+        if (webUnk % 3 == 0 && webUnk % 8 != 0) {
+            // page des tâches dont la liste est sous la ligne de flottaison (bandeaux en haut) : on defile pour la reveler
+            int[] sc = screen();
+            if ((webUnk / 3) % 4 < 2) swipe(sc[0] * 0.5f, sc[1] * 0.74f, sc[0] * 0.5f, sc[1] * 0.34f);
+            else swipe(sc[0] * 0.5f, sc[1] * 0.34f, sc[0] * 0.5f, sc[1] * 0.74f);
+            return 1200;
+        }
         if (webUnk % 8 == 0) {
             pushEvent("Rechargement de la page Tâches");
             log("WebView : page non reconnue depuis " + webUnk + " lectures, rechargement de la page Tâches");
