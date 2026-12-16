@@ -194,6 +194,13 @@ public class RulesFlowTest {
                 && Rules.isPickerSel("1 sélectionné(s)") && Rules.isPickerSel("sélectionné : 1") && !Rules.isPickerSel("sélectionner des photos"));
         ck("Selecteur : applis galerie de tout fabricant", Rules.isPickerPkg("com.miui.gallery") && Rules.isPickerPkg("com.sec.android.gallery3d") && Rules.isPickerPkg("com.google.android.apps.photos")
                 && Rules.isPickerPkg("com.android.documentsui") && Rules.isPickerPkg("com.google.android.providers.media.module") && !Rules.isPickerPkg("com.facebook.katana") && !Rules.isPickerPkg("com.twitter.android"));
+        // ---- v1.10.14 : « DÉBUT » (en-tete de champ) n'est PAS « Commencer » ; boutons Annuler ----
+        ck("« DÉBUT » seul n'est pas un bouton Commencer", !Rules.isStart(n("DÉBUT")) && !Rules.isStart(n("Début")) && Rules.isBareStart(n("DÉBUT")));
+        ck("« Début · 0,0028 $ » reste un bouton Commencer", Rules.isStart(n("Début · 0,0028 $")) && Rules.isStart(n("Commencer · $0.001")) && !Rules.isStart(n("Débuté")));
+        ck("Annuler la tâche / Annuler cette tâche = bouton", Rules.isCancelTask(n("Annuler la tâche")) && Rules.isCancelTask(n("Annuler cette tâche")) && Rules.isCancelTask(n("Annuler tâche")));
+        ck("« Annuler cette tâche ? » (titre de confirmation) n'est pas un bouton", !Rules.isCancelTask(n("Annuler cette tâche ?")));
+        ck("Confirmation : Oui, annuler / Oui, l'annuler ; Garder la tâche", Rules.isConfirmCancel(n("Oui, annuler")) && Rules.isConfirmCancel(n("Oui, l'annuler")) && Rules.isKeep(n("Garder la tâche")));
+        ck("Quitter / Quitté / Fermer ne sont jamais des boutons d'annulation", !Rules.isCancelTask(n("Quitter")) && !Rules.isCancelTask(n("Quitté")) && !Rules.isConfirmCancel(n("Quitter")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

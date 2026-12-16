@@ -432,6 +432,9 @@ public class TurboBotService extends AccessibilityService {
         clipFull = "";
         restartTries = 0;
         abandonSwipes = 0;
+        cancelSearchSteps = 0;
+        cancelLogged = false;
+        proofNoShot = 0;
         ttBack = false;
         ttRelinks = 0;
         ttClickAt = 0L;
@@ -510,12 +513,20 @@ public class TurboBotService extends AccessibilityService {
         try {
             next = step();
             errors = 0;
+            errorResets = 0;
         } catch (Throwable t) {
             errors++;
             log("Erreur interne : " + t.getClass().getSimpleName() + " " + t.getMessage());
             if (errors >= 8) {
-                stopInternal("trop d'erreurs internes");
-                return;
+                // v1.10.14 : on ne s'arrete pas pour une erreur interne : on repart de zero sur la tache (arret seulement apres 6 reprises de suite)
+                errors = 0;
+                errorResets++;
+                if (errorResets >= 6) {
+                    stopInternal("trop d'erreurs internes (6 reprises)");
+                    return;
+                }
+                log("Trop d'erreurs internes : remise à zéro de la tâche (" + errorResets + "/6)");
+                try { resetTask(); } catch (Throwable ignored) { }
             }
             next = 2000;
         }
@@ -542,8 +553,15 @@ public class TurboBotService extends AccessibilityService {
             }
         }
         if (gestureFails >= 10) {
-            stopInternal("gestes refusés (vérifiez les réglages d'accessibilité)");
-            return 1000;
+            // v1.10.14 : pas d'arret : pause de 6 s puis on retente (arret seulement apres 4 series de 10 echecs)
+            gestureFails = 0;
+            gestureCycles++;
+            if (gestureCycles >= 4) {
+                stopInternal("gestes refusés (vérifiez les réglages d'accessibilité)");
+                return 1000;
+            }
+            log("Gestes sans réponse : pause 6 s puis nouvel essai (" + gestureCycles + "/4)");
+            return 6000;
         }
         // jamais deux gestes rapproches (zoom par double-tap de Chrome) ; plancher 450 ms meme a la vitesse maximale
         if (now - lastGestureAt < Math.max(450L, Math.round(900 / Math.max(1f, speedF)))) return 250;
@@ -1009,6 +1027,7 @@ public class TurboBotService extends AccessibilityService {
 
         // 3. Fenetre "Commencer"
         it = s.first(START);
+        if (it == null && pr) it = bareStart(s);
         if (it != null) {
             idleTicks = 0;
             noRowTicks = 0;
@@ -1230,9 +1249,9 @@ public class TurboBotService extends AccessibilityService {
             setStatus("Fenêtre de tâche en cours de chargement…");
             if (sheetStuck == 20) logSample("fenêtre", s);
             if (sheetStuck > 60) {
-                sheetStuck = 0;
-                Item c = s.first(CANCEL);
-                if (c != null) { intent = 1; clickWeb(c); }
+                // v1.10.14 : jamais d'attente sans fin : decision = « Annuler la tâche » (cherche le bouton en faisant defiler), puis « Oui, l'annuler »
+                if (sheetStuck == 61) { log("Fenêtre de tâche sans action possible depuis 25 s : annulation"); pushEvent("Fenêtre bloquée : tâche annulée"); }
+                return hardCancel(s, "fenêtre de tâche illisible ou bloquée");
             }
             return 400;
         }
@@ -1553,6 +1572,12 @@ public class TurboBotService extends AccessibilityService {
 
     /** Ferme la fenetre "Commencer" d'une tache inconnue (croix, sinon zone sombre au-dessus). */
     private void closeSheet(Screen s) {
+        if (taskLooksRunning(s)) {
+            // v1.10.14 : JAMAIS la croix X (« Quitter ») sur une tache deja prise : elle reste « En cours » et le bandeau « Continuer » la rouvre en boucle.
+            log("Fermeture refusée : la tâche est en cours, « Annuler la tâche » à la place");
+            searchCancelStep(s);
+            return;
+        }
         int[] sc = screen();
         Item x = null;
         for (Item i : s.items) {
@@ -1563,7 +1588,7 @@ public class TurboBotService extends AccessibilityService {
         if (x != null) clickWeb(x); else tap(sc[0] * 0.5f, sc[1] * 0.20f);
     }
 
-    private int softRetries, stuckLevel;
+    private int softRetries, stuckLevel, errorResets, gestureCycles;
     private long lastStuckAt;
 
     /** Remet a zero l'etat de la tache en cours (sans toucher au site) pour la refaire depuis le debut. */
@@ -1576,6 +1601,7 @@ public class TurboBotService extends AccessibilityService {
         followClicked = false;
         if (shotPhase != 0) setOverlayHidden(false);
         shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0; shotFails = 0; staleTries = 0;
+        proofNoShot = 0;
         failedLink = false;
         abortTask = false;
         waitingIg = false;
@@ -1610,36 +1636,76 @@ public class TurboBotService extends AccessibilityService {
         return 1500;
     }
 
-    /** Annule proprement la tache : "Annuler la tache" puis "Oui, l'annuler". */
-    /** Quitte une tache qui ne passe pas (apres 3 essais) : « Annuler la tâche » (confirmation geree), sinon fermeture (X) et on l'ecarte. */
-    private long abandonTask(Screen s, String why) {
-        if (s.first(CANCEL) != null) return hardCancel(s, why);
-        if (abandonSwipes < 4) {
-            abandonSwipes++;
-            setStatus("Abandon : recherche de « Annuler la tâche »…");
-            int[] sc = screen();
-            swipe(sc[0] * 0.5f, sc[1] * 0.80f, sc[0] * 0.5f, sc[1] * 0.50f);
-            return 800;
+    /** La fenetre montre une tache DEJA prise (bouton « Annuler la tâche », capture a joindre, « Vérifier »...) : elle ne se ferme jamais par la croix. */
+    private boolean taskLooksRunning(Screen s) {
+        return s.has(CANCEL) || s.has(PROOF_ADD) || s.has(PROOF_SEND) || s.has(PROOF_ATT) || s.has(VERIFY) || s.has(RESTART);
+    }
+
+    /** « DÉBUT » seul : repli uniquement si la fenetre ne montre AUCUN signe de tache deja prise et qu'un element cliquable porte ce texte. */
+    private Item bareStart(Screen s) {
+        if (taskLooksRunning(s) || s.has(NEXT) || s.has(CONTINUE) || s.has(PR_BANNER)) return null;
+        for (Item x : s.items) {
+            if (x.t.isEmpty() || x.edit || !x.isClk() || x.r.top <= 0) continue;
+            if (Rules.isBareStart(x.t) && x.r.height() >= 40) return x;
         }
+        return null;
+    }
+
+    private int cancelSearchSteps, cancelReloads, proofNoShot;
+    private boolean cancelLogged;
+
+    /**
+     * Cherche « Annuler la tâche » quand le bouton n'est pas visible : defilement vers le bas puis vers le haut, puis rechargement de la page
+     * (le bandeau « Continuer » rouvre la tache, on recommence la recherche). Ne ferme JAMAIS la fenetre avec la croix.
+     */
+    private long searchCancelStep(Screen s) {
+        Item c = s.first(CANCEL);
+        if (c != null) {
+            intent = 1;
+            cancelSearchSteps = 0;
+            clickWeb(c);
+            return guardBlocked ? 500 : 1000;
+        }
+        // Si une confirmation est la, stepSite la traite avant : ici seulement la recherche
+        cancelSearchSteps++;
+        int[] sc = screen();
+        if (cancelSearchSteps % 40 == 0) {
+            cancelReloads++;
+            log("« Annuler la tâche » introuvable : actualisation de la page (" + cancelReloads + ")");
+            if (webReady()) TurboWebActivity.openTasks(); else prRefresh();
+            markAct(3000);
+            return 3000;
+        }
+        setStatus("Annulation : recherche de « Annuler la tâche »…");
+        int ph = (cancelSearchSteps / 6) % 2;
+        if (ph == 0) swipe(sc[0] * 0.5f, sc[1] * 0.80f, sc[0] * 0.5f, sc[1] * 0.45f);
+        else swipe(sc[0] * 0.5f, sc[1] * 0.45f, sc[0] * 0.5f, sc[1] * 0.80f);
+        return 900;
+    }
+
+    /**
+     * Quitte une tache qui ne passe pas : TOUJOURS « Annuler la tâche » puis « Oui, l'annuler » (jamais la croix X / « Quitter », qui la laisse « En cours »
+     * et la rouvre par « Continuer »). Si le bouton n'est pas visible, on le cherche en faisant defiler la fenetre.
+     */
+    private long abandonTask(Screen s, String why) {
         String ph = prSheetHandle(s);
         String hk = !taskHandle.isEmpty() ? taskHandle : (!ph.isEmpty() ? ph : rowKeyL);
         if (!hk.isEmpty()) skipHandles.add(hk);
-        log("Abandon de la tâche (fermeture X) : " + why);
-        pushEvent("Abandon : " + why);
-        prefs.statAdd(Prefs.ST_CANCEL);
-        resetTask();
-        closeSheet(s);
-        return 1200;
+        return hardCancel(s, why);
     }
 
     private long hardCancel(Screen s, String why) {
-        log("Annulation de la tâche : " + why);
-        pushEvent("Annulation : " + why);
-        prefs.statAdd(Prefs.ST_CANCEL);
+        if (!cancelLogged) {
+            cancelLogged = true;
+            String ph0 = prSheetHandle(s);
+            String hk0 = !taskHandle.isEmpty() ? taskHandle : (!ph0.isEmpty() ? ph0 : rowKeyL);
+            if (!hk0.isEmpty()) skipHandles.add(hk0);
+            log("Annulation de la tâche : " + why);
+            pushEvent("Annulation : " + why);
+            prefs.statAdd(Prefs.ST_CANCEL);
+        }
         intent = 1;
-        Item c = s.first(CANCEL);
-        if (c != null) { clickWeb(c); return 1000; }
-        return 900;
+        return searchCancelStep(s);
     }
 
     /**
@@ -3066,9 +3132,11 @@ public class TurboBotService extends AccessibilityService {
             if (att == null) return openLink(s);          // 1) lien -> Instagram (action + capture la-bas)
         }
         if (!shotTaken && att == null) {
-            // retour sans capture (ne devrait pas arriver) : on refait Instagram
+            // retour sans capture (ne devrait pas arriver) : on refait le reseau, 2 fois au plus, puis decision : annulation de la tache
+            proofNoShot++;
+            if (proofNoShot > 2) return cancelTask(s, "capture d'écran jamais prise après 2 retours");
             followDone = false;
-            log("Retour sans capture : on rouvre Instagram");
+            log("Retour sans capture : on rouvre le réseau (" + proofNoShot + "/2)");
             return openLink(s);
         }
         setPhase(3);
@@ -4052,8 +4120,11 @@ public class TurboBotService extends AccessibilityService {
             returnTries = 0;
             returnCycles++;
             if (returnCycles >= 4) {
-                stopInternal("impossible de revenir à " + prefs.siteName() + " (ouvrez la page Tâches puis relancez)");
-                return 1000;
+                // v1.10.14 : jamais d'arret : longue pause puis on recommence les tentatives de retour
+                returnCycles = 0;
+                log("Retour impossible depuis 4 cycles : pause de 60 s puis on recommence");
+                pushEvent("Retour impossible : nouvel essai dans 60 s");
+                return 60000;
             }
             log("Retour difficile : pause de 20 s puis nouvel essai (" + returnCycles + "/4)");
             return 20000;
@@ -4516,7 +4587,7 @@ public class TurboBotService extends AccessibilityService {
             accepted = dispatchGesture(b.build(), new GestureResultCallback() {
                 @Override public void onCompleted(GestureDescription d) {
                     gestureBusy = false;
-                    gestureFails = 0;
+                    gestureFails = 0; gestureCycles = 0;
                 }
                 @Override public void onCancelled(GestureDescription d) {
                     gestureBusy = false;

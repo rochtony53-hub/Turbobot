@@ -217,3 +217,11 @@ Corrections :
 - Appui au **bord gauche** des gros boutons « Commencer », « Vérifier » et « Tâche suivante ».
 - Lien Instagram : clic d'accessibilité (sans coordonnée) avant les points d'appui ; la fin du lien ne dépasse plus jamais le noeud lu.
 - Curseur : au repos il se gare au **bord droit** de l'écran, à la hauteur du dernier appui.
+
+## v1.10.14 (correctifs demandés, rien d'autre touché)
+- **Plus jamais de clic « Quitter » (croix X) sur une tâche déjà prise** : elle restait « En cours » et le bandeau « Continuer » la rouvrait en boucle. Désormais : « Annuler la tâche » puis « Oui, l'annuler ». Si le bouton n'est pas visible, le robot fait défiler la fenêtre (bas puis haut), actualise la page toutes les 40 tentatives, et recommence ; il ne ferme jamais la fenêtre d'une tâche en cours. `closeSheet` refuse maintenant de fermer une fenêtre qui montre « Annuler la tâche », une capture à joindre, « Vérifier » ou « Recommencer ».
+- **« DÉBUT » n'est plus pris pour le bouton Commencer** : c'est l'en-tête d'un champ de la fenêtre. Le robot le retapait sur une tâche déjà « En cours » (« Nouvel appui (4) : DÉBUT »), n'arrivait jamais à l'étape « Ajouter une capture d'écran », puis fermait avec la croix. Seuls « Commencer » et « Début · prix » sont des boutons (repli : un élément cliquable « Début » seul, uniquement si aucun autre bouton de tâche n'est visible).
+- « Annuler cette tâche » est reconnu comme bouton (en plus de « Annuler la tâche ») ; le titre de confirmation « Annuler cette tâche ? » n'est jamais touché.
+- **Plus d'impasse** : fenêtre de tâche sans action possible depuis 25 s → annulation ; erreurs internes → remise à zéro de la tâche (arrêt seulement après 6 reprises) ; gestes sans réponse → pause 6 s puis réessai (arrêt après 4 séries) ; retour impossible vers le site → pause 60 s puis nouveaux essais ; capture : « retour sans capture » limité à 2 fois puis annulation de la tâche.
+- Toute tâche annulée est ajoutée à la liste des tâches ignorées pour ne pas être reprise aussitôt.
+- Arrêts volontaires conservés : bouton ARRÊT, limite par jour, licence, et Instagram « action limitée » (protège le compte).

@@ -286,10 +286,16 @@ final class Rules {
         if (t.length() > 30) return false;
         if (t.startsWith("commencer")) return true;
         // PR.SOCIAL (autre libelle) : « Début · 0,0028 $ » (pas « Débuté », date de la tache) ; anglais : « Start · $0.0028 »
-        return (t.startsWith("début") && !t.startsWith("débuté") && (t.equals("début") || t.contains("·")))
+        return (t.startsWith("début") && !t.startsWith("débuté") && t.contains("·"))
                 || (t.startsWith("debut") && !t.startsWith("debute") && t.contains("·"))
                 || t.startsWith("start ·") || t.equals("start") || t.equals("start task");
     }
+    /**
+     * v1.10.14 : « DÉBUT » seul est l'EN-TETE d'un champ de la fenetre de tache (date de debut), pas un bouton : il ne vaut JAMAIS « Commencer »
+     * (sinon le robot retape l'en-tete sur une tache deja « En cours », puis ferme la fenetre avec la croix et boucle sur « Continuer »).
+     * Repli uniquement (tache sans aucun autre bouton visible) : voir TurboBotService.bareStart.
+     */
+    static boolean isBareStart(String t) { return t.equals("début") || t.equals("debut"); }
     static boolean isTaskRow(String t) { return rowKind(t) != 0; }
     static boolean isLinkText(String t) {
         if (t.length() > 80) return false;
@@ -312,7 +318,11 @@ final class Rules {
     static boolean isTasksTab(String t) { return t.equals("tâches") || t.equals("taches"); }
     /** « Le lien ne marche pas » (TurboAbonnes) / « Le lien ne fonctionne pas » (PR.SOCIAL) : INTERDIT, jamais touche. */
     static boolean isBrokenLink(String t) { return t.startsWith("le lien ne marche pas") || t.startsWith("le lien ne fonctionne pas"); }
-    static boolean isCancelTask(String t) { return t.startsWith("annuler la tâche") || t.startsWith("annuler la tache"); }
+    static boolean isCancelTask(String t) {
+        if (t.endsWith("?") || t.length() > 40) return false;             // « Annuler cette tâche ? » = titre de la confirmation, pas un bouton
+        return t.startsWith("annuler la tâche") || t.startsWith("annuler la tache") || t.startsWith("annuler cette tâche") || t.startsWith("annuler cette tache")
+                || t.equals("annuler tâche") || t.equals("annuler tache") || t.startsWith("cancel task") || t.startsWith("cancel the task") || t.startsWith("cancel this task");
+    }
     static boolean isCopy(String t) { return t.equals("copier") || t.startsWith("copier le lien") || t.equals("copy"); }
 
     /** Page TurboAbonnes reconnaissable (liste ou fenetre de tache). */
