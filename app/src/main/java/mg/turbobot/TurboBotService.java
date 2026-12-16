@@ -3024,6 +3024,15 @@ public class TurboBotService extends AccessibilityService {
             if (x.r.centerY() < sc[1] * 0.12f || x.r.centerY() > sc[1] * 0.80f) continue;
             if (f == null || x.r.width() > f.r.width()) f = x;
         }
+        if (f == null) {
+            // v1.10.17 : Page / profil avec « Suivre » a cote de « Appeler maintenant » / « Message » (Katana, Lite) : bouton de 22 a 45 % de la largeur, dans l'en-tete, le plus haut
+            for (Item x : s.items) {
+                if (!Rules.isFbFollowBtn(x.t) || x.r.top <= 0) continue;
+                if (x.r.width() < sc[0] * 0.22f) continue;
+                if (x.r.centerY() < sc[1] * 0.12f || x.r.centerY() > sc[1] * 0.66f) continue;
+                if (f == null || x.r.top < f.r.top) f = x;
+            }
+        }
         if (f != null) {
             if (followClicked && now - ttClickAt < 3500L) { setStatus("Facebook : j'attends le résultat…"); return 400; }
             if (followClicked) {
@@ -4841,11 +4850,9 @@ public class TurboBotService extends AccessibilityService {
         if (i <= 2) {
             boolean cur = i == 0 ? ig : i == 1 ? tt : ot;
             int on = (ig ? 1 : 0) + (tt ? 1 : 0) + (ot ? 1 : 0);
-            if (cur && on <= 1) { pushEvent("Au moins un réseau doit rester coché"); hudRefresh(true); return; }
             if (i == 0) prefs.setNetIg(!ig); else if (i == 1) prefs.setNetTt(!tt); else if (pr) prefs.setNetX(!ot); else prefs.setNetFb(!ot);
         } else {
             boolean cur = i == 3 ? fo : li;
-            if (cur && !(i == 3 ? li : fo)) { pushEvent("Au moins un type de tâche doit rester coché"); hudRefresh(true); return; }
             if (i == 3) prefs.setKindFollow(!fo); else prefs.setKindLike(!li);
         }
         log("Menu : réseaux IG " + prefs.netIg() + " TT " + prefs.netTt() + (pr ? " X " + prefs.netX() : " FB " + prefs.netFb())
