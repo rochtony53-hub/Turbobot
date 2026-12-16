@@ -104,6 +104,11 @@ final class Prefs {
     /** v1.10.3 : X (PR.SOCIAL : abonnement + J'aime) et Facebook (TurboAbonnes : S'abonner), coches par defaut. */
     boolean netX() { return sp.getBoolean("net_x", true); }
     boolean netFb() { return sp.getBoolean("net_fb", true); }
+    /** v1.10.16 : types de taches (menu du bloc flottant) : Abonnement et J'aime, coches par defaut. */
+    boolean kindFollow() { return sp.getBoolean("kind_follow", true); }
+    boolean kindLike() { return sp.getBoolean("kind_like", true); }
+    void setKindFollow(boolean v) { sp.edit().putBoolean("kind_follow", v).apply(); }
+    void setKindLike(boolean v) { sp.edit().putBoolean("kind_like", v).apply(); }
     /** v1.10.4 : « Commenter sur X » (PR.SOCIAL), coche par defaut. */
     boolean xComment() { return sp.getBoolean("x_comment", true); }
     void setXComment(boolean v) { sp.edit().putBoolean("x_comment", v).apply(); }

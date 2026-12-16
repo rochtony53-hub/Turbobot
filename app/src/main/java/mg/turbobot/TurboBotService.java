@@ -451,7 +451,8 @@ public class TurboBotService extends AccessibilityService {
         abortDumped = false;
         intentBroken = false;
         intentLaunchedAt = 0L;
-        if (shotPhase != 0) setOverlayHidden(false);
+        if (shotPhase != 0 || pickHidden) { pickHidden = false; setOverlayHidden(false); }
+        ttColorReset();
         unknownLogged = false;
         shotFails = 0; staleTries = 0;
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
@@ -715,7 +716,12 @@ public class TurboBotService extends AccessibilityService {
             if (Rules.isFb(pkg)) return stepFacebook(s);
             if (Rules.isIg(pkg)) return stepInstagram(s);
             if (shotPhase == 2) return stepShot();                                   // capture en cours (SystemUI peut passer devant)
-            if (picking && needProof && !ours && looksLikePicker(pkg, s)) return stepPicker(s);
+            if (picking && needProof && !ours && looksLikePicker(pkg, s)) {
+                // v1.10.15 : capture deja dans la galerie : on masque le bloc flottant (ARRET compris) pour que l'appui sur « OK » ne tombe jamais sur ■ ARRET
+                if (!pickHidden) { pickHidden = true; setOverlayHidden(true); log("Sélecteur de photos : bloc flottant masqué"); }
+                return stepPicker(s);
+            }
+            if (pickHidden && shotPhase == 0) { pickHidden = false; setOverlayHidden(false); }
             if (hopUntil != 0L && (ours || (webOn() && pkg.equals(getPackageName())))) {
                 // v1.10.8 : pause sur un autre onglet (Portefeuille...) avant de revenir a la page Taches
                 if (now < hopUntil) {
@@ -1337,6 +1343,7 @@ public class TurboBotService extends AccessibilityService {
             for (Item x : s.items) {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
                 if (Rules.rowKind(x.t) == 3) continue;                            // v1.9.1 : jamais « Commenter » : seulement S'abonner et Liker
+                if (!kindAllows(Rules.rowKind(x.t))) continue;                    // v1.10.16 : type decoche dans le menu du bloc flottant
                 if (ttLikeBlockUntil > SystemClock.uptimeMillis() && Rules.rowKind(x.t) == 2 && "tt".equals(Rules.rowNet(x.t))) continue;   // J'aime TikTok avec capture
                 if (!rowIsInstagram(s, x)) continue;                              // TikTok, YouTube, Max... : jamais touchés
                 if (best == null || x.r.top < best.r.top) best = x;
@@ -1599,7 +1606,8 @@ public class TurboBotService extends AccessibilityService {
         igVisited = false;
         taskStarted = false;
         followClicked = false;
-        if (shotPhase != 0) setOverlayHidden(false);
+        if (shotPhase != 0 || pickHidden) { pickHidden = false; setOverlayHidden(false); }
+        ttColorReset();
         shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0; shotFails = 0; staleTries = 0;
         proofNoShot = 0;
         failedLink = false;
@@ -2199,6 +2207,7 @@ public class TurboBotService extends AccessibilityService {
         for (Item x : s.items) {
             if (!Rules.isPrRowTitle(x.t)) continue;
             if (!netAllows(Rules.rowNet(x.t))) continue;                                           // reseaux choisis dans l'appli
+            if (!kindAllows(Rules.prRowKind(x.t))) continue;                                       // v1.10.16 : type decoche dans le menu du bloc flottant
             if (ttLikeBlockUntil > SystemClock.uptimeMillis() && x.t.contains("tiktok") && (x.t.startsWith("j'aime") || x.t.startsWith("like"))) continue;   // J'aime TikTok : capture demandee
             if (Rules.isXCommentTitle(x.t) && !prefs.xComment()) continue;                           // « Commenter sur X » decoche
             if (ttLikesHidden && x.t.contains("j'aime") && x.t.contains("tiktok")) continue;   // J'aime masqués : verification impossible
@@ -2233,6 +2242,13 @@ public class TurboBotService extends AccessibilityService {
         rowKeyL = bestL;
         if (best != null) curNet = Rules.rowNet(best.t);
         return best;
+    }
+
+    /** v1.10.16 : le type de tache (1 abonnement, 2 J'aime) est-il coche dans le menu du bloc flottant ? */
+    private boolean kindAllows(int k) {
+        if (k == 2) return prefs.kindLike();
+        if (k == 1) return prefs.kindFollow();
+        return true;
     }
 
     /** Le reseau d'une ligne (« ig », « tt », « x », « fb ») est-il coche dans l'appli ? */
@@ -2390,6 +2406,7 @@ public class TurboBotService extends AccessibilityService {
     // =====================================================================
 
     private boolean ttBack;
+    private boolean pickHidden;            // v1.10.15 : bloc flottant masque pendant le selecteur de photos
     private String curNet = "";            // v1.10.3 : reseau de la tache en cours ("ig", "tt", "x", "fb")
     private long ttLikeBlockUntil;         // v1.10.9 : « J'aime sur TikTok » avec capture : lignes ignorees jusqu'a cette heure
     private boolean unknownLogged;
@@ -2407,6 +2424,103 @@ public class TurboBotService extends AccessibilityService {
             markAct(2500);
             dispatchGesture(b.build(), null, null);
         } catch (Throwable t) { log("Double appui impossible : " + t.getClass().getSimpleName()); }
+    }
+
+    // ---- v1.10.16 : couleur du coeur TikTok (rouge = aime, blanc = pas encore) lue sur une capture d'ecran de l'accessibilite (Android 11+) ----
+    private boolean ttShotUnsupported;
+    private volatile boolean ttShotBusy;
+    private volatile int ttSampleState;        // 0 inconnu, 1 blanc, 2 rouge
+    private volatile long ttSampleAt;          // heure de la derniere lecture reussie
+    private long ttSampleReqAt, ttPreSince;
+    private int ttTaps, ttShotFails;
+    private Rect ttHeartRect;
+
+    private boolean ttColorSupported() { return Build.VERSION.SDK_INT >= 30 && !ttShotUnsupported; }
+
+    private void ttColorReset() {
+        ttSampleState = 0; ttSampleAt = 0L; ttPreSince = 0L; ttTaps = 0; ttHeartRect = null;
+    }
+
+    /** Lance (au plus une fois par 1,1 s) la lecture de la couleur du coeur dans le rectangle donne. */
+    private void ttRequest(Rect rr, long now) {
+        if (!ttColorSupported() || ttShotBusy || now - ttSampleReqAt < 1100L || rr == null) return;
+        final Rect r = new Rect(rr);
+        ttSampleReqAt = now;
+        ttShotBusy = true;
+        try {
+            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(), new AccessibilityService.TakeScreenshotCallback() {
+                @Override public void onSuccess(AccessibilityService.ScreenshotResult res) {
+                    try {
+                        android.graphics.Bitmap hw = android.graphics.Bitmap.wrapHardwareBuffer(res.getHardwareBuffer(), res.getColorSpace());
+                        android.graphics.Bitmap bmp = hw == null ? null : hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                        try { res.getHardwareBuffer().close(); } catch (Throwable ignored) { }
+                        if (bmp != null) {
+                            int red = 0, white = 0, tot = 0;
+                            int x0 = Math.max(0, r.left), x1 = Math.min(bmp.getWidth() - 1, r.right);
+                            int y0 = Math.max(0, r.top), y1 = Math.min(bmp.getHeight() - 1, r.bottom);
+                            for (int y = y0; y <= y1; y += 3) {
+                                for (int x = x0; x <= x1; x += 3) {
+                                    int p = bmp.getPixel(x, y);
+                                    int cr = (p >> 16) & 255, cg = (p >> 8) & 255, cb = p & 255;
+                                    tot++;
+                                    if (cr > 200 && cg < 110 && cb < 140 && cr - cg > 110) red++;
+                                    else if (cr > 215 && cg > 215 && cb > 215) white++;
+                                }
+                            }
+                            bmp.recycle();
+                            double rr2 = tot == 0 ? 0 : red / (double) tot, ww = tot == 0 ? 0 : white / (double) tot;
+                            int st = rr2 >= 0.02 ? 2 : (ww >= 0.03 && rr2 < 0.005 ? 1 : 0);
+                            ttSampleState = st;
+                            ttSampleAt = SystemClock.uptimeMillis();
+                            ttShotFails = 0;
+                            log("TikTok : couleur du cœur : rouge " + Math.round(rr2 * 100) + " % · blanc " + Math.round(ww * 100) + " % -> " + (st == 2 ? "ROUGE (aimé)" : st == 1 ? "BLANC (pas aimé)" : "indécis"));
+                        }
+                    } catch (Throwable t) {
+                        log("TikTok : lecture de la couleur impossible : " + t.getClass().getSimpleName());
+                        if (++ttShotFails >= 3) ttShotUnsupported = true;
+                    } finally {
+                        ttShotBusy = false;
+                    }
+                }
+                @Override public void onFailure(int code) {
+                    ttShotBusy = false;
+                    if (code == 3) return;                                   // intervalle trop court : on reessaiera
+                    ttShotFails++;
+                    if (code == 2 || ttShotFails >= 3) {
+                        ttShotUnsupported = true;
+                        log("TikTok : capture de couleur refusée (code " + code + ") : appui simple sans lecture de couleur"
+                                + (code == 2 ? " ; désactivez puis réactivez le service d'accessibilité TurboBot une fois" : ""));
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            ttShotBusy = false;
+            ttShotUnsupported = true;
+            log("TikTok : capture de couleur indisponible : " + t.getClass().getSimpleName());
+        }
+    }
+
+    /** Apres l'appui sur le coeur : vrai quand le J'aime est confirme (rouge) ou qu'on abandonne la lecture ; renvoie faux en attendant, ou apres un nouvel appui si le coeur est reste blanc. */
+    private boolean ttLikeSettled(long now) {
+        long el = now - ttClickAt;
+        if (ttHeartRect == null || !ttColorSupported()) return el > 1500L;
+        if (el < 1200L) return false;
+        if (ttSampleAt > ttClickAt + 1100L) {
+            if (ttSampleState == 2) { log("TikTok : cœur ROUGE : J'aime confirmé"); return true; }
+            if (ttSampleState == 1 && ttTaps < 3) {
+                // blanc POSITIVEMENT reconnu : un nouvel appui ne peut pas retirer un J'aime
+                ttTaps++;
+                ttClickAt = now;
+                log("TikTok : cœur encore BLANC : nouvel appui (" + ttTaps + "/3)");
+                pushEvent("TikTok : nouvel appui sur le cœur (" + ttTaps + "/3)");
+                tapForce(ttHeartRect.centerX(), ttHeartRect.centerY());
+                markAct(2000);
+                return false;
+            }
+            return el > 3000L;                       // indecis ou 3 appuis faits : la verification du site decide
+        }
+        ttRequest(ttHeartRect, now);
+        return el > 6000L;
     }
 
     /** TikTok (ou TikTok Lite) : « Suivre » ou le coeur « J'aime », UNE seule fois, une fois le profil / la video charge. */
@@ -2448,7 +2562,7 @@ public class TurboBotService extends AccessibilityService {
         if (age >= 9000L) logSample("tiktok", s);
         if (followClicked) {
             // Une seule action. On laisse 1,5 a 2,5 s a TikTok pour l'afficher, puis retour (la vérification du site décide).
-            boolean done = curKind == 2 ? now - ttClickAt > 1500L : (s.has(FOLLOWED) || now - ttClickAt > 2500L);
+            boolean done = curKind == 2 ? ttLikeSettled(now) : (s.has(FOLLOWED) || now - ttClickAt > 2500L);
             if (done) {
                 followDone = true;
                 setPhase(3);
@@ -2458,16 +2572,37 @@ public class TurboBotService extends AccessibilityService {
             return 300;
         }
         if (curKind == 2) {
-            if (age < 3500L) { setStatus("TikTok : j'attends que la vidéo se charge…"); return 300; }
+            // v1.10.15 : on n'attend plus que la VIDEO s'affiche : des que le coeur est lu, on agit (blanc = pas encore aime -> un appui ; rouge = deja aime -> aucun appui)
+            if (age < 1200L) { setStatus("TikTok : j'attends l'écran…"); return 300; }
             Item h = null;
             for (Item x : s.items) {
-                if (!Rules.isTtLikeNode(x.t)) continue;
+                if (!Rules.isTtHeartNode(x.t)) continue;
                 if (x.r.centerX() < sc[0] * 0.72f || x.r.centerY() < sc[1] * 0.28f || x.r.centerY() > sc[1] * 0.85f) continue;
                 if (h == null || x.r.top < h.r.top) h = x;
             }
             if (h != null) {
-                if (!igStable(h)) { setStatus("TikTok : j'attends que la vidéo arrête de bouger…"); return 250; }
+                if (ttPreSince == 0L) ttPreSince = now;
+                boolean liked = Rules.isTtLikedNode(h.t);
+                if (!liked && ttColorSupported()) {
+                    // TikTok n'ecrit pas « aime / pas aime » : on lit la COULEUR du coeur (rouge = aime, blanc = pas encore)
+                    if (!(ttSampleAt > ttPreSince)) {
+                        ttRequest(h.r, now);
+                        if (now - ttPreSince < 3500L) { setStatus("TikTok : lecture de la couleur du cœur…"); return 250; }
+                        // delai depasse : on appuie quand meme (une video neuve n'est pas deja aimee)
+                    } else if (ttSampleState == 2) liked = true;
+                }
+                if (liked) {
+                    // cœur rouge : un appui retirerait le J'aime -> on ne touche RIEN, retour direct a la verification
+                    followDone = true;
+                    setPhase(3);
+                    log("TikTok : cœur déjà rouge, aucun appui : retour à " + prefs.siteName() + " pour vérifier");
+                    setStatus("TikTok : déjà aimé, retour à " + prefs.siteName() + "…");
+                    return 300;
+                }
+                if (!igStable(h)) { setStatus("TikTok : j'attends que le cœur arrête de bouger…"); return 250; }
                 click(h);
+                ttHeartRect = new Rect(h.r);
+                ttTaps = 1;
                 log("TikTok : J'aime (coeur)");
             } else if (age >= 7000L) {
                 doubleTapForce(sc[0] * 0.5f, sc[1] * 0.42f);
@@ -4695,7 +4830,29 @@ public class TurboBotService extends AccessibilityService {
     private final ArrayList<Runnable> ctlActs = new ArrayList<>();
     private ImageView hudPauseIv;
     private TextView hudSpeedTv;
-    private LinearLayout hudSpeedRow;
+    private LinearLayout hudSpeedRow, hudFilterRow;
+    private ImageView hudMenuIv;
+    private final TextView[] hudFilterChips = new TextView[5];
+
+    /** v1.10.16 : coche / decoche un reseau (0 Instagram, 1 TikTok, 2 X ou Facebook) ou un type (3 Abonnement, 4 J'aime) ; au moins un de chaque reste coche. */
+    private void hudToggleFilter(int i) {
+        boolean ig = prefs.netIg(), tt = prefs.netTt(), ot = pr ? prefs.netX() : prefs.netFb();
+        boolean fo = prefs.kindFollow(), li = prefs.kindLike();
+        if (i <= 2) {
+            boolean cur = i == 0 ? ig : i == 1 ? tt : ot;
+            int on = (ig ? 1 : 0) + (tt ? 1 : 0) + (ot ? 1 : 0);
+            if (cur && on <= 1) { pushEvent("Au moins un réseau doit rester coché"); hudRefresh(true); return; }
+            if (i == 0) prefs.setNetIg(!ig); else if (i == 1) prefs.setNetTt(!tt); else if (pr) prefs.setNetX(!ot); else prefs.setNetFb(!ot);
+        } else {
+            boolean cur = i == 3 ? fo : li;
+            if (cur && !(i == 3 ? li : fo)) { pushEvent("Au moins un type de tâche doit rester coché"); hudRefresh(true); return; }
+            if (i == 3) prefs.setKindFollow(!fo); else prefs.setKindLike(!li);
+        }
+        log("Menu : réseaux IG " + prefs.netIg() + " TT " + prefs.netTt() + (pr ? " X " + prefs.netX() : " FB " + prefs.netFb())
+                + " · abonnement " + prefs.kindFollow() + " · J'aime " + prefs.kindLike());
+        hudRefresh(true);
+    }
+
     private final TextView[] hudSpeedChips = new TextView[5];
 
     private TextView hudButton(String label, int color, int borderColor, Runnable act) {
@@ -4853,7 +5010,7 @@ public class TurboBotService extends AccessibilityService {
         box.setOrientation(LinearLayout.VERTICAL);
         java.util.Arrays.fill(hudStepState, -1);
         box.setBackground(clayPanel());
-        box.setPadding(dp(11), dp(7), dp(11), dp(11));
+        box.setPadding(dp(9), dp(5), dp(9), dp(7));
 
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -4889,6 +5046,7 @@ public class TurboBotService extends AccessibilityService {
         hudSpeedTv = hudButton("×1", GOLD, 0xAAFFC83D, new Runnable() {
             @Override public void run() {
                 if (hudSpeedRow != null) hudSpeedRow.setVisibility(hudSpeedRow.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                if (hudFilterRow != null) hudFilterRow.setVisibility(View.GONE);
                 hudRefresh(true);
             }
         });
@@ -4903,6 +5061,15 @@ public class TurboBotService extends AccessibilityService {
         bl.leftMargin = dp(6);
         LinearLayout.LayoutParams pbl = new LinearLayout.LayoutParams(dp(30), dp(26));
         pbl.leftMargin = dp(6);
+        hudMenuIv = hudIconButton(R.drawable.ic_hud_menu, GOLD, 0xAAFFC83D, new Runnable() {
+            @Override public void run() {
+                if (hudFilterRow != null) hudFilterRow.setVisibility(hudFilterRow.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                if (hudSpeedRow != null) hudSpeedRow.setVisibility(View.GONE);
+                hudRefresh(true);
+            }
+        });
+        hudMenuIv.setContentDescription("Réseaux et types de tâches");
+        top.addView(hudMenuIv, pbl);
         top.addView(hudPauseIv, pbl);
         gold(hudSpeedTv);
         top.addView(hudSpeedTv, bl);
@@ -4916,7 +5083,7 @@ public class TurboBotService extends AccessibilityService {
         for (int i = 0; i < 5; i++) {
             TextView t = hudText(PHASES[i], 8.5f, 0xFFFF9A3D, true);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(0, dp(3), 0, dp(3));
+            t.setPadding(0, dp(2), 0, dp(2));
             t.setBackground(clay(0xFF2E2E2E, 0xFF111111, 8, 0, 0));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             lp.leftMargin = i == 0 ? 0 : dp(3);
@@ -4945,12 +5112,33 @@ public class TurboBotService extends AccessibilityService {
         }
         box.addView(hudSpeedRow, srl);
 
-        hudMsg = hudText("", 13f, 0xFFFFFFFF, true);
+        // v1.10.16 : menu (bouton ≡) : reseaux + types de tache, tout coche par defaut ; toucher une puce la decoche / la recoche
+        hudFilterRow = new LinearLayout(this);
+        hudFilterRow.setOrientation(LinearLayout.HORIZONTAL);
+        hudFilterRow.setVisibility(View.GONE);
+        String[] fl = { "Instagram", "TikTok", pr ? "X" : "Facebook", "Abonnement", "J'aime" };
+        for (int i = 0; i < 5; i++) {
+            final int fi = i;
+            TextView c = hudButton(fl[i], 0xFFC9B98F, 0x55E8B23A, new Runnable() {
+                @Override public void run() { hudToggleFilter(fi); }
+            });
+            c.setTextSize(9.5f);
+            c.setPadding(0, 0, 0, 0);
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, dp(26), 1f);
+            cl.leftMargin = i == 0 ? 0 : (i == 3 ? dp(8) : dp(3));
+            hudFilterRow.addView(c, cl);
+            hudFilterChips[i] = c;
+        }
+        LinearLayout.LayoutParams frl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        frl.topMargin = dp(4);
+        box.addView(hudFilterRow, frl);
+
+        hudMsg = hudText("", 11.5f, 0xFFFFFFFF, true);
         gold(hudMsg);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = dp(5);
+        mlp.topMargin = dp(3);
         box.addView(hudMsg, mlp);
-        hudMsg2 = hudText("", 10.5f, 0xFFD9C79A, false);
+        hudMsg2 = hudText("", 9.5f, 0xFFD9C79A, false);
         box.addView(hudMsg2);
         return box;
     }
@@ -4986,6 +5174,13 @@ public class TurboBotService extends AccessibilityService {
                 boolean on = i + 1 == curSp;
                 c.setTextColor(on ? 0xFF2A1A00 : 0xFFC9B98F);
                 ((GradientDrawable) c.getBackground()).setColors(on ? new int[]{0xFFFFE28A, 0xFFD99A1E} : new int[]{0xFF343434, 0xFF121212});
+            }
+            boolean[] fon = { prefs.netIg(), prefs.netTt(), pr ? prefs.netX() : prefs.netFb(), prefs.kindFollow(), prefs.kindLike() };
+            for (int i = 0; i < 5; i++) {
+                TextView c = hudFilterChips[i];
+                if (c == null) continue;
+                c.setTextColor(fon[i] ? 0xFF04260F : 0xFF8F8670);
+                ((GradientDrawable) c.getBackground()).setColors(fon[i] ? new int[]{0xFF7DFFB8, 0xFF1E9E52} : new int[]{0xFF343434, 0xFF121212});
             }
             String[] ev = recentEvents();
             hudMsg.setText(paused ? "En pause" : ev.length > 0 ? ev[0] : status);

@@ -225,3 +225,14 @@ Corrections :
 - **Plus d'impasse** : fenêtre de tâche sans action possible depuis 25 s → annulation ; erreurs internes → remise à zéro de la tâche (arrêt seulement après 6 reprises) ; gestes sans réponse → pause 6 s puis réessai (arrêt après 4 séries) ; retour impossible vers le site → pause 60 s puis nouveaux essais ; capture : « retour sans capture » limité à 2 fois puis annulation de la tâche.
 - Toute tâche annulée est ajoutée à la liste des tâches ignorées pour ne pas être reprise aussitôt.
 - Arrêts volontaires conservés : bouton ARRÊT, limite par jour, licence, et Instagram « action limitée » (protège le compte).
+
+## v1.10.15 (correctifs demandés, rien d'autre touché ; version sans clé, licence inchangée)
+- **J'aime TikTok** : le robot n'attend plus que la VIDÉO s'affiche (3,5 s d'attente supprimées) : dès que le cœur est lu, il agit. Cœur **blanc** (pas encore aimé) → un seul appui, puis retour à la vérification. Cœur **rouge** (déjà aimé : « Retirer le J'aime », nœud sélectionné/coché ou description d'état) → **aucun appui** (il retirerait le J'aime), retour direct à la vérification. Le Journal écrit « cœur lu … ROUGE / BLANC » (avec sel/coché/état) pour diagnostic.
+- **Capture d'écran (TurboAbonnes et PR.SOCIAL)** : dès que le sélecteur de photos (galerie) est ouvert, le bloc flottant (■ ARRÊT, pause, vitesse) est masqué ; l'appui sur « OK » ne peut plus tomber sur ARRÊT. Il revient dès que le sélecteur est fermé.
+- Tâches inconnues : règle déjà en place (v1.10.9) et vérifiée, non modifiée : jamais ouvertes depuis la liste ; fenêtre ouverte avant « Commencer » → fermée (X) ; « Commencer » déjà touché → « Annuler la tâche » puis « Oui, l'annuler ».
+
+## v1.10.16 (correctifs demandés, rien d'autre touché ; version sans clé)
+- **J'aime TikTok / TikTok Lite : lecture de la COULEUR du cœur** (TikTok n'écrit pas « aimé / pas aimé ») : capture d'écran de l'accessibilité (Android 11+, `canTakeScreenshot`), lecture des pixels du cœur. Le robot appuie sur le cœur ; si 1,2 s après il est ROUGE → J'aime confirmé, retour à la vérification ; s'il est encore BLANC (positivement reconnu) → nouvel appui (3 appuis au plus) ; cœur déjà rouge avant l'appui → aucun appui. Sans Android 11 ou si la capture est refusée : un seul appui, comme avant. Le Journal écrit « couleur du cœur : rouge x % · blanc y % ».
+  Après l'installation : si le Journal indique « capture de couleur refusée (code 2) », désactiver puis réactiver une fois le service d'accessibilité TurboBot.
+- **Menu du bloc flottant (bouton ≡)** : puces Instagram / TikTok / X (PR.SOCIAL) ou Facebook (TurboAbonnes) / Abonnement / J'aime, toutes cochées ; toucher une puce la décoche (elle devient grise) ou la recoche. Au moins un réseau et un type restent cochés. Effet immédiat : les lignes décochées ne sont jamais ouvertes.
+- **Bloc flottant plus compact** (marges et textes d'état réduits) ; tous les boutons gardent leur taille.

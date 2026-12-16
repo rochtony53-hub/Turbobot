@@ -99,6 +99,19 @@ final class Rules {
         return t.startsWith("aimer") || t.startsWith("j'aime") || t.startsWith("like") || t.contains("mentions j'aime") || t.contains(" likes");
     }
 
+    /** v1.10.15 : coeur TikTok DEJA aime (rouge) : « Retirer le j'aime », « Annuler le j'aime », « Unlike », « Vidéo aimée »... Jamais « Aimer la vidéo » (pas encore aime). */
+    static boolean isTtLikedNode(String t) {
+        if (t.isEmpty() || t.length() > 120) return false;
+        if (t.contains("commentaire") || t.contains("comment") || t.contains("partag") || t.contains("share")
+                || t.contains("enregistr") || t.contains("favori") || t.contains("save") || t.contains("bookmark")) return false;
+        return t.contains("retirer le j'aime") || t.contains("retirer j'aime") || t.contains("annuler le j'aime") || t.contains("annuler j'aime")
+                || t.contains("n'aime plus") || t.contains("unlike") || t.contains("remove like") || t.contains("undo like")
+                || t.contains("vidéo aimée") || t.contains("video aimée") || t.contains("video aimee") || t.contains("vidéo aimee")
+                || t.startsWith("aimé") || t.startsWith("aimée") || t.startsWith("liked");
+    }
+    /** Coeur TikTok, aime ou non. */
+    static boolean isTtHeartNode(String t) { return isTtLikeNode(t) || isTtLikedNode(t); }
+
     /** Instagram classique OU Instagram Lite (certains telephones n'ont que Lite). */
     static boolean isIg(String pkg) { return IG_PKG.equals(pkg) || IG_LITE.equals(pkg); }
 
@@ -500,6 +513,12 @@ final class Rules {
     }
 
     /** Titre d'une ligne de la liste : « Abonnement sur Instagram ». */
+    /** PR.SOCIAL : type d'une ligne de tache : 2 = J'aime, 1 = abonnement. */
+    static int prRowKind(String t) {
+        if (isXLikeTitle(t) || t.startsWith("j'aime sur") || t.startsWith("aimez") || t.startsWith("like on")) return 2;
+        return 1;
+    }
+
     static boolean isPrRowTitle(String t) {
         return t.startsWith("abonnement sur instagram") || t.startsWith("j'aime sur instagram")
                 || t.startsWith("suivez-nous sur instagram") || t.startsWith("suivez nous sur instagram")

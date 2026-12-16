@@ -79,6 +79,7 @@ public class RulesFlowTest {
         ck("TikTok : textes de fenetre", Rules.kindOf(n("Ouvrez le profil et suivez-le")) == 1 && Rules.kindOf(n("Ouvrez la publication et aimez-la")) == 2 && Rules.kindOf(n("Confirmez votre J’aime")) == 2);
         ck("TikTok : bouton Suivre sans Abonnement payant", Rules.isTtFollowBtn(n("Suivre")) && !Rules.isTtFollowBtn(n("Abonnement")) && !Rules.isTtFollowBtn(n("S'abonner")));
         ck("TikTok : coeur", Rules.isTtLikeNode(n("Aimer la vidéo. 34 mentions J'aime")) && !Rules.isTtLikeNode(n("Lire ou ajouter des commentaires")) && !Rules.isTtLikeNode(n("Partager la vidéo")));
+        ck("TikTok : coeur rouge (deja aime) / blanc", Rules.isTtLikedNode(n("Retirer le J'aime. 15 K mentions J'aime")) && Rules.isTtLikedNode(n("Unlike video")) && !Rules.isTtLikedNode(n("Aimer la vidéo. 15 K mentions J'aime")) && !Rules.isTtLikedNode(n("Partager la vidéo")) && Rules.isTtHeartNode(n("Retirer le J'aime. 15 K mentions J'aime")) && Rules.isTtHeartNode(n("Aimer la vidéo. 15 K mentions J'aime")));
         ck("TikTok : paquets", Rules.isTt("com.zhiliaoapp.musically") && Rules.isTt("com.zhiliaoapp.musically.go") && Rules.isTt("com.ss.android.ugc.trill") && !Rules.isTt("com.instagram.android"));
         Rules.net = "tt";
         ck("TikTok : lien du choix n'est pas un autre reseau", !Rules.isOtherNetLink("www.tiktok.com/@abc") && Rules.isLinkText("www.tiktok.com/@abc"));
