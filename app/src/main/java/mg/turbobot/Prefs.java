@@ -109,6 +109,15 @@ final class Prefs {
     boolean kindLike() { return sp.getBoolean("kind_like", true); }
     void setKindFollow(boolean v) { sp.edit().putBoolean("kind_follow", v).apply(); }
     void setKindLike(boolean v) { sp.edit().putBoolean("kind_like", v).apply(); }
+    /** v1.10.17 : types par reseau (menu du bloc flottant) : net = ig / tt / x / fb ; k = 1 abonnement, 2 J'aime, 3 commentaire (X). Valeur par defaut = ancien reglage global (v1.10.16). */
+    boolean kindOn(String net, int k) {
+        if ("x".equals(net) && k == 3) return xComment();
+        return sp.getBoolean("kind_" + net + "_" + k, k == 1 ? kindFollow() : k == 2 ? kindLike() : true);
+    }
+    void setKind(String net, int k, boolean v) {
+        if ("x".equals(net) && k == 3) { setXComment(v); return; }
+        sp.edit().putBoolean("kind_" + net + "_" + k, v).apply();
+    }
     /** v1.10.4 : « Commenter sur X » (PR.SOCIAL), coche par defaut. */
     boolean xComment() { return sp.getBoolean("x_comment", true); }
     void setXComment(boolean v) { sp.edit().putBoolean("x_comment", v).apply(); }

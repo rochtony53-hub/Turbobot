@@ -598,6 +598,9 @@ public class TurboBotService extends AccessibilityService {
                 return 1500;
             }
             loginLogged = false;
+            // v1.10.17 : fenetre systeme « Ouvrir avec » (deux « Facebook ») : on choisit le PREMIER, sans cocher « Se souvenir de mon choix »
+            long owr = stepOpenWith(s);
+            if (owr > 0) return owr;
             // Reconnaissance STRICTE du site choisi : jamais de melange TurboAbonnes / PR.SOCIAL
             // v1.9.1 : certains navigateurs ont une barre d'onglets permanente (puce « Fermer l'onglet … ») : ce n'est la grille d'onglets
             // que si AUCUN texte de la page du site n'est lisible (la grille ne montre que des vignettes).
@@ -1343,7 +1346,7 @@ public class TurboBotService extends AccessibilityService {
             for (Item x : s.items) {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
                 if (Rules.rowKind(x.t) == 3) continue;                            // v1.9.1 : jamais « Commenter » : seulement S'abonner et Liker
-                if (!kindAllows(Rules.rowKind(x.t))) continue;                    // v1.10.16 : type decoche dans le menu du bloc flottant
+                if (!kindAllows(Rules.rowNet(x.t), Rules.rowKind(x.t))) continue;                    // v1.10.16 : type decoche dans le menu du bloc flottant
                 if (ttLikeBlockUntil > SystemClock.uptimeMillis() && Rules.rowKind(x.t) == 2 && "tt".equals(Rules.rowNet(x.t))) continue;   // J'aime TikTok avec capture
                 if (!rowIsInstagram(s, x)) continue;                              // TikTok, YouTube, Max... : jamais touchés
                 if (best == null || x.r.top < best.r.top) best = x;
@@ -1579,7 +1582,8 @@ public class TurboBotService extends AccessibilityService {
 
     /** Ferme la fenetre "Commencer" d'une tache inconnue (croix, sinon zone sombre au-dessus). */
     private void closeSheet(Screen s) {
-        if (taskLooksRunning(s)) {
+        boolean notStarted = s.first(START) != null && !s.has(CANCEL) && !s.has(PROOF_SEND) && !s.has(PROOF_ATT) && !s.has(VERIFY) && !s.has(RESTART);   // v1.10.17 : « Commencer » visible = pas commencee (le titre « Ajoutez une capture d'écran » ne compte pas)
+        if (!notStarted && taskLooksRunning(s)) {
             // v1.10.14 : JAMAIS la croix X (« Quitter ») sur une tache deja prise : elle reste « En cours » et le bandeau « Continuer » la rouvre en boucle.
             log("Fermeture refusée : la tâche est en cours, « Annuler la tâche » à la place");
             searchCancelStep(s);
@@ -1588,11 +1592,51 @@ public class TurboBotService extends AccessibilityService {
         int[] sc = screen();
         Item x = null;
         for (Item i : s.items) {
-            if (!i.t.isEmpty() || !i.isClk()) continue;
-            if (i.r.centerX() < sc[0] * 0.85f || i.r.centerY() < sc[1] * 0.35f) continue;
+            if (!i.isClk()) continue;
+            if (!i.t.isEmpty() && !(i.t.equals("fermer") || i.t.equals("close") || i.t.equals("quitter") || i.t.equals("×") || i.t.equals("✕") || i.t.equals("x"))) continue;   // croix : sans texte ou « Fermer / Quitter »
+            if (i.r.centerX() < sc[0] * 0.85f || i.r.centerY() < sc[1] * 0.25f) continue;   // v1.10.17 : 0,25 (la croix d'une fenetre haute est a ~33 %)
             if (x == null || i.r.centerY() < x.r.centerY()) x = i;
         }
         if (x != null) clickWeb(x); else tap(sc[0] * 0.5f, sc[1] * 0.20f);
+    }
+
+    private int openWithTries;
+    private boolean openWithRemembered;
+
+    /** v1.10.17 : « Ouvrir avec » : Facebook (Katana / Lite) apparait deux fois : on touche le premier (en haut, puis a gauche). 0 = pas cette fenetre. */
+    private long stepOpenWith(Screen s) {
+        boolean title = false;
+        for (Item x : s.items) if (Rules.isOpenWithTitle(x.t)) { title = true; break; }
+        if (!title) { openWithTries = 0; openWithRemembered = false; return 0L; }
+        Item first = null;
+        for (Item x : s.items) {
+            if (x.edit || x.t.isEmpty() || !Rules.isOpenWithFacebook(x.t)) continue;
+            if (first == null || x.r.top < first.r.top - 20 || (Math.abs(x.r.top - first.r.top) <= 20 && x.r.left < first.r.left)) first = x;
+        }
+        if (first == null) return 0L;
+        // « Se souvenir de mon choix » : on le coche UNE seule fois (jamais deux : un 2e appui le decocherait), puis on choisit le 1er Facebook
+        if (!openWithRemembered) {
+            openWithRemembered = true;
+            Item rem = null;
+            for (Item x : s.items) if (!x.edit && !x.t.isEmpty() && Rules.isOpenWithRemember(x.t)) { rem = x; break; }
+            if (rem != null) {
+                boolean checked = false;
+                try { checked = (rem.node != null && rem.node.isChecked()) || (rem.clk != null && rem.clk.isChecked()); } catch (Throwable ignored) { }
+                if (!checked) {
+                    log("Ouvrir avec : « Se souvenir de mon choix » coché");
+                    click(rem);
+                    markAct(1200);
+                    return 700L;
+                }
+            }
+        }
+        openWithTries++;
+        if (openWithTries > 8) return 0L;
+        log("Ouvrir avec : le premier « " + Rules.clip(first.raw, 16) + " » (" + openWithTries + "/8)");
+        setStatus("Ouvrir avec : Facebook (le premier)");
+        click(first);
+        markAct(2000);
+        return 900L;
     }
 
     private int softRetries, stuckLevel, errorResets, gestureCycles;
@@ -2207,7 +2251,7 @@ public class TurboBotService extends AccessibilityService {
         for (Item x : s.items) {
             if (!Rules.isPrRowTitle(x.t)) continue;
             if (!netAllows(Rules.rowNet(x.t))) continue;                                           // reseaux choisis dans l'appli
-            if (!kindAllows(Rules.prRowKind(x.t))) continue;                                       // v1.10.16 : type decoche dans le menu du bloc flottant
+            if (!kindAllows(Rules.rowNet(x.t), Rules.isXCommentTitle(x.t) ? 3 : Rules.prRowKind(x.t))) continue;                                       // v1.10.16 : type decoche dans le menu du bloc flottant
             if (ttLikeBlockUntil > SystemClock.uptimeMillis() && x.t.contains("tiktok") && (x.t.startsWith("j'aime") || x.t.startsWith("like"))) continue;   // J'aime TikTok : capture demandee
             if (Rules.isXCommentTitle(x.t) && !prefs.xComment()) continue;                           // « Commenter sur X » decoche
             if (ttLikesHidden && x.t.contains("j'aime") && x.t.contains("tiktok")) continue;   // J'aime masqués : verification impossible
@@ -2245,10 +2289,13 @@ public class TurboBotService extends AccessibilityService {
     }
 
     /** v1.10.16 : le type de tache (1 abonnement, 2 J'aime) est-il coche dans le menu du bloc flottant ? */
-    private boolean kindAllows(int k) {
-        if (k == 2) return prefs.kindLike();
-        if (k == 1) return prefs.kindFollow();
+    private boolean kindAllows(String net, int k) {
+        if (k == 1 || k == 2 || k == 3) return prefs.kindOn(net, k);
         return true;
+    }
+
+    private void setNetPref(String net, boolean v) {
+        if ("tt".equals(net)) prefs.setNetTt(v); else if ("x".equals(net)) prefs.setNetX(v); else if ("fb".equals(net)) prefs.setNetFb(v); else prefs.setNetIg(v);
     }
 
     /** Le reseau d'une ligne (« ig », « tt », « x », « fb ») est-il coche dans l'appli ? */
@@ -4841,22 +4888,19 @@ public class TurboBotService extends AccessibilityService {
     private TextView hudSpeedTv;
     private LinearLayout hudSpeedRow, hudFilterRow;
     private ImageView hudMenuIv;
-    private final TextView[] hudFilterChips = new TextView[5];
+    private final TextView[] hudFilterChips = new TextView[8];
+    private final String[] hudFilterNet = new String[8];
+    private final int[] hudFilterKind = new int[8];
 
     /** v1.10.16 : coche / decoche un reseau (0 Instagram, 1 TikTok, 2 X ou Facebook) ou un type (3 Abonnement, 4 J'aime) ; au moins un de chaque reste coche. */
-    private void hudToggleFilter(int i) {
-        boolean ig = prefs.netIg(), tt = prefs.netTt(), ot = pr ? prefs.netX() : prefs.netFb();
-        boolean fo = prefs.kindFollow(), li = prefs.kindLike();
-        if (i <= 2) {
-            boolean cur = i == 0 ? ig : i == 1 ? tt : ot;
-            int on = (ig ? 1 : 0) + (tt ? 1 : 0) + (ot ? 1 : 0);
-            if (i == 0) prefs.setNetIg(!ig); else if (i == 1) prefs.setNetTt(!tt); else if (pr) prefs.setNetX(!ot); else prefs.setNetFb(!ot);
-        } else {
-            boolean cur = i == 3 ? fo : li;
-            if (i == 3) prefs.setKindFollow(!fo); else prefs.setKindLike(!li);
-        }
-        log("Menu : réseaux IG " + prefs.netIg() + " TT " + prefs.netTt() + (pr ? " X " + prefs.netX() : " FB " + prefs.netFb())
-                + " · abonnement " + prefs.kindFollow() + " · J'aime " + prefs.kindLike());
+    /** v1.10.17 : puce « type » d'un reseau : coche -> decoche (et inversement) ; si le reseau etait decoche, on le recoche avec ce seul type. */
+    private void hudToggleKind(String net, int k) {
+        boolean netOn = netAllows(net);
+        boolean kOn = prefs.kindOn(net, k);
+        boolean nowOn;
+        if (netOn && kOn) { prefs.setKind(net, k, false); nowOn = false; }
+        else { if (!netOn) setNetPref(net, true); prefs.setKind(net, k, true); nowOn = true; }
+        log("Menu : " + net + " type " + k + (nowOn ? " coché" : " décoché"));
         hudRefresh(true);
     }
 
@@ -5119,22 +5163,39 @@ public class TurboBotService extends AccessibilityService {
         }
         box.addView(hudSpeedRow, srl);
 
-        // v1.10.16 : menu (bouton ≡) : reseaux + types de tache, tout coche par defaut ; toucher une puce la decoche / la recoche
+        // v1.10.17 : menu (bouton ≡) : un bloc par reseau avec SES types de tache (seulement ceux que le robot sait faire), tout coche par defaut ; toucher une puce la decoche / la recoche
         hudFilterRow = new LinearLayout(this);
-        hudFilterRow.setOrientation(LinearLayout.HORIZONTAL);
+        hudFilterRow.setOrientation(LinearLayout.VERTICAL);
         hudFilterRow.setVisibility(View.GONE);
-        String[] fl = { "Instagram", "TikTok", pr ? "X" : "Facebook", "Abonnement", "J'aime" };
-        for (int i = 0; i < 5; i++) {
-            final int fi = i;
-            TextView c = hudButton(fl[i], 0xFFC9B98F, 0x55E8B23A, new Runnable() {
-                @Override public void run() { hudToggleFilter(fi); }
-            });
-            c.setTextSize(9.5f);
-            c.setPadding(0, 0, 0, 0);
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, dp(26), 1f);
-            cl.leftMargin = i == 0 ? 0 : (i == 3 ? dp(8) : dp(3));
-            hudFilterRow.addView(c, cl);
-            hudFilterChips[i] = c;
+        final String[] fNet = pr ? new String[]{"ig", "tt", "x"} : new String[]{"ig", "tt", "fb"};
+        final String[] fNetLabel = { "Instagram", "TikTok", pr ? "X" : "Facebook" };
+        final int[][] fKinds = { {1, 2}, {1, 2}, pr ? new int[]{1, 2, 3} : new int[]{1} };
+        int chipIdx = 0;
+        for (int ni = 0; ni < 3; ni++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            TextView nl = hudText(fNetLabel[ni], 10f, 0xFFD9C79A, true);
+            nl.setGravity(Gravity.CENTER_VERTICAL);
+            line.addView(nl, new LinearLayout.LayoutParams(0, dp(24), 1.15f));
+            for (int j = 0; j < fKinds[ni].length; j++) {
+                final String fnet = fNet[ni];
+                final int fk = fKinds[ni][j];
+                TextView c = hudButton(fk == 1 ? "Abonnement" : fk == 2 ? "J'aime" : "Commentaire", 0xFFC9B98F, 0x55E8B23A, new Runnable() {
+                    @Override public void run() { hudToggleKind(fnet, fk); }
+                });
+                c.setTextSize(9f);
+                c.setPadding(0, 0, 0, 0);
+                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, dp(24), 1f);
+                cl.leftMargin = dp(3);
+                line.addView(c, cl);
+                hudFilterNet[chipIdx] = fnet;
+                hudFilterKind[chipIdx] = fk;
+                hudFilterChips[chipIdx] = c;
+                chipIdx++;
+            }
+            LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            ll.topMargin = ni == 0 ? 0 : dp(3);
+            hudFilterRow.addView(line, ll);
         }
         LinearLayout.LayoutParams frl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         frl.topMargin = dp(4);
@@ -5182,12 +5243,12 @@ public class TurboBotService extends AccessibilityService {
                 c.setTextColor(on ? 0xFF2A1A00 : 0xFFC9B98F);
                 ((GradientDrawable) c.getBackground()).setColors(on ? new int[]{0xFFFFE28A, 0xFFD99A1E} : new int[]{0xFF343434, 0xFF121212});
             }
-            boolean[] fon = { prefs.netIg(), prefs.netTt(), pr ? prefs.netX() : prefs.netFb(), prefs.kindFollow(), prefs.kindLike() };
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < hudFilterChips.length; i++) {
                 TextView c = hudFilterChips[i];
-                if (c == null) continue;
-                c.setTextColor(fon[i] ? 0xFF04260F : 0xFF8F8670);
-                ((GradientDrawable) c.getBackground()).setColors(fon[i] ? new int[]{0xFF7DFFB8, 0xFF1E9E52} : new int[]{0xFF343434, 0xFF121212});
+                if (c == null || hudFilterNet[i] == null) continue;
+                boolean on = netAllows(hudFilterNet[i]) && prefs.kindOn(hudFilterNet[i], hudFilterKind[i]);
+                c.setTextColor(on ? 0xFF04260F : 0xFF8F8670);
+                ((GradientDrawable) c.getBackground()).setColors(on ? new int[]{0xFF7DFFB8, 0xFF1E9E52} : new int[]{0xFF343434, 0xFF121212});
             }
             String[] ev = recentEvents();
             hudMsg.setText(paused ? "En pause" : ev.length > 0 ? ev[0] : status);

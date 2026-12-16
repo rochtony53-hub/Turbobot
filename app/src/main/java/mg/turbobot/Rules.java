@@ -77,6 +77,10 @@ final class Rules {
         return t.equals("suivi(e)") || t.equals("suivi") || t.equals("favoris") || t.equals("abonné(e)") || t.equals("abonné") || t.equals("following")
                 || t.equals("favorites") || t.equals("demande envoyée");
     }
+    /** v1.10.17 : fenetre systeme « Ouvrir avec » et ses choix « Facebook ». */
+    static boolean isOpenWithTitle(String t) { return t.equals("ouvrir avec") || t.equals("ouvrir avec :") || t.equals("open with") || t.equals("ouvrir avec…") || t.equals("ouvrir avec..."); }
+    static boolean isOpenWithRemember(String t) { return t.startsWith("se souvenir de mon choix") || t.startsWith("remember my choice") || t.equals("toujours") || t.equals("always"); }
+    static boolean isOpenWithFacebook(String t) { return t.equals("facebook") || t.equals("facebook lite") || (t.startsWith("facebook") && t.length() <= 16); }
     static boolean isFbOptionsSheet(String t) { return t.equals("par défaut") || t.equals("ne plus suivre") || t.equals("dans votre fil") || t.equals("unfollow") || t.equals("default"); }
     static boolean isFbUnavailable(String t) {
         return t.contains("ce contenu n'est pas disponible") || t.contains("this content isn't available") || t.contains("cette page n'est pas disponible")
