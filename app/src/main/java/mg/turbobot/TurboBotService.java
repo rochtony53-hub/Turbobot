@@ -144,7 +144,8 @@ public class TurboBotService extends AccessibilityService {
     private double rewardPending;
     private boolean needProof, shotTaken, picking, pickTapped, cmTyped, cmSent;
     private int shotPhase, pickTaps, pickOk, sendTries, addTries, cmSendTries, cmTypeTries;
-    private long shotAt, pickAt, cmAt, lastRefreshAt;
+    private long shotAt, pickAt, cmAt, lastRefreshAt, staleAt;
+    private int shotFails, staleTries;
     private String commentText = "";
     private boolean xcCopied;            // v1.10.4 : « Commenter sur X » : icone « copier » du commentaire touchee
     private int xcCopyTries, xcReadTries;
@@ -436,6 +437,10 @@ public class TurboBotService extends AccessibilityService {
         ttClickAt = 0L;
         ttMsgSince = 0L;
         fbFavTries = 0;
+        fbSheetBacks = 0;
+        fbMoreTries = 0;
+        fbMenuClicks = 0;
+        fbMoreAt = 0L;
         stabY = -1;
         waitBtnTicks = 0;
         startClickAt = 0L;
@@ -444,6 +449,8 @@ public class TurboBotService extends AccessibilityService {
         intentBroken = false;
         intentLaunchedAt = 0L;
         if (shotPhase != 0) setOverlayHidden(false);
+        unknownLogged = false;
+        shotFails = 0; staleTries = 0;
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
         pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false; xcCopied = false; xcCopyTries = 0; xcReadTries = 0; proofScrolls = 0;
         cmSendTries = 0; cmTypeTries = 0; cmAt = 0L;
@@ -863,17 +870,47 @@ public class TurboBotService extends AccessibilityService {
             }
         }
 
-        // 1c-X. v1.10.3 : « J'aime sur X » qui demande une capture d'ecran : on annule la tache (« Annuler la tâche » puis « Oui, l'annuler »)
-        if (pr && s.first(START) == null && s.first(PROOF_ADD) != null && prSheetIsXLike(s)) {
-            xLikeBlockUntil = SystemClock.uptimeMillis() + 600000L;
-            log("J'aime sur X : capture d'écran demandée → tâche annulée (les J'aime X sont ignorés 10 min)");
-            pushEvent("J'aime X : capture demandée, annulée");
-            return hardCancel(s, "J'aime sur X : capture d'écran demandée");
+        // 1c-U. v1.10.9 : tache INCONNUE (titre que le robot ne sait pas faire) ou d'un reseau decoche : jamais faite, jamais gardee.
+        //      Fenetre « Commencer » -> on la ferme (rejet) ; tache deja en cours -> « Annuler la tâche » puis « Oui, l'annuler », puis on cherche une autre tache.
+        if (pr && prSheetUnknown(s)) {
+            String uk = !taskHandle.isEmpty() ? taskHandle : rowKeyL;
+            if (!uk.isEmpty()) skipHandles.add(uk);
+            if (s.first(START) != null) {
+                log("Tâche inconnue : rejetée (fenêtre fermée), recherche d'une autre tâche");
+                pushEvent("Tâche inconnue : rejetée");
+                prefs.statAdd(Prefs.ST_SKIP);
+                resetTask();
+                closeSheet(s);
+                prRefreshPending = true;
+                return 1200;
+            }
+            if (!unknownLogged) { unknownLogged = true; log("Tâche inconnue en cours : annulation (« Annuler la tâche »)"); pushEvent("Tâche inconnue : annulée"); }
+            return abandonTask(s, "tâche inconnue");
+        }
+        if (pr && s.first(START) == null) {
+            Item pt = prSheetTitle(s);
+            if (pt != null && prForeignTitle(pt.t)) {
+                String fk = prSheetHandle(s);
+                if (!fk.isEmpty()) skipHandles.add(fk);
+                if (!unknownLogged) { unknownLogged = true; log("Tâche d'un réseau non coché / désactivé : annulation (« " + Rules.clip(pt.raw, 28) + " »)"); pushEvent("Tâche non prise en charge : annulée"); }
+                return abandonTask(s, "tâche non prise en charge");
+            }
+        }
+        if (s.first(START) == null && s.first(PROOF_ADD) != null && sheetIsTtLike(s)) {
+            // v1.10.9 : « J'aime sur TikTok » qui demande une capture d'ecran : « Annuler la tâche » puis « Oui, l'annuler » (sans capture : la tache est faite normalement)
+            ttLikeBlockUntil = SystemClock.uptimeMillis() + 600000L;
+            log("J'aime TikTok : capture d'écran demandée → tâche annulée (les J'aime TikTok avec capture sont ignorés 10 min)");
+            pushEvent("J'aime TikTok : capture demandée, annulée");
+            return abandonTask(s, "J'aime TikTok : capture d'écran demandée");
         }
 
         // 1c. Preuve par capture d'ecran (« Ajouter une capture » / « Envoyer pour verification »), TurboAbonnes et PR.SOCIAL
         if (s.first(START) == null) {
-            Item pAdd = s.first(PROOF_ADD), pSend = s.first(PROOF_SEND), pAtt = s.first(PROOF_ATT);
+            Item pAdd = bestProofAdd(s), pSend = s.first(PROOF_SEND), pAtt = s.first(PROOF_ATT);
+            if (pAtt == null && pSend != null) {
+                // PR.SOCIAL : capture jointe = « Screenshot_... / 532 Ko / Changer » + « Envoyer pour vérification »
+                for (Item x : s.items) if (!x.t.isEmpty() && !x.edit && Rules.isProofFileHint(x.t) && x.r.top > 0) { pAtt = x; break; }
+            }
             if (pAdd != null || pSend != null || pAtt != null) return stepProof(s, pAdd, pSend, pAtt);
         }
 
@@ -1281,6 +1318,7 @@ public class TurboBotService extends AccessibilityService {
             for (Item x : s.items) {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
                 if (Rules.rowKind(x.t) == 3) continue;                            // v1.9.1 : jamais « Commenter » : seulement S'abonner et Liker
+                if (ttLikeBlockUntil > SystemClock.uptimeMillis() && Rules.rowKind(x.t) == 2 && "tt".equals(Rules.rowNet(x.t))) continue;   // J'aime TikTok avec capture
                 if (!rowIsInstagram(s, x)) continue;                              // TikTok, YouTube, Max... : jamais touchés
                 if (best == null || x.r.top < best.r.top) best = x;
             }
@@ -1341,6 +1379,7 @@ public class TurboBotService extends AccessibilityService {
             return 5000;
         }
         if (best != null) {
+            scanDown = true;
             noTaskSince = 0L;
             noTaskNotified = false;
             idleTicks = 0;
@@ -1439,25 +1478,34 @@ public class TurboBotService extends AccessibilityService {
             return 1800;
         }
 
-        // 5. Aucune tache connue visible : on fait defiler la liste
+        // 5. Aucune tache connue visible (la liste contient beaucoup de taches inconnues : YouTube, Bilibili, Snapchat...) : on descend la liste
+        //    JUSQU'A SA FIN (ecran qui ne bouge plus), puis page suivante / autre onglet puis retour aux taches / remontee.
         idleTicks++;
         noRowTicks++;
         int[] sc = screen();
-        int ph = (noRowTicks - 1) % 10;
-        if (ph < 6) {
-            setStatus("Recherche d'une tâche (défilement)…");
-            swipe(sc[0] * 0.5f, sc[1] * 0.72f, sc[0] * 0.5f, sc[1] * 0.32f);
+        boolean atEnd = noRowTicks > 3 && stableCount >= 3;
+        if (scanDown && !atEnd && noRowTicks <= 70) {
+            setStatus("Recherche d'une tâche connue (défilement " + noRowTicks + ")…");
+            swipe(sc[0] * 0.5f, sc[1] * 0.74f, sc[0] * 0.5f, sc[1] * 0.34f);
             return 900;
         }
-        if (ph < 9) {
+        if (scanDown) {
+            scanDown = false;
+            scanUpLeft = 8;
+            log("Liste parcourue (" + noRowTicks + " défilements) : aucune tâche connue");
+        }
+        if (clickNextPage(s)) { scanDown = true; noRowTicks = 0; return 1800; }
+        {
+            long hp = tabHop(s, now);
+            if (hp > 0L) { scanDown = true; return hp; }
+        }
+        if (scanUpLeft > 0) {
+            scanUpLeft--;
             swipe(sc[0] * 0.5f, sc[1] * 0.30f, sc[0] * 0.5f, sc[1] * 0.78f);
             return 700;
         }
-        if (clickNextPage(s)) return 1800;
-        {
-            long hp = tabHop(s, now);
-            if (hp > 0L) return hp;
-        }
+        scanDown = true;
+        noRowTicks = 1;
         setStatus("Aucune tâche connue visible, en attente…");
         return 4000;
     }
@@ -1527,7 +1575,7 @@ public class TurboBotService extends AccessibilityService {
         taskStarted = false;
         followClicked = false;
         if (shotPhase != 0) setOverlayHidden(false);
-        shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0;
+        shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0; shotFails = 0; staleTries = 0;
         failedLink = false;
         abortTask = false;
         waitingIg = false;
@@ -2085,7 +2133,7 @@ public class TurboBotService extends AccessibilityService {
         for (Item x : s.items) {
             if (!Rules.isPrRowTitle(x.t)) continue;
             if (!netAllows(Rules.rowNet(x.t))) continue;                                           // reseaux choisis dans l'appli
-            if (xLikeBlockUntil > SystemClock.uptimeMillis() && Rules.isXLikeTitle(x.t)) continue;   // J'aime X : capture demandee
+            if (ttLikeBlockUntil > SystemClock.uptimeMillis() && x.t.contains("tiktok") && (x.t.startsWith("j'aime") || x.t.startsWith("like"))) continue;   // J'aime TikTok : capture demandee
             if (Rules.isXCommentTitle(x.t) && !prefs.xComment()) continue;                           // « Commenter sur X » decoche
             if (ttLikesHidden && x.t.contains("j'aime") && x.t.contains("tiktok")) continue;   // J'aime masqués : verification impossible
             if (x.r.top <= sc[1] * 0.10f || x.r.centerY() > sc[1] * 0.86f) continue;
@@ -2129,10 +2177,75 @@ public class TurboBotService extends AccessibilityService {
         return prefs.netIg();
     }
 
+    /** v1.10.9 : « Récompense » de la fenetre ouverte, et les textes qui la surmontent de pres (le titre de la fenetre, jamais une ligne de la liste derriere). */
+    private List<Item> prSheetHeadTexts(Screen s, Item recomp) {
+        int[] sc = screen();
+        float k = sc[0] / 1080f;
+        List<Item> out = new ArrayList<>();
+        for (Item i : s.items) {
+            if (i.t.isEmpty() || i.edit || i == recomp) continue;
+            int dy = recomp.r.centerY() - i.r.centerY();
+            if (dy < 80 * k || dy > 260 * k) continue;
+            String t = i.t;
+            if (t.length() < 6 || t.startsWith("@") || t.startsWith("en ") || t.equals("récompense") || t.equals("compte") || t.startsWith("places") || t.startsWith("début")) continue;
+            out.add(i);
+        }
+        return out;
+    }
+
+    /** Fenetre PR.SOCIAL ouverte dont le titre n'est PAS une tache connue (commentaire Instagram, YouTube, partage...). */
+    private boolean prSheetUnknown(Screen s) {
+        int n = 0;
+        for (Item i : s.items) if (!i.t.isEmpty() && !i.edit) n++;
+        String[] t = new String[n];
+        int[] cy = new int[n];
+        int j = 0;
+        for (Item i : s.items) {
+            if (i.t.isEmpty() || i.edit) continue;
+            t[j] = i.t;
+            cy[j] = i.r.centerY();
+            j++;
+        }
+        return Rules.prSheetState(t, cy, screen()[0] / 1080f) == 2;
+    }
+
+    /** Tache connue mais d'un reseau decoche dans l'appli (ou « Commenter sur X » decoche) : jamais gardee. */
+    private boolean prForeignTitle(String t) {
+        if (!netAllows(Rules.rowNet(t))) return true;
+        return Rules.isXCommentTitle(t) && !prefs.xComment();
+    }
+
+    /** « J'aime sur TikTok » (PR.SOCIAL) / « Liker sur TikTok » (TurboAbonnes) : la tache en cours est un J'aime TikTok. */
+    private boolean sheetIsTtLike(Screen s) {
+        if (pr) {
+            Item t = prSheetTitle(s);
+            return t != null && t.t.contains("tiktok") && (t.t.startsWith("j'aime") || t.t.startsWith("like"));
+        }
+        return "tt".equals(curNet) && curKind == 2;
+    }
+
+    /** Bouton « Ajouter une capture d'écran » (le vrai bouton du bas, pas le titre « Ajoutez une capture ») : verbe a l'infinitif, cliquable, le plus bas. */
+    private Item bestProofAdd(Screen s) {
+        Item best = null;
+        int bs = -1;
+        for (Item x : s.items) {
+            if (x.t.isEmpty() || x.edit || !Rules.isProofAdd(x.t)) continue;
+            int sc = (x.t.contains("ajouter une capture") ? 20 : 10) + (x.isClk() ? 5 : 0);
+            if (best == null || sc > bs || (sc == bs && x.r.top > best.r.top)) { best = x; bs = sc; }
+        }
+        return best;
+    }
+
     /** Titre de la fenetre PR.SOCIAL ouverte (le plus bas, au-dessus de « Récompense »), ou null. */
     private Item prSheetTitle(Screen s) {
         Item recomp = null;
         for (Item i : s.items) if (i.t.equals("récompense")) { recomp = i; break; }
+        if (recomp != null) {
+            Item known = null;
+            for (Item h : prSheetHeadTexts(s, recomp)) if (Rules.isPrRowTitle(h.t) && (known == null || h.r.top < known.r.top)) known = h;
+            if (known != null) return known;
+            if (prSheetUnknown(s)) return null;      // titre inconnu : jamais le titre d'une ligne de la liste derriere la fenetre
+        }
         Item title = null;
         for (Item i : s.items) {
             if (!Rules.isPrRowTitle(i.t)) continue;
@@ -2165,6 +2278,7 @@ public class TurboBotService extends AccessibilityService {
 
     /** @compte de la tache dans la fenetre ouverte : celui qui suit le titre, jamais la colonne « COMPTE » ni notre compte. */
     private String prSheetHandle(Screen s) {
+        if (prSheetUnknown(s)) return "";        // titre inconnu : le @compte lu serait celui d'une ligne de la liste derriere la fenetre
         int[] sc = screen();
         float k = sc[0] / 1080f;
         Item recomp = null;
@@ -2211,7 +2325,8 @@ public class TurboBotService extends AccessibilityService {
 
     private boolean ttBack;
     private String curNet = "";            // v1.10.3 : reseau de la tache en cours ("ig", "tt", "x", "fb")
-    private long xLikeBlockUntil;          // v1.10.3 : « J'aime sur X » avec capture : lignes ignorees jusqu'a cette heure
+    private long ttLikeBlockUntil;         // v1.10.9 : « J'aime sur TikTok » avec capture : lignes ignorees jusqu'a cette heure
+    private boolean unknownLogged;
     private long ttMsgSince;               // v1.10.3 : TikTok « Message » vu depuis
     private int ttRelinks;
     private long ttClickAt;
@@ -2525,6 +2640,8 @@ public class TurboBotService extends AccessibilityService {
 
     private long xcScrollAt, xcViewAt;
     private long hopUntil, lastHopAt;
+    private boolean scanDown = true;
+    private int scanUpLeft;
     private int hopIdx;
 
     /** Lettres et chiffres seulement (apostrophes, ponctuation et espaces ignores) : comparaison tolerante des textes. */
@@ -2672,6 +2789,14 @@ public class TurboBotService extends AccessibilityService {
                 setStatus("Facebook : Favoris");
                 return 900;
             }
+            if (fbFavTries >= 3) {
+                // « Favoris » deja touche 3 fois : on referme la fenetre (Retour) ; apres 2 fermetures on considere le profil comme suivi
+                fbSheetBacks++;
+                if (fbSheetBacks > 2) { followDone = true; log("Facebook : fenêtre d'options persistante : profil considéré comme suivi"); return 400; }
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                markAct(1500);
+                return 1200;
+            }
             setStatus("Facebook : fenêtre d'options…");
             return 500;
         }
@@ -2712,11 +2837,54 @@ public class TurboBotService extends AccessibilityService {
             setStatus("Facebook : Suivre");
             return 900;
         }
+        // v1.10.12 : « Pas de bouton Suivre ? Appuie sur ··· puis Suivre » (profil personnel) : on ouvre le menu « ··· » puis on touche « Suivre »
+        if (fbMoreTries > 0 && now - fbMoreAt < 15000L) {
+            Item mf = null;
+            boolean menuOpen = false;
+            for (Item x : s.items) {
+                if (x.t.startsWith("bloquer") || x.t.startsWith("signaler") || x.t.contains("copier le lien") || x.t.startsWith("block") || x.t.startsWith("report")
+                        || x.t.contains("copy link") || x.t.startsWith("ne plus suivre") || x.t.startsWith("unfollow")) { menuOpen = true; break; }
+            }
+            for (Item x : s.items) {
+                if (!menuOpen) break;                                           // menu pas ouvert : jamais le « Suivre » des suggestions
+                if (x.edit || x.r.top <= 0 || !Rules.isFbMenuFollow(x.t)) continue;
+                if (x.r.centerY() < sc[1] * 0.30f || x.r.centerY() > sc[1] * 0.97f || x.r.width() < sc[0] * 0.45f) continue;   // lignes du menu : pleine largeur
+                if (mf == null || x.r.top > mf.r.top) mf = x;
+            }
+            if (mf != null && fbMenuClicks < 3) {
+                fbMenuClicks++;
+                click(mf);
+                followClicked = true;
+                ttClickAt = now;
+                log("Facebook : menu « ··· » → « " + Rules.clip(mf.raw, 20) + " »");
+                setStatus("Facebook : Suivre (menu)");
+                return 1000;
+            }
+        }
+        if (age > 6000L && fbMoreTries < 3 && now - fbMoreAt > 5000L) {
+            Item more = null;
+            for (Item x : s.items) {
+                if (x.edit || x.r.top <= 0 || !Rules.isFbMoreBtn(x.t)) continue;
+                if (x.r.centerY() < sc[1] * 0.05f || x.r.centerY() > sc[1] * 0.62f || x.r.width() > sc[0] * 0.30f) continue;
+                if (more == null || Math.abs(x.r.centerY() - sc[1] * 0.45f) < Math.abs(more.r.centerY() - sc[1] * 0.45f)) more = x;
+            }
+            if (more != null) {
+                fbMoreTries++;
+                fbMoreAt = now;
+                fbMenuClicks = 0;
+                click(more);
+                log("Facebook : pas de bouton « Suivre » : menu « " + Rules.clip(more.raw, 14) + " » (" + fbMoreTries + "/3)");
+                setStatus("Facebook : menu « ··· »");
+                return 1200;
+            }
+            if (age > 9000L) logSample("facebook-sans-suivre", s);
+        }
         setStatus("Facebook : j'attends le profil…");
         return 500;
     }
 
-    private int fbFavTries;
+    private int fbFavTries, fbSheetBacks, fbMoreTries, fbMenuClicks;
+    private long fbMoreAt;
 
     private int stabY = -1;
     private long stabSince;
@@ -2911,15 +3079,38 @@ public class TurboBotService extends AccessibilityService {
         if (att != null) {
             // capture jointe (« Appuie pour changer ») -> « Envoyer pour vérification »
             picking = false;
-            if (send == null) {
-                // le bouton est sous la ligne de flottaison : on fait defiler la fenetre (bas puis haut)
+            if (staleTries < 2 && now - staleAt > 5000L) {
+                // v1.10.13 : si le nom du fichier joint (« Screenshot_2026-12-16-05-54-52… ») est horodate et vieux de plus de 8 min, ce n'est pas la capture qu'on vient de prendre
+                long st = -1L;
+                for (Item x : s.items) {
+                    if (x.t.isEmpty() || x.edit) continue;
+                    long v = Rules.parseShotStamp(x.t);
+                    if (v > 0) { st = v; break; }
+                }
+                if (st > 0 && Math.abs(System.currentTimeMillis() - st) > 480000L) {
+                    staleTries++;
+                    staleAt = now;
+                    Item chg = null;
+                    for (Item x : s.items) if (x.t.equals("changer") && !x.edit && x.r.top > 0) { chg = x; break; }
+                    if (chg == null) chg = att;
+                    log("Capture jointe trop ancienne (" + ((System.currentTimeMillis() - st) / 60000L) + " min) : je rechoisis la plus récente (" + staleTries + "/2)");
+                    pickTapped = false; pickOk = 0; pickTaps = 0;
+                    picking = true;
+                    pickAt = now;
+                    clickWeb(chg);
+                    markAct(3000);
+                    return 900;
+                }
+            }
+            if (send == null || !btnSafe(send)) {
+                // le bouton est sous la ligne de flottaison, cache en partie sous la barre Android, ou au-dessus : on fait defiler la fenetre
                 setStatus("Capture jointe : je cherche « Envoyer pour vérification »…");
                 if (now - proofScrollAt > 1300L) {
                     proofScrollAt = now;
                     proofScrolls++;
                     int[] sw = screen();
-                    boolean down = (proofScrolls / 4) % 2 == 0;
-                    if (down) swipe(sw[0] * 0.5f, sw[1] * 0.78f, sw[0] * 0.5f, sw[1] * 0.42f);
+                    if (send != null) scrollTowardsButton(send);
+                    else if ((proofScrolls / 4) % 2 == 0) swipe(sw[0] * 0.5f, sw[1] * 0.78f, sw[0] * 0.5f, sw[1] * 0.42f);
                     else swipe(sw[0] * 0.5f, sw[1] * 0.42f, sw[0] * 0.5f, sw[1] * 0.78f);
                 }
                 return 600;
@@ -2938,14 +3129,15 @@ public class TurboBotService extends AccessibilityService {
             setStatus("Sélecteur de photos : choix de la capture…");
             return 500;
         }
-        if (add == null) {
+        if (add == null || !btnSafe(add)) {
             setStatus("Preuve : je cherche « Ajouter une capture »…");
             if (now - proofScrollAt > 1500L) {
                 proofScrollAt = now;
                 proofScrolls++;
                 int[] sw = screen();
                 boolean down = (proofScrolls / 3) % 2 == 0;
-                if (down) swipe(sw[0] * 0.5f, sw[1] * 0.78f, sw[0] * 0.5f, sw[1] * 0.42f);
+                if (add != null) scrollTowardsButton(add);
+                else if (down) swipe(sw[0] * 0.5f, sw[1] * 0.78f, sw[0] * 0.5f, sw[1] * 0.42f);
                 else swipe(sw[0] * 0.5f, sw[1] * 0.42f, sw[0] * 0.5f, sw[1] * 0.78f);
             }
             return 700;
@@ -2960,6 +3152,19 @@ public class TurboBotService extends AccessibilityService {
         pickAt = now;
         markAct(3000);
         return 900;
+    }
+
+    /** v1.10.12 : bouton entierement dans la zone tactile de la page (ni sous la barre de navigation Android, ni sous l'entete du navigateur). */
+    private boolean btnSafe(Item it) {
+        int[] sc = screen();
+        return it.r.centerY() >= sc[1] * 0.10f && it.r.centerY() <= sc[1] * 0.90f && it.r.bottom <= sc[1] * 0.935f;
+    }
+
+    /** Fait defiler la fenetre de tache pour amener un bouton partiellement cache dans la zone sure (dans le bon sens). */
+    private void scrollTowardsButton(Item it) {
+        int[] sw = screen();
+        if (it != null && it.r.centerY() < sw[1] * 0.10f) swipe(sw[0] * 0.5f, sw[1] * 0.42f, sw[0] * 0.5f, sw[1] * 0.78f);
+        else swipe(sw[0] * 0.5f, sw[1] * 0.78f, sw[0] * 0.5f, sw[1] * 0.42f);
     }
 
     /** Masque (ou remet) le bloc flottant et le curseur : ils ne doivent pas figurer sur la capture. */
@@ -2994,6 +3199,20 @@ public class TurboBotService extends AccessibilityService {
             }
             log("Capture d'écran : " + (ok ? "prise" : "refusée par Android (version < 9 ?)"));
             pushEvent(ok ? "Capture d'écran prise" : "Capture d'écran refusée");
+            if (!ok) {
+                // v1.10.13 : pas de capture = pas d'envoi (sinon une ANCIENNE photo serait jointe a la place) : 3 essais, puis la tache est abandonnee
+                shotFails++;
+                if (shotFails >= 3) {
+                    shotFails = 0;
+                    shotPhase = 0;
+                    setOverlayHidden(false);
+                    abortTask = true;
+                    log("Capture d'écran impossible (3 refus) : tâche abandonnée, aucune ancienne photo ne sera envoyée");
+                    return 500;
+                }
+                return 1500;
+            }
+            shotFails = 0;
             shotPhase = 2;
             shotAt = now;
             return 1500;
@@ -3062,7 +3281,7 @@ public class TurboBotService extends AccessibilityService {
                 return a.r.left < b.r.left ? -1 : (a.r.left > b.r.left ? 1 : 0);
             }
         });
-        Item pick = null;
+        Item pick = null, lastNamed = null, firstNamed = null;
         boolean namedSeen = false;
         for (Item tl : tiles) {
             boolean named = Rules.isCameraTile(tl.t);
@@ -3070,7 +3289,7 @@ public class TurboBotService extends AccessibilityService {
                 if (y.t.isEmpty() || !Rules.isCameraTile(y.t)) continue;
                 if (tl.r.contains(y.r.centerX(), y.r.centerY())) { named = true; break; }
             }
-            if (named) { namedSeen = true; continue; }
+            if (named) { namedSeen = true; lastNamed = tl; if (firstNamed == null) firstNamed = tl; continue; }
             pick = tl;
             break;
         }
@@ -3084,12 +3303,20 @@ public class TurboBotService extends AccessibilityService {
         }
         pickTapped = true;
         pickAt = now;
-        if (pick != null && namedSeen) {
-            log("Sélecteur : 1re image " + pick.r.centerX() + "," + pick.r.centerY());
+        if (pick != null) {
+            // 1re image de la grille (la plus recente), apres les eventuelles cellules « Caméra » / « Parcourir » : quel que soit le telephone
+            log("Sélecteur : 1re image " + pick.r.centerX() + "," + pick.r.centerY() + (namedSeen ? "" : " (sans cellule caméra)"));
             tap(pick.r.centerX(), pick.r.centerY());
+        } else if (lastNamed != null) {
+            // images non lues : on vise la cellule qui suit la derniere cellule « Caméra / Parcourir » dans la grille
+            int w = lastNamed.r.width(), h = lastNamed.r.height(), gap = Math.max(6, Math.round(W * 0.011f));
+            float nx = lastNamed.r.right + gap + w / 2f, ny = lastNamed.r.centerY();
+            if (nx + w / 2f > W * 1.01f) { nx = firstNamed.r.centerX(); ny = lastNamed.r.centerY() + h + gap; }
+            log("Sélecteur : image non lue, cellule suivante de la grille " + Math.round(nx) + "," + Math.round(ny));
+            tap(nx, ny);
         } else {
-            log("Sélecteur : image non lue, appui à l'emplacement habituel");
-            tap(W * 0.62f, H * 0.163f);
+            log("Sélecteur : grille non lue, appui à l'emplacement habituel");
+            tap(W * 0.83f, H * 0.185f);
         }
         markAct(2000);
         return 1000;
@@ -3402,6 +3629,15 @@ public class TurboBotService extends AccessibilityService {
         webUnk++;
         setStatus("Page non reconnue (WebView) : " + s.sample(4));
         if (webUnk == 3 || webUnk % 10 == 0) logSample("WebView non reconnue " + TurboWebActivity.currentUrl(), s);
+        if (webUnk % 4 == 0 && webUnk % 3 != 0 && webUnk % 8 != 0) {
+            Item tb = findTasksTab(s);
+            if (tb != null) {
+                setStatus("Page inconnue : retour à l'onglet Tâches");
+                log("WebView : page inconnue, onglet Tâches touché");
+                clickWeb(tb);
+                return 1500;
+            }
+        }
         if (webUnk % 3 == 0 && webUnk % 8 != 0) {
             // page des tâches dont la liste est sous la ligne de flottaison (bandeaux en haut) : on defile pour la reveler
             int[] sc = screen();

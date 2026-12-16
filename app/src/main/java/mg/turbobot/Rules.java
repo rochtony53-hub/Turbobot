@@ -65,7 +65,14 @@ final class Rules {
                 || t.contains("cette page n'existe pas") || t.contains("hmm...this page doesn't exist");
     }
     /** Facebook : gros bouton « Suivre » du profil, etat « Suivi(e) » / « Favoris », feuille d'options du fil. */
-    static boolean isFbFollowBtn(String t) { return t.equals("suivre") || t.equals("follow") || t.equals("suivre la page") || t.equals("follow page"); }
+    static boolean isFbFollowBtn(String t) { return t.equals("suivre") || t.equals("follow") || t.equals("suivre la page") || t.equals("follow page") || t.equals("s'abonner") || t.equals("s’abonner"); }
+    /** Ligne « Suivre » du menu « ··· » d'un profil Facebook (« Suivre », « Suivre Prénom ») : jamais « Ne plus suivre ». */
+    static boolean isFbMenuFollow(String t) { return t.equals("suivre") || t.equals("follow") || (t.startsWith("suivre ") && !t.startsWith("suivre en ")) || t.startsWith("follow "); }
+    /** Bouton « ··· » (plus d'options) d'un profil Facebook. */
+    static boolean isFbMoreBtn(String t) {
+        return t.equals("···") || t.equals("…") || t.equals("...") || t.equals("\u2022\u2022\u2022") || t.equals("plus d'options") || t.equals("autres options") || t.equals("more options")
+                || t.equals("options du profil") || t.equals("voir les options du profil") || t.equals("plus d’options") || t.equals("more") || t.equals("plus");
+    }
     static boolean isFbFollowed(String t) {
         return t.equals("suivi(e)") || t.equals("suivi") || t.equals("favoris") || t.equals("abonné(e)") || t.equals("abonné") || t.equals("following")
                 || t.equals("favorites") || t.equals("demande envoyée");
@@ -184,6 +191,10 @@ final class Rules {
     // ---- Preuve par capture d'ecran (feuille « Ajouter une capture » / « Envoyer pour verification ») ----
     static boolean isProofAdd(String t) { return t.contains("ajouter une capture") || t.contains("ajoutez une capture"); }
     static boolean isProofAttached(String t) { return t.contains("appuie pour changer") || t.contains("appuyez pour changer"); }
+    /** PR.SOCIAL : une fois la capture jointe, la carte montre « Screenshot_... », « 532 Ko » et un bouton « Changer » (plus « Appuie pour changer »). */
+    static boolean isProofFileHint(String t) {
+        return t.equals("changer") || t.startsWith("screenshot_") || t.startsWith("screenshot ") || t.matches("\\d+([.,]\\d+)?\\s*(ko|mo|kb|mb|o)");
+    }
     static boolean isProofSend(String t) { return t.startsWith("envoyer pour v") && t.length() <= 40; }
     static boolean isProofText(String t) {
         return isProofAdd(t) || isProofAttached(t) || t.startsWith("envoyer pour v") || t.contains("montre que la tâche est faite")
@@ -209,13 +220,38 @@ final class Rules {
         return t.startsWith("copiez le commentaire") || t.startsWith("collez le commentaire") || t.contains("le texte apparaît une fois");
     }
     /** Selecteur de photos Android. */
-    static boolean isPickerSel(String t) { return t.matches(".*\\d+\\s+(élément|element|éléments|elements|photo|photos|image|images)\\s+(sélectionné|selectionne|sélectionnés|selectionnes).*") || t.contains("élément sélectionné") || t.contains("éléments sélectionnés"); }
-    static boolean isOkBtn(String t) { return t.equals("ok") || t.equals("terminé") || t.equals("termine") || t.equals("done") || t.equals("ajouter") || t.equals("sélectionner") || t.equals("select"); }
+    static boolean isPickerSel(String t) {
+        return t.matches(".*\\d+\\s+(élément|element|éléments|elements|photo|photos|image|images|item|items)\\s+(sélectionné|selectionne|sélectionnés|selectionnes|selected).*")
+                || t.contains("élément sélectionné") || t.contains("éléments sélectionnés")
+                || t.matches(".*\\b\\d+\\s+(sélectionné|sélectionnée|sélectionnés|sélectionnées|selected)\\b.*") || t.matches(".*\\b(sélectionné|selected)\\s*:?\\s*\\d+\\b.*") || t.matches(".*\\b\\d+\\s+(sélectionné|selected)\\(s\\).*");
+    }
+    static boolean isOkBtn(String t) {
+        return t.equals("ok") || t.equals("terminé") || t.equals("termine") || t.equals("done") || t.equals("ajouter") || t.equals("sélectionner") || t.equals("select")
+                || t.equals("add") || t.equals("choisir") || t.equals("choose") || t.equals("valider") || t.equals("confirmer") || t.equals("confirm") || t.equals("ouvrir") || t.equals("open")
+                || t.equals("terminer") || t.equals("sélectionner (1)") || t.equals("ajouter (1)") || t.equals("ok (1)") || t.equals("done (1)");
+    }
+    /** Nom de fichier de capture d'ecran « Screenshot_2026-12-16-05-54-52... », « Screenshot_20261216_055452... » : date et heure (ms, heure locale), ou -1. */
+    static long parseShotStamp(String t) {
+        if (t == null) return -1L;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(20\\d{2})[-_.]?(\\d{2})[-_.]?(\\d{2})[-_ .tT]?(\\d{2})[-_.:]?(\\d{2})[-_.:]?(\\d{2})").matcher(t);
+        if (!t.contains("screenshot") && !t.contains("capture") && !t.contains("screen") && !t.contains("img") && !t.contains("image")) return -1L;
+        if (!m.find()) return -1L;
+        try {
+            int mo = Integer.parseInt(m.group(2)), d = Integer.parseInt(m.group(3)), h = Integer.parseInt(m.group(4)), mi = Integer.parseInt(m.group(5)), sc = Integer.parseInt(m.group(6));
+            if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sc > 59) return -1L;
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.clear();
+            c.set(Integer.parseInt(m.group(1)), mo - 1, d, h, mi, sc);
+            return c.getTimeInMillis();
+        } catch (Throwable e) {
+            return -1L;
+        }
+    }
     static boolean isCameraTile(String t) { return t.contains("caméra") || t.contains("camera") || t.contains("appareil photo") || t.contains("parcourir") || t.contains("browse"); }
     static boolean isPickerPkg(String p) {
         if (p == null) return false;
-        return p.contains("providers.media") || p.contains("documentsui") || p.contains("photopicker") || p.contains("gallery")
-                || p.equals("com.google.android.apps.photos") || p.contains("mediastore");
+        return p.contains("providers.media") || p.contains("documentsui") || p.contains("photopicker") || p.contains("gallery") || p.contains("picker")
+                || p.equals("com.google.android.apps.photos") || p.contains("mediastore") || p.contains(".photos") || p.contains("filemanager") || p.contains("myfiles");
     }
 
     /** « $0.0024 », « 0,05 € », « +€0.02 » -> montant ; -1 si ce n'est pas un montant seul. */
@@ -427,6 +463,31 @@ final class Rules {
     // =====================================================================
     //  PR.SOCIAL (pr.social)
     // =====================================================================
+
+    /**
+     * v1.10.11 : nature de la fenetre de tache PR.SOCIAL a partir des textes et de leur hauteur (centre Y, en pixels) :
+     * 0 = pas une fenetre de tache ; 1 = titre connu (ou titre illisible : on ne conclut pas) ; 2 = titre INCONNU (YouTube, Snapchat, Bilibili, commentaire...).
+     * Le titre est le texte qui surmonte de pres « Récompense » (jamais une ligne de la liste visible derriere la fenetre).
+     */
+    static int prSheetState(String[] t, int[] cy, float k) {
+        int rec = -1, cmp = -1;
+        for (int i = 0; i < t.length; i++) {
+            if (t[i].equals("récompense") && rec < 0) rec = i;
+            else if (t[i].equals("compte") && cmp < 0) cmp = i;
+        }
+        if (rec < 0 || cmp < 0 || Math.abs(cy[cmp] - cy[rec]) > 40) return 0;
+        boolean titleLike = false;
+        for (int i = 0; i < t.length; i++) {
+            if (i == rec || t[i].isEmpty()) continue;
+            int dy = cy[rec] - cy[i];
+            if (dy < 80 * k || dy > 260 * k) continue;
+            String x = t[i];
+            if (x.length() < 6 || x.startsWith("@") || x.startsWith("en ") || x.equals("récompense") || x.equals("compte") || x.startsWith("places") || x.startsWith("début")) continue;
+            if (isPrRowTitle(x)) return 1;
+            if (x.contains(" sur ") || x.contains(" on ")) titleLike = true;
+        }
+        return titleLike ? 2 : 1;
+    }
 
     /** Titre d'une ligne de la liste : « Abonnement sur Instagram ». */
     static boolean isPrRowTitle(String t) {

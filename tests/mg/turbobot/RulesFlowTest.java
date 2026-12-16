@@ -130,6 +130,70 @@ public class RulesFlowTest {
         ck("TikTok : bouton Message", Rules.isTtMessageBtn("message") && !Rules.isTtMessageBtn("messages privés"));
         ck("Commenter sur X (PR.SOCIAL)", Rules.isXCommentTitle(n("Commenter sur X")) && Rules.isPrRowTitle(n("Commenter sur X")) && "x".equals(Rules.rowNet(n("Commenter sur X")))
                 && !Rules.isXCommentTitle(n("Commenter sur Instagram")) && Rules.isPrCommentSheet(n("Copiez le commentaire")));
+        // ---- v1.10.9 : capture jointe PR.SOCIAL, titres connus / inconnus ----
+        ck("PR capture jointe : Changer / fichier / taille", Rules.isProofFileHint("changer") && Rules.isProofFileHint("screenshot_2026-12-15...") && Rules.isProofFileHint("532 ko")
+                && Rules.isProofFileHint("1.2 mo") && !Rules.isProofFileHint("changer de compte") && !Rules.isProofFileHint("annuler la tâche"));
+        ck("PR : J'aime X / TikTok connus, commentaire Instagram inconnu", Rules.isPrRowTitle(n("J'aime sur X")) && Rules.isPrRowTitle(n("J'aime sur TikTok"))
+                && !Rules.isPrRowTitle(n("Commentaire sur Instagram")) && !Rules.isPrRowTitle(n("Commentaire sur TikTok")) && !Rules.isPrRowTitle(n("Vue sur YouTube")));
+        ck("PR : titre en cours X like = reseau x", "x".equals(Rules.rowNet(n("J'aime sur X"))) && "tt".equals(Rules.rowNet(n("J'aime sur TikTok"))));
+        ck("PR : bouton Ajouter / titre Ajoutez", Rules.isProofAdd(n("Ajouter une capture d'écran")) && Rules.isProofAdd(n("Ajoutez une capture d'écran"))
+                && !Rules.isProofAdd(n("Nous vérifions nous-mêmes. Aucune capture d'écran n'est nécessaire.")) && !Rules.isProofText(n("Confirmez votre J'aime")));
+        // ---- v1.10.9 : liste blanche stricte : seules les taches connues sont prises (YouTube, Bilibili, Snapchat... jamais) ----
+        String[] inconnues = {"Abonnement sur YouTube", "Abonnement sur Bilibili", "Abonnement sur Snapchat", "J'aime sur YouTube", "Vue sur YouTube", "Commentaire sur Instagram",
+                "Commentaire sur TikTok", "Partage sur X", "Repost sur X", "Abonnement sur Telegram", "Abonnement sur Threads", "Rejoindre Discord", "Abonnement sur Facebook",
+                "J'aime sur Facebook", "Abonnement sur Twitch"};
+        for (String u : inconnues) ck("PR liste blanche : « " + u + " » jamais prise", !Rules.isPrRowTitle(n(u)));
+        String[] connues = {"Abonnement sur Instagram", "J'aime sur Instagram", "Abonnement sur TikTok", "J'aime sur TikTok", "Abonnement sur X", "J'aime sur X", "Commenter sur X"};
+        for (String k : connues) ck("PR liste blanche : « " + k + " » prise", Rules.isPrRowTitle(n(k)));
+        String[] turboInconnues = {"S'abonner sur YouTube", "S'abonner sur Snapchat", "S'abonner sur Bilibili", "Liker sur YouTube", "Liker sur Facebook", "Regarder sur YouTube", "Partager en story"};
+        for (String u : turboInconnues) ck("Turbo liste blanche : « " + u + " » jamais prise", !Rules.isTurboRow(n(u)));
+        String[] turboConnues = {"S'abonner sur Instagram", "Liker sur Instagram", "S'abonner sur TikTok", "Liker sur TikTok", "S'abonner sur Facebook"};
+        for (String k : turboConnues) ck("Turbo liste blanche : « " + k + " » prise", Rules.isTurboRow(n(k)));
+        // ---- v1.10.11 : tous les reseaux du tableau de bord PR.SOCIAL : seuls Instagram, TikTok et X sont pris ----
+        String[] reseaux = {"MAX", "Snapchat", "LinkedIn", "SoundCloud", "GitHub", "VK", "Telegram", "Bluesky", "Bilibili", "Dzen", "Kwai", "Clapper", "Discord", "Twitch",
+                "Facebook", "OK", "Kick", "Mastodon", "Likee", "Jaco", "Lemon8", "Pinterest", "Quora", "Threads", "YouTube", "Reddit", "Spotify", "WhatsApp"};
+        String[] verbes = {"Abonnement sur ", "J'aime sur ", "Partage sur ", "Commentaire sur ", "Suivez-nous sur ", "Vue sur ", "Repost sur ", "Follow on ", "Like on "};
+        int refus = 0;
+        for (String r : reseaux) for (String v : verbes) { if (Rules.isPrRowTitle(n(v + r))) { refus++; ck("PR reseau inconnu pris par erreur : " + v + r, false); } }
+        ck("PR : 28 reseaux x 9 verbes : aucun pris (" + refus + " pris)", refus == 0);
+        String[] ig = {"Partage sur Instagram", "Commentaire sur Instagram", "Partage en story sur Instagram", "Vue sur Instagram", "Commentaire sur TikTok", "Partage sur TikTok", "Repost sur X", "Partage sur X"};
+        for (String u : ig) ck("PR : « " + u + " » jamais prise", !Rules.isPrRowTitle(n(u)));
+        // ---- geometrie de la fenetre (coordonnees des captures d'ecran du telephone, 1080 px de large) ----
+        ck("Fenetre J'aime TikTok (avant Commencer) : titre connu",
+                Rules.prSheetState(new String[]{"abonnement sur tiktok", "places : 65", "commentaire sur tiktok", "j'aime sur tiktok", "récompense", "compte", "places restantes"},
+                        new int[]{828, 877, 1010, 1140, 1298, 1298, 1298}, 1f) == 1);
+        ck("Fenetre J'aime X (en cours) : titre connu",
+                Rules.prSheetState(new String[]{"x (twitter)", "3 tâches · @tonnylyear", "j'aime sur x", "en cours", "@dpaintly", "récompense", "compte", "début"},
+                        new int[]{720, 772, 707, 775, 775, 901, 901, 901}, 1f) == 1);
+        ck("Fenetre inconnue (Commentaire sur Instagram) devant des lignes connues : INCONNUE",
+                Rules.prSheetState(new String[]{"abonnement sur tiktok", "places : 65", "j'aime sur tiktok", "commentaire sur instagram", "récompense", "compte", "places restantes"},
+                        new int[]{828, 877, 1010, 1140, 1298, 1298, 1298}, 1f) == 2);
+        ck("Fenetre inconnue (Abonnement sur Snapchat, en cours) : INCONNUE",
+                Rules.prSheetState(new String[]{"abonnement sur snapchat", "en cours", "récompense", "compte", "début"}, new int[]{707, 775, 901, 901, 901}, 1f) == 2);
+        ck("Fenetre connue avec bandeau d'avertissement : jamais prise pour inconnue",
+                Rules.prSheetState(new String[]{"abonnement sur instagram", "cette tâche n'est plus active", "récompense", "compte"}, new int[]{600, 810, 901, 901}, 1f) != 2);
+        ck("Fenetre connue, ecran 1,5x plus grand : meme resultat",
+                Rules.prSheetState(new String[]{"j'aime sur x", "en cours", "récompense", "compte"}, new int[]{1060, 1162, 1351, 1351}, 1.5f) == 1);
+        ck("Tableau de bord (Accueil) : pas une fenetre de tache",
+                Rules.prSheetState(new String[]{"disponible maintenant", "instagram", "64 tâches", "tiktok", "19 tâches"}, new int[]{500, 800, 920, 800, 920}, 1f) == 0);
+        ck("Liste Tâches : pas une fenetre de tache", Rules.prSheetState(new String[]{"abonnement sur tiktok", "places : 65", "$0.004"}, new int[]{828, 877, 850}, 1f) == 0);
+        // ---- v1.10.12 : Facebook sans bouton « Suivre » (menu ···) ----
+        ck("Facebook : S'abonner = bouton de suivi", Rules.isFbFollowBtn("s'abonner") && Rules.isFbFollowBtn("suivre") && !Rules.isFbFollowBtn("ne plus suivre"));
+        ck("Facebook : menu ··· : Suivre oui, Ne plus suivre non", Rules.isFbMenuFollow("suivre") && Rules.isFbMenuFollow("suivre valentin") && !Rules.isFbMenuFollow("ne plus suivre")
+                && !Rules.isFbMenuFollow("suivre en retour") && !Rules.isFbMenuFollow("bloquer"));
+        ck("Facebook : bouton ···", Rules.isFbMoreBtn("···") && Rules.isFbMoreBtn("plus d'options") && !Rules.isFbMoreBtn("voir tout") && !Rules.isFbMoreBtn("suivre"));
+        // ---- v1.10.13 : capture : nom horodate (tout telephone), selecteur multi-langues ----
+        java.util.Calendar cc = java.util.Calendar.getInstance(); cc.clear(); cc.set(2026, 11, 16, 5, 54, 52);
+        long ref = cc.getTimeInMillis();
+        ck("Capture Xiaomi : horodatage", Rules.parseShotStamp("screenshot_2026-12-16-05-54-52-062_com.android.chrome.jpg") == ref);
+        ck("Capture Samsung : horodatage", Rules.parseShotStamp("screenshot_20261216_055452_chrome.jpg") == ref);
+        ck("Capture Pixel : horodatage", Rules.parseShotStamp("screenshot_20261216-055452.png") == ref);
+        ck("Capture : nom sans date = inconnu", Rules.parseShotStamp("photo de famille") == -1L && Rules.parseShotStamp("screenshot_2026-12-15…") == -1L && Rules.parseShotStamp("532 ko") == -1L);
+        ck("Selecteur : OK / Ajouter / Add / Terminé", Rules.isOkBtn("ok") && Rules.isOkBtn("ajouter") && Rules.isOkBtn("add") && Rules.isOkBtn("done") && !Rules.isOkBtn("annuler") && !Rules.isOkBtn("ajouter une capture d'écran"));
+        ck("Selecteur : « 1 élément sélectionné » / « 1 selected » / « 1 sélectionné(s) »", Rules.isPickerSel("1 élément sélectionné") && Rules.isPickerSel("1 selected") && Rules.isPickerSel("1 item selected")
+                && Rules.isPickerSel("1 sélectionné(s)") && Rules.isPickerSel("sélectionné : 1") && !Rules.isPickerSel("sélectionner des photos"));
+        ck("Selecteur : applis galerie de tout fabricant", Rules.isPickerPkg("com.miui.gallery") && Rules.isPickerPkg("com.sec.android.gallery3d") && Rules.isPickerPkg("com.google.android.apps.photos")
+                && Rules.isPickerPkg("com.android.documentsui") && Rules.isPickerPkg("com.google.android.providers.media.module") && !Rules.isPickerPkg("com.facebook.katana") && !Rules.isPickerPkg("com.twitter.android"));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }
