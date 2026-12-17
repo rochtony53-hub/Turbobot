@@ -455,7 +455,7 @@ public class TurboBotService extends AccessibilityService {
         abortDumped = false;
         intentBroken = false;
         intentLaunchedAt = 0L;
-        if (shotPhase != 0 || pickHidden) { pickHidden = false; setOverlayHidden(false); }
+        if (shotPhase != 0 || pickHidden || xcHudHold) { pickHidden = false; xcHudHold = false; setOverlayHidden(false); }
         ttColorReset();
         unknownLogged = false;
         shotFails = 0; staleTries = 0;
@@ -549,6 +549,11 @@ public class TurboBotService extends AccessibilityService {
         Rules.netX = prefs.isPr() && prefs.netX();
         Rules.netFb = !prefs.isPr() && prefs.netFb();
         long now = SystemClock.uptimeMillis();
+        if (xcHudHold && now - xcHudHoldAt > 120000L) {        // securite : jamais masque plus de 2 min (le bouton ARRÊT doit rester atteignable)
+            xcHudHold = false;
+            setOverlayHidden(false);
+            log("X : bloc flottant remis (délai de sécurité)");
+        }
         if (gestureBusy) {
             if (now - gestureStartedAt > 4000) {
                 gestureBusy = false;
@@ -619,6 +624,11 @@ public class TurboBotService extends AccessibilityService {
                 log("Application du site mémorisée : " + pkg);
             }
             boolean ours = !tabSw && hostOk && ((sameSite && !otherSite) || (!hasT && !hasP && s.has(SHARED) && pkg.equals(siteHost())));
+            if (xcHudHold && ours && pr) {
+                xcHudHold = false;
+                setOverlayHidden(false);
+                log("Retour sur PR.SOCIAL : bloc flottant remis");
+            }
             // Chrome met 2 a 5 s a reconstruire la page apres un changement d'onglet : « non reconnu » ne vaut pas « mauvaise page »
             if (ours || tabSw) notOursSince = 0L; else if (notOursSince == 0L) notOursSince = now;
             boolean inBrowser = pkg.equals(siteHost()) || ours;
@@ -1703,7 +1713,7 @@ public class TurboBotService extends AccessibilityService {
         igVisited = false;
         taskStarted = false;
         followClicked = false;
-        if (shotPhase != 0 || pickHidden) { pickHidden = false; setOverlayHidden(false); }
+        if (shotPhase != 0 || pickHidden || xcHudHold) { pickHidden = false; xcHudHold = false; setOverlayHidden(false); }
         ttColorReset();
         shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0; shotFails = 0; staleTries = 0; cmPasteTried = false; cmPasteChecked = false; cmSendPhase = 0;
         proofNoShot = 0;
@@ -3030,7 +3040,9 @@ public class TurboBotService extends AccessibilityService {
             // v1.10.22 : « Répondre » est en haut a droite, SOUS le bouton ARRÊT du bloc flottant : on masque le bloc, on touche, puis on le remontre
             cmSendPhase = 1;
             setOverlayHidden(true);
-            log("X : bloc flottant masqué pour toucher « Répondre »");
+            xcHudHold = true;
+            xcHudHoldAt = now;
+            log("X : bloc flottant masqué (jusqu'au retour sur PR.SOCIAL) pour toucher « Répondre »");
             return 450;
         }
         boolean sentOk = false;
@@ -3041,11 +3053,13 @@ public class TurboBotService extends AccessibilityService {
         cmSent = true;
         cmAt = now;
         cmSendPhase = 0;
-        if (handler != null) handler.postDelayed(new Runnable() { @Override public void run() { setOverlayHidden(false); } }, 1800L);
+        // v1.10.26 : le bloc reste masque (toast « Voir le post », ma reponse, capture) ; il revient a l'arrivee sur PR.SOCIAL
         return 400;
     }
 
     private long xcScrollAt, xcViewAt;
+    private boolean xcHudHold;      // v1.10.26 : bloc flottant masque depuis « Répondre » (X) jusqu'au retour sur PR.SOCIAL
+    private long xcHudHoldAt;
     private long hopUntil, lastHopAt;
     private boolean scanDown = true;
     private int scanUpLeft;
@@ -3659,7 +3673,7 @@ public class TurboBotService extends AccessibilityService {
             return 1500;
         }
         if (now - shotAt < 3000) return 400;       // laisse Android enregistrer la photo
-        setOverlayHidden(false);
+        if (!xcHudHold) setOverlayHidden(false);
         shotPhase = 0;
         shotTaken = true;
         return 300;

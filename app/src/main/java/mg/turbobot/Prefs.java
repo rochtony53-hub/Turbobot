@@ -30,6 +30,13 @@ final class Prefs {
         if (sp.getInt("mig_v180", 0) < 1) {        // v1.8.0 : limite de taches par jour = 0 (illimite) par defaut, une seule fois
             sp.edit().remove("max_day").putInt("mig_v180", 1).apply();
         }
+        if (sp.getInt("mig_v1126", 0) < 1) {       // v1.10.26 : TOUS les reseaux et types de taches (abonnement, J'aime, commentaire X) recoches par defaut, une seule fois
+            SharedPreferences.Editor ed = sp.edit();
+            for (String k : sp.getAll().keySet()) {
+                if (k.startsWith("net_") || k.startsWith("kind_") || k.equals("x_comment")) ed.remove(k);
+            }
+            ed.putInt("mig_v1126", 1).apply();
+        }
     }
 
     /**

@@ -246,3 +246,7 @@ Corrections :
 
 ## v1.10.25 (apparence demandée, rien d'autre touché)
 - Interface de l'application en style « gamer » façon Opera GX : fond noir, panneaux gris très sombres à coins coupés, accent rouge néon #FA1E4E (lueur rouge sur le titre, interrupteurs, boutons, bordures), texte blanc cassé. Les couleurs viennent de `res/values/colors.xml` ; le bloc flottant (HUD or/noir) et la logique du robot ne changent pas.
+
+## v1.10.26 (demandé, rien d'autre touché)
+- **« Commenter sur X »** : le bloc flottant est masqué dès le toucher de « Répondre » et reste masqué (toast « Voir le post », ouverture de ma réponse, capture d'écran) jusqu'au retour sur PR.SOCIAL ; il revient alors tout seul. Sécurité : jamais masqué plus de 2 minutes, pour que le bouton ARRÊT reste atteignable.
+- **Réseaux et types de tâches** : à la mise à jour, tout est recoché une seule fois (Instagram, TikTok, X, Facebook ; abonnement, J'aime, commentaire X). Ensuite vos décochages sont conservés comme avant.
