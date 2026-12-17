@@ -236,3 +236,10 @@ Corrections :
   Après l'installation : si le Journal indique « capture de couleur refusée (code 2) », désactiver puis réactiver une fois le service d'accessibilité TurboBot.
 - **Menu du bloc flottant (bouton ≡)** : puces Instagram / TikTok / X (PR.SOCIAL) ou Facebook (TurboAbonnes) / Abonnement / J'aime, toutes cochées ; toucher une puce la décoche (elle devient grise) ou la recoche. Au moins un réseau et un type restent cochés. Effet immédiat : les lignes décochées ne sont jamais ouvertes.
 - **Bloc flottant plus compact** (marges et textes d'état réduits) ; tous les boutons gardent leur taille.
+
+## v1.10.24 (correctifs demandés, rien d'autre touché ; version sans clé, licence inchangée)
+- **Facebook : fenêtre « Paramètres de suivi » / « Dans votre fil »** (Fil, Contenu, Reels, Vidéo en direct, « Ne plus suivre ») : elle n'existe que pour un profil DÉJÀ suivi (souvent ouverte par un 2e appui sur « Suivi(e) »). Avant, le robot l'attendait 45 s puis annulait la tâche. Maintenant : suivi considéré acquis, fenêtre fermée par Retour (jusqu'à 5 fois), RIEN touché dedans (ni « Ne plus suivre », ni « Favoris »), puis capture du profil.
+- Après « Suivre », le robot attend 6 s (au lieu de 3,5 s) avant de retoucher le bouton, pour ne pas appuyer une 2e fois sur « Suivi(e) ».
+- **Sécurité** : tout texte de désabonnement (« Ne plus suivre », « Unfollow », « Se désabonner ») est refusé par `click()`, quel que soit l'écran.
+- **« Ouvrir avec » (Facebook / Facebook Lite)** : « Se souvenir de mon choix » est coché D'ABORD (une seule fois), puis le PREMIER « Facebook » est choisi. Variante Android « pur » (boutons « Toujours » / « Une seule fois » après le choix) : le robot touche « Toujours » (3 fois au plus).
+- Vérifié sans changement : plus de tâche → onglet Portefeuille/Accueil/Profil quelques secondes, retour à « Tâches », puis défilement vers le bas jusqu'à la fin, page suivante, remontée.

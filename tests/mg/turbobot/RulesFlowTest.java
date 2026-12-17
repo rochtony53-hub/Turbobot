@@ -179,6 +179,12 @@ public class RulesFlowTest {
                 Rules.prSheetState(new String[]{"disponible maintenant", "instagram", "64 tâches", "tiktok", "19 tâches"}, new int[]{500, 800, 920, 800, 920}, 1f) == 0);
         ck("Liste Tâches : pas une fenetre de tache", Rules.prSheetState(new String[]{"abonnement sur tiktok", "places : 65", "$0.004"}, new int[]{828, 877, 850}, 1f) == 0);
         // ---- v1.10.12 : Facebook sans bouton « Suivre » (menu ···) ----
+        ck("Facebook : fenetre « Paramètres de suivi » (capture 13:01) reconnue", Rules.isFbOptionsSheet(n("Paramètres de suivi")) && Rules.isFbOptionsSheet(n("Par défaut")) && Rules.isFbOptionsSheet(n("Ne plus suivre")));
+        ck("Facebook : un profil normal n'est pas une fenetre d'options", !Rules.isFbOptionsSheet(n("Suivi(e)")) && !Rules.isFbOptionsSheet(n("Suivre")) && !Rules.isFbOptionsSheet(n("Suggestions pour vous")) && !Rules.isFbOptionsSheet(n("Drynova")));
+        ck("Desabonnement interdit", Rules.isUnfollowText(n("Ne plus suivre")) && Rules.isUnfollowText(n("Unfollow @bob")) && Rules.isUnfollowText(n("Se désabonner")) && !Rules.isUnfollowText(n("Suivre")) && !Rules.isUnfollowText(n("Suivi(e)")));
+        ck("Ouvrir avec : cocher d'abord « Se souvenir de mon choix »", Rules.isOpenWithRemember(n("Se souvenir de mon choix")) && !Rules.isOpenWithRemember(n("Toujours")) && !Rules.isOpenWithRemember(n("Facebook")));
+        ck("Ouvrir avec : « Toujours » = bouton apres le choix", Rules.isOpenWithAlways(n("Toujours")) && Rules.isOpenWithAlways(n("Always")) && !Rules.isOpenWithAlways(n("Une seule fois")));
+        ck("Ouvrir avec : titre et choix Facebook (capture 9:28)", Rules.isOpenWithTitle(n("Ouvrir avec")) && Rules.isOpenWithApp(n("Facebook"), "fb") && !Rules.isOpenWithApp(n("Annuler"), "fb") && !Rules.isOpenWithApp(n("Se souvenir de mon choix"), "fb"));
         ck("Facebook : S'abonner = bouton de suivi", Rules.isFbFollowBtn("s'abonner") && Rules.isFbFollowBtn("suivre") && !Rules.isFbFollowBtn("ne plus suivre"));
         ck("Facebook : menu ··· : Suivre oui, Ne plus suivre non", Rules.isFbMenuFollow("suivre") && Rules.isFbMenuFollow("suivre valentin") && !Rules.isFbMenuFollow("ne plus suivre")
                 && !Rules.isFbMenuFollow("suivre en retour") && !Rules.isFbMenuFollow("bloquer"));

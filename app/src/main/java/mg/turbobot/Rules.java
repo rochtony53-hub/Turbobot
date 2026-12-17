@@ -80,7 +80,15 @@ final class Rules {
     }
     /** v1.10.17 : fenetre systeme « Ouvrir avec » et ses choix « Facebook ». */
     static boolean isOpenWithTitle(String t) { return t.equals("ouvrir avec") || t.equals("ouvrir avec :") || t.equals("open with") || t.equals("ouvrir avec…") || t.equals("ouvrir avec..."); }
-    static boolean isOpenWithRemember(String t) { return t.startsWith("se souvenir de mon choix") || t.startsWith("remember my choice") || t.equals("toujours") || t.equals("always"); }
+    /** Case a cocher « Se souvenir de mon choix » (MIUI / Samsung...) : a cocher AVANT de choisir l'appli. */
+    static boolean isOpenWithRemember(String t) { return t.startsWith("se souvenir de mon choix") || t.startsWith("remember my choice") || t.startsWith("mémoriser mon choix") || t.startsWith("memoriser mon choix"); }
+    /** v1.10.24 : variante Android « pur » : boutons « Toujours » / « Always » qui apparaissent APRES le choix d'une appli. */
+    static boolean isOpenWithAlways(String t) { return t.equals("toujours") || t.equals("always") || t.equals("toujours utiliser") || t.equals("always use"); }
+    /** v1.10.24 : textes de DESABONNEMENT : jamais touches, quoi qu'il arrive. */
+    static boolean isUnfollowText(String t) {
+        return t.equals("ne plus suivre") || t.startsWith("ne plus suivre ") || t.equals("unfollow") || t.startsWith("unfollow ")
+                || t.equals("se désabonner") || t.equals("se desabonner") || t.startsWith("se désabonner de ") || t.equals("ne plus être abonné");
+    }
     /** v1.10.20 : choix de la fenetre « Ouvrir avec » pour le reseau en cours (net vide = n'importe lequel des 4). */
     static boolean isOpenWithApp(String t, String net) {
         if (t.isEmpty() || t.length() > 24) return false;
@@ -104,7 +112,10 @@ final class Rules {
         return i > 0 && isLikeBtn(t.substring(i + 2).trim());
     }
     static boolean isOpenWithFacebook(String t) { return t.equals("facebook") || t.equals("facebook lite") || (t.startsWith("facebook") && t.length() <= 16); }
-    static boolean isFbOptionsSheet(String t) { return t.equals("par défaut") || t.equals("ne plus suivre") || t.equals("dans votre fil") || t.equals("unfollow") || t.equals("default"); }
+    static boolean isFbOptionsSheet(String t) {
+        return t.equals("par défaut") || t.equals("ne plus suivre") || t.equals("dans votre fil") || t.equals("unfollow") || t.equals("default")
+                || t.startsWith("paramètres de suivi") || t.startsWith("parametres de suivi") || t.startsWith("follow settings") || t.startsWith("following settings");
+    }
     static boolean isFbUnavailable(String t) {
         return t.contains("ce contenu n'est pas disponible") || t.contains("this content isn't available") || t.contains("cette page n'est pas disponible")
                 || t.contains("page introuvable") || t.contains("contenu indisponible") || t.contains("ce lien est peut-être rompu");

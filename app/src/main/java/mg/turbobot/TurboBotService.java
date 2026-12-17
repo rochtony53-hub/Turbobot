@@ -603,7 +603,7 @@ public class TurboBotService extends AccessibilityService {
                 return 1500;
             }
             loginLogged = false;
-            // v1.10.17 : fenetre systeme « Ouvrir avec » (deux « Facebook ») : on choisit le PREMIER, sans cocher « Se souvenir de mon choix »
+            // v1.10.17 : fenetre systeme « Ouvrir avec » (deux « Facebook ») : « Se souvenir de mon choix » est coche D'ABORD, puis on choisit le PREMIER (v1.10.24)
             long owr = stepOpenWith(s);
             if (owr > 0) return owr;
             // Reconnaissance STRICTE du site choisi : jamais de melange TurboAbonnes / PR.SOCIAL
@@ -1639,14 +1639,14 @@ public class TurboBotService extends AccessibilityService {
         if (x != null) clickWeb(x); else tap(sc[0] * 0.5f, sc[1] * 0.20f);
     }
 
-    private int openWithTries;
+    private int openWithTries, openWithAlways;
     private boolean openWithRemembered;
 
     /** v1.10.17 : « Ouvrir avec » : Facebook (Katana / Lite) apparait deux fois : on touche le premier (en haut, puis a gauche). 0 = pas cette fenetre. */
     private long stepOpenWith(Screen s) {
         boolean title = false;
         for (Item x : s.items) if (Rules.isOpenWithTitle(x.t)) { title = true; break; }
-        if (!title) { openWithTries = 0; openWithRemembered = false; return 0L; }
+        if (!title) { openWithTries = 0; openWithRemembered = false; openWithAlways = 0; return 0L; }
         Item first = null;
         for (Item x : s.items) {
             if (x.edit || x.t.isEmpty() || !Rules.isOpenWithApp(x.t, curNet)) continue;
@@ -1667,6 +1667,20 @@ public class TurboBotService extends AccessibilityService {
                     markAct(1200);
                     return 700L;
                 }
+            }
+        }
+        // Variante Android « pur » : apres le choix d'une appli, boutons « Toujours » / « Une seule fois » : on touche « Toujours » (3 fois au plus)
+        if (openWithTries > 0 && openWithAlways < 3) {
+            for (Item x : s.items) {
+                if (x.edit || x.t.isEmpty() || x.r.top <= 0 || !Rules.isOpenWithAlways(x.t)) continue;
+                boolean en = true;
+                try { en = x.clk == null || x.clk.isEnabled(); } catch (Throwable ignored) { }
+                if (!en) continue;
+                openWithAlways++;
+                log("Ouvrir avec : « " + Rules.clip(x.raw, 14) + " » (" + openWithAlways + "/3)");
+                click(x);
+                markAct(1500);
+                return 900L;
             }
         }
         openWithTries++;
@@ -3177,6 +3191,22 @@ public class TurboBotService extends AccessibilityService {
         long now = SystemClock.uptimeMillis();
         if (igSince == 0L) igSince = now;
         long age = now - igSince;
+        // v1.10.24 : fenetre « Paramètres de suivi » / « Dans votre fil : Par défaut, Favoris, Ne plus suivre » : elle n'existe QUE pour un profil
+        // deja suivi (souvent ouverte par un 2e appui sur « Suivi(e) »). Le suivi est donc acquis : on la ferme par Retour, sans rien toucher dedans
+        // (jamais « Ne plus suivre », jamais « Favoris »), puis la capture du profil est prise une fois la fenetre fermee.
+        boolean optSheet = false;
+        for (Item x : s.items) if (Rules.isFbOptionsSheet(x.t)) { optSheet = true; break; }
+        if (optSheet && !failedLink && !abortTask) {
+            if (!followDone) { followDone = true; setPhase(3); }
+            if (fbSheetBacks < 5) {
+                fbSheetBacks++;
+                log("Facebook : fenêtre d'options de suivi (profil déjà suivi) : fermée par Retour (" + fbSheetBacks + "/5), rien touché dedans");
+                setStatus("Facebook : suivi acquis, je ferme la fenêtre d'options…");
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                markAct(1500);
+                return 1100;
+            }
+        }
         if (followDone && needProof && !shotTaken && !failedLink && !abortTask) return stepShot();
         if (followDone || failedLink || abortTask) return goBack();
         for (Item x : s.items) {
@@ -3193,34 +3223,6 @@ public class TurboBotService extends AccessibilityService {
         }
         if (age >= 9000L) logSample("facebook", s);
         int[] sc = screen();
-        boolean sheet = false;
-        for (Item x : s.items) if (Rules.isFbOptionsSheet(x.t)) { sheet = true; break; }
-        if (sheet) {
-            // « Dans votre fil : Ne plus suivre / Par défaut / Favoris » : on touche « Favoris » (jamais « Ne plus suivre »)
-            Item fav = null;
-            for (Item x : s.items) {
-                if (x.t.equals("favoris") && x.r.top > 0 && x.r.centerY() > sc[1] * 0.45f) fav = x;
-            }
-            if (fav != null && fbFavTries < 3) {
-                fbFavTries++;
-                click(fav);
-                followClicked = true;
-                ttClickAt = now;
-                log("Facebook : fenêtre d'options → Favoris");
-                setStatus("Facebook : Favoris");
-                return 900;
-            }
-            if (fbFavTries >= 3) {
-                // « Favoris » deja touche 3 fois : on referme la fenetre (Retour) ; apres 2 fermetures on considere le profil comme suivi
-                fbSheetBacks++;
-                if (fbSheetBacks > 2) { followDone = true; log("Facebook : fenêtre d'options persistante : profil considéré comme suivi"); return 400; }
-                performGlobalAction(GLOBAL_ACTION_BACK);
-                markAct(1500);
-                return 1200;
-            }
-            setStatus("Facebook : fenêtre d'options…");
-            return 500;
-        }
         Item done = null;
         for (Item x : s.items) {
             if (!Rules.isFbFollowed(x.t) || x.r.top <= 0) continue;
@@ -3254,7 +3256,7 @@ public class TurboBotService extends AccessibilityService {
             }
         }
         if (f != null) {
-            if (followClicked && now - ttClickAt < 3500L) { setStatus("Facebook : j'attends le résultat…"); return 400; }
+            if (followClicked && now - ttClickAt < 6000L) { setStatus("Facebook : j'attends le résultat…"); return 400; }
             if (followClicked) {
                 followRetries++;
                 if (followRetries >= 3) { followDone = true; log("Facebook : pas de changement visible, la vérification décidera"); return 400; }
@@ -4711,6 +4713,10 @@ public class TurboBotService extends AccessibilityService {
         // INTERDIT ABSOLU : « Le lien ne marche pas » (et ses confirmations) ne sont jamais touches, quel que soit le cas.
         if (!it.t.isEmpty() && (Rules.isBrokenLink(it.t) || Rules.isLogout(it.t) || (Rules.isConfirmReport(it.t) && !allowReport))) {
             log("Clic refusé : « " + Rules.clip(it.t, 30) + " » est interdit");
+            return false;
+        }
+        if (!it.t.isEmpty() && Rules.isUnfollowText(it.t)) {
+            log("Clic refusé : « " + Rules.clip(it.t, 30) + " » (désabonnement) est interdit");
             return false;
         }
         log("Clic « " + Rules.clip(it.t.isEmpty() ? "(icône)" : it.t, 30) + " » " + it.r.centerX() + "," + it.r.centerY());
