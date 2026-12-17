@@ -1038,6 +1038,20 @@ public class TurboBotService extends AccessibilityService {
         it = s.first(START);
         if (it == null && pr) it = bareStart(s);
         if (it != null) {
+            if (pr) {
+                // v1.10.20 : tache (connue) d'un reseau / d'un type decoche dans l'appli ou dans le menu : on ne la commence JAMAIS, croix X
+                Item pt0 = prSheetTitle(s);
+                if (pt0 != null && prForeignTitle(pt0.t)) {
+                    String fk0 = prSheetHandle(s);
+                    if (!fk0.isEmpty()) skipHandles.add(fk0);
+                    log("Tâche d'un type / réseau décoché : jamais commencée, fermeture (« " + Rules.clip(pt0.raw, 28) + " »)");
+                    pushEvent("Type décoché : tâche ignorée");
+                    prefs.statAdd(Prefs.ST_SKIP);
+                    resetTask();
+                    closeSheet(s);
+                    return 1200;
+                }
+            }
             idleTicks = 0;
             noRowTicks = 0;
             int k = s.kind();
@@ -1610,7 +1624,7 @@ public class TurboBotService extends AccessibilityService {
         if (!title) { openWithTries = 0; openWithRemembered = false; return 0L; }
         Item first = null;
         for (Item x : s.items) {
-            if (x.edit || x.t.isEmpty() || !Rules.isOpenWithFacebook(x.t)) continue;
+            if (x.edit || x.t.isEmpty() || !Rules.isOpenWithApp(x.t, curNet)) continue;
             if (first == null || x.r.top < first.r.top - 20 || (Math.abs(x.r.top - first.r.top) <= 20 && x.r.left < first.r.left)) first = x;
         }
         if (first == null) return 0L;
@@ -1632,8 +1646,8 @@ public class TurboBotService extends AccessibilityService {
         }
         openWithTries++;
         if (openWithTries > 8) return 0L;
-        log("Ouvrir avec : le premier « " + Rules.clip(first.raw, 16) + " » (" + openWithTries + "/8)");
-        setStatus("Ouvrir avec : Facebook (le premier)");
+        log("Ouvrir avec : le premier « " + Rules.clip(first.raw, 16) + " » (réseau « " + curNet + " », " + openWithTries + "/8)");
+        setStatus("Ouvrir avec : " + Rules.clip(first.raw, 16) + " (le premier)");
         click(first);
         markAct(2000);
         return 900L;
@@ -2341,6 +2355,7 @@ public class TurboBotService extends AccessibilityService {
     /** Tache connue mais d'un reseau decoche dans l'appli (ou « Commenter sur X » decoche) : jamais gardee. */
     private boolean prForeignTitle(String t) {
         if (!netAllows(Rules.rowNet(t))) return true;
+        if (!kindAllows(Rules.rowNet(t), Rules.isXCommentTitle(t) ? 3 : Rules.prRowKind(t))) return true;   // v1.10.20 : type decoche dans le menu : jamais fait
         return Rules.isXCommentTitle(t) && !prefs.xComment();
     }
 
@@ -2950,7 +2965,7 @@ public class TurboBotService extends AccessibilityService {
             }
             Item h = null;
             for (Item x : s.items) {
-                if (!Rules.isLikeBtn(x.t) || x.r.top <= 0) continue;
+                if (!Rules.isXLikeBtn(x.t) || x.r.top <= 0) continue;
                 if (x.r.centerY() < sc[1] * 0.12f || x.r.centerY() > sc[1] * 0.92f) continue;
                 if (h == null || x.r.top < h.r.top) h = x;
             }
@@ -3309,6 +3324,13 @@ public class TurboBotService extends AccessibilityService {
         noRowTicks = 0;
         int k = s.kind();
         if (k != 0) curKind = k;
+        for (Item x : s.items) {
+            if (!x.edit && Rules.isSendFailed(x.t)) {
+                // v1.10.20 : message rouge « L'envoi a échoué… » : on ne réessaie pas, « Annuler la tâche »
+                if (!unknownLogged) { unknownLogged = true; log("Envoi de la capture échoué (« " + Rules.clip(x.raw, 40) + " ») : annulation (« Annuler la tâche »)"); pushEvent("Envoi échoué : tâche annulée"); }
+                return abandonTask(s, "envoi de la capture échoué");
+            }
+        }
         if (s.has(OTHER_LINK) && !s.has(LINK)) { prefs.statAdd(Prefs.ST_SKIP); return hardCancel(s, "autre réseau (TikTok, YouTube…) : non pris en charge"); }
         if (curKind == 0 && prSheetIsXComment(s)) curKind = 3;
         if (curKind == 0) return cancelTask(s, "tâche inconnue (capture)");

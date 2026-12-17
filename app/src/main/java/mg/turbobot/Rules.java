@@ -80,6 +80,28 @@ final class Rules {
     /** v1.10.17 : fenetre systeme « Ouvrir avec » et ses choix « Facebook ». */
     static boolean isOpenWithTitle(String t) { return t.equals("ouvrir avec") || t.equals("ouvrir avec :") || t.equals("open with") || t.equals("ouvrir avec…") || t.equals("ouvrir avec..."); }
     static boolean isOpenWithRemember(String t) { return t.startsWith("se souvenir de mon choix") || t.startsWith("remember my choice") || t.equals("toujours") || t.equals("always"); }
+    /** v1.10.20 : choix de la fenetre « Ouvrir avec » pour le reseau en cours (net vide = n'importe lequel des 4). */
+    static boolean isOpenWithApp(String t, String net) {
+        if (t.isEmpty() || t.length() > 24) return false;
+        boolean fb = t.startsWith("facebook"), tt = t.startsWith("tiktok"), ig = t.startsWith("instagram"), x = t.equals("x") || t.startsWith("twitter") || t.equals("x (twitter)");
+        if ("fb".equals(net)) return fb;
+        if ("tt".equals(net)) return tt;
+        if ("ig".equals(net)) return ig;
+        if ("x".equals(net)) return x;
+        return fb || tt || ig || x;
+    }
+    /** v1.10.20 : message rouge d'echec d'envoi de la capture (« L'envoi a échoué. Vérifie ta connexion et réessaie. »). */
+    static boolean isSendFailed(String t) {
+        if (t.isEmpty() || t.length() > 120) return false;
+        return t.contains("envoi") && (t.contains("échoué") || t.contains("echoué") || t.contains("echoue") || t.contains("a échoué"));
+    }
+    /** v1.10.20 : coeur « J'aime » de X : « J'aime », « Aimer », « 12 J'aime. J'aime » (jamais le simple compteur « 12 J'aime » ni « Aimé »). */
+    static boolean isXLikeBtn(String t) {
+        if (isLikeBtn(t)) return true;
+        if (t.isEmpty() || t.length() > 70) return false;
+        int i = t.lastIndexOf(". ");
+        return i > 0 && isLikeBtn(t.substring(i + 2).trim());
+    }
     static boolean isOpenWithFacebook(String t) { return t.equals("facebook") || t.equals("facebook lite") || (t.startsWith("facebook") && t.length() <= 16); }
     static boolean isFbOptionsSheet(String t) { return t.equals("par défaut") || t.equals("ne plus suivre") || t.equals("dans votre fil") || t.equals("unfollow") || t.equals("default"); }
     static boolean isFbUnavailable(String t) {
