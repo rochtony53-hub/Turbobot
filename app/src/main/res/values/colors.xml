@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Fond et surfaces -->
-    <color name="bg">#04060F</color>
-    <color name="card">#0A1022</color>
-    <color name="field">#070B18</color>
-    <color name="border">#1B2C60</color>
+    <color name="bg">#0A0A0F</color>
+    <color name="card">#15151D</color>
+    <color name="field">#0E0E14</color>
+    <color name="border">#3A1A26</color>
     <!-- Texte -->
-    <color name="text">#EAF2FF</color>
-    <color name="muted">#8FA0C0</color>
-    <color name="ink">#04121C</color>
+    <color name="text">#F4F4F8</color>
+    <color name="muted">#9C9CB0</color>
+    <color name="ink">#14060A</color>
     <!-- Etats -->
     <color name="green">#19E68C</color>
-    <color name="red">#FF3B6B</color>
-    <color name="blue">#1FB6FF</color>
+    <color name="red">#FF5A4D</color>
+    <color name="blue">#FF5C7A</color>
     <color name="amber">#FFB020</color>
-    <!-- Neon (meme palette que l'icone) -->
-    <color name="cyan">#22E4FF</color>
-    <color name="pink">#FF2BD6</color>
-    <color name="violet">#8B5CF6</color>
+    <!-- Style « gamer » (Opera GX) : noir + rouge neon FA1E4E ; cyan = accent principal -->
+    <color name="cyan">#FA1E4E</color>
+    <color name="pink">#E0369F</color>
+    <color name="violet">#9B5CFF</color>
     <!-- PR.SOCIAL -->
     <color name="orange">#FF7A18</color>
-    <color name="panel">#0B1226</color>
+    <color name="panel">#101017</color>
 </resources>

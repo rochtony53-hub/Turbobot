@@ -186,9 +186,9 @@ final class GxViews {
 
     /** Gros bouton rond "power" (comme les applications VPN) : bleu au repos, vert + ondes quand actif. */
     static final class PowerButton extends View {
-        private static final int OFF_COLOR = 0xFF2D9BFF;
+        private static final int OFF_COLOR = 0xFFFA1E4E;
         private static final int ON_COLOR = 0xFF19E68C;
-        private static final int BODY_COLOR = 0xFF0A1226;
+        private static final int BODY_COLOR = 0xFF14141C;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF oval = new RectF();
         private boolean on;
@@ -267,7 +267,7 @@ final class GxViews {
             float oy = r * 0.05f;
             p.setStrokeWidth(6f * dens);
             p.setStrokeCap(Paint.Cap.ROUND);
-            p.setColor(on ? ON_COLOR : 0xFFEAF2FF);
+            p.setColor(on ? ON_COLOR : 0xFFF4F4F8);
             oval.set(cx - ir, cy - ir + oy, cx + ir, cy + ir + oy);
             cv.drawArc(oval, -60f, 300f, false, p);
             cv.drawLine(cx, cy - ir * 1.12f + oy, cx, cy - ir * 0.10f + oy, p);
@@ -303,17 +303,17 @@ final class GxViews {
             float rr = big * (isPressed() ? 0.94f : 1f);
 
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xF2081025);
+            p.setColor(0xF2101018);
             cv.drawCircle(cx, cy, rr, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(2f * dens);
-            p.setColor(0xFF19C8FF);
+            p.setColor(0xFFFA1E4E);
             cv.drawCircle(cx, cy, rr, p);
 
             // engrenage : disque + 8 dents + trou central
             float body = rr * 0.40f;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFFEAF2FF);
+            p.setColor(0xFFF4F4F8);
             cv.drawCircle(cx, cy, body, p);
             float tw = rr * 0.22f;
             for (int i = 0; i < 8; i++) {
@@ -323,7 +323,7 @@ final class GxViews {
                 cv.drawRoundRect(tooth, dens, dens, p);
                 cv.restore();
             }
-            p.setColor(0xFF081025);
+            p.setColor(0xFF101018);
             cv.drawCircle(cx, cy, rr * 0.17f, p);
         }
     }

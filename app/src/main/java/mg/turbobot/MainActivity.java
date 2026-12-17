@@ -238,7 +238,7 @@ public class MainActivity extends Activity {
             bgImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
             f.addView(bgImg, new FrameLayout.LayoutParams(MATCH, MATCH));
             View dim = new View(this);
-            dim.setBackgroundColor(0xB804060F);
+            dim.setBackgroundColor(0xC20A0A0F);
             f.addView(dim, new FrameLayout.LayoutParams(MATCH, MATCH));
         } catch (Throwable ignored) { }
     }
@@ -449,7 +449,7 @@ public class MainActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
             t.setPadding(0, dp(7), 0, dp(7));
-            t.setBackground(clayCut(0xFF1C2850, 7, 3));
+            t.setBackground(clayCut(0xFF23232F, 7, 3));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             lp.leftMargin = i == 0 ? 0 : dp(4);
             steps.addView(t, lp);
@@ -509,7 +509,7 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(8), dp(14), dp(16), dp(10) + dp(6));
-        bar.setBackground(clayCut(0xFF16224A, 14, 6));
+        bar.setBackground(clayCut(0xFF1B1B25, 14, 6));
         FrameLayout back = new FrameLayout(this);
         back.setBackground(ripple(rounded(0x00000000, 24, 0, 0), 24));
         back.addView(new IconView(this, IconView.BACK, c(R.color.cyan)), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
@@ -971,7 +971,7 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(clayCut(0xFF182550, 16, 6));
+        card.setBackground(clayCut(0xFF1A1A24, 16, 6));
         card.setPadding(dp(16), dp(16), dp(16), dp(16) + dp(6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
         lp.bottomMargin = dp(14);
@@ -983,7 +983,7 @@ public class MainActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(clayCut(0xFF0F1B42, 9, 4));
+        t.setBackground(clayCut(0xFF12121A, 9, 4));
         t.setPadding(dp(6), dp(12), dp(6), dp(10) + dp(4));
         TextView v = text("0", 22, accentRes, true);
         v.setGravity(Gravity.CENTER);
@@ -1049,8 +1049,8 @@ public class MainActivity extends Activity {
     /** Bouton discret (action secondaire). */
     private Button ghostButton(String label, View.OnClickListener l) {
         Button b = baseButton(label, l);
-        b.setTextColor(0xFFC3CFEA);
-        b.setBackground(ripple(clayCut(0xFF27335E, 10, 4), 10));
+        b.setTextColor(0xFFD2D2E0);
+        b.setBackground(ripple(clayCut(0xFF2B2B3A, 10, 4), 10));
         b.setPadding(dp(16), dp(12), dp(16), dp(12) + dp(4));
         return b;
     }
@@ -1426,7 +1426,7 @@ public class MainActivity extends Activity {
                 t.setTag(chip + 10 * (pr ? 1 : 0));
                 if (chip == 1) { t.setBackground(clayCut(accent, 7, 3)); t.setTextColor(c(R.color.ink)); }
                 else if (chip == 2) { t.setBackground(clayCut(shade(c(R.color.green), -0.55f), 7, 3)); t.setTextColor(c(R.color.green)); }
-                else { t.setBackground(clayCut(0xFF1C2850, 7, 3)); t.setTextColor(c(R.color.muted)); }
+                else { t.setBackground(clayCut(0xFF23232F, 7, 3)); t.setTextColor(c(R.color.muted)); }
             }
         }
         if (running) {

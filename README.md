@@ -243,3 +243,6 @@ Corrections :
 - **Sécurité** : tout texte de désabonnement (« Ne plus suivre », « Unfollow », « Se désabonner ») est refusé par `click()`, quel que soit l'écran.
 - **« Ouvrir avec » (Facebook / Facebook Lite)** : « Se souvenir de mon choix » est coché D'ABORD (une seule fois), puis le PREMIER « Facebook » est choisi. Variante Android « pur » (boutons « Toujours » / « Une seule fois » après le choix) : le robot touche « Toujours » (3 fois au plus).
 - Vérifié sans changement : plus de tâche → onglet Portefeuille/Accueil/Profil quelques secondes, retour à « Tâches », puis défilement vers le bas jusqu'à la fin, page suivante, remontée.
+
+## v1.10.25 (apparence demandée, rien d'autre touché)
+- Interface de l'application en style « gamer » façon Opera GX : fond noir, panneaux gris très sombres à coins coupés, accent rouge néon #FA1E4E (lueur rouge sur le titre, interrupteurs, boutons, bordures), texte blanc cassé. Les couleurs viennent de `res/values/colors.xml` ; le bloc flottant (HUD or/noir) et la logique du robot ne changent pas.
