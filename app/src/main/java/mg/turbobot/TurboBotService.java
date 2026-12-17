@@ -149,6 +149,10 @@ public class TurboBotService extends AccessibilityService {
     private String commentText = "";
     private boolean xcCopied;            // v1.10.4 : « Commenter sur X » : icone « copier » du commentaire touchee
     private int xcCopyTries, xcReadTries;
+    private boolean cmPasteTried, cmPasteChecked, xcMineClicked;   // v1.10.22 : « Commenter sur X » : collage, ma reponse touchee
+    private int cmSendPhase, xLikeRetries;
+    private String xLikeBtnText = "";
+    private float xLikeBtnY;
     private int proofScrolls;            // v1.10.5 : defilements de la fenetre pour trouver « Ajouter » / « Envoyer »
     private long proofScrollAt, proofLogAt;
     /** Attente apres « C'est note » avant « Tache suivante » (modifiable par les tests). */
@@ -457,6 +461,7 @@ public class TurboBotService extends AccessibilityService {
         shotFails = 0; staleTries = 0;
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
         pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false; xcCopied = false; xcCopyTries = 0; xcReadTries = 0; proofScrolls = 0;
+        cmPasteTried = false; cmPasteChecked = false; xcMineClicked = false; cmSendPhase = 0; xLikeRetries = 0; xLikeBtnText = ""; xcViewAt = 0L;
         cmSendTries = 0; cmTypeTries = 0; cmAt = 0L;
         softRetries = 0;
         followDone = false;
@@ -921,6 +926,26 @@ public class TurboBotService extends AccessibilityService {
                 if (!fk.isEmpty()) skipHandles.add(fk);
                 if (!unknownLogged) { unknownLogged = true; log("Tâche d'un réseau non coché / désactivé : annulation (« " + Rules.clip(pt.raw, 28) + " »)"); pushEvent("Tâche non prise en charge : annulée"); }
                 return abandonTask(s, "tâche non prise en charge");
+            }
+        }
+        if (!pr) {
+            // v1.10.22 : TurboAbonnes : fenetre d'une tache dont le type / le reseau est decoche (menu ≡ ou Reglages) : jamais commencee (croix X) ; deja en cours : « Annuler la tâche »
+            Item tts = turboSheetTitle(s);
+            if (tts != null) {
+                String tn = Rules.rowNet(tts.t);
+                int tk = Rules.rowKind(tts.t);
+                if (!netAllows(tn) || !kindAllows(tn, tk)) {
+                    if (s.first(START) != null) {
+                        log("Tâche d'un type / réseau décoché : jamais commencée, fermeture (« " + Rules.clip(tts.raw, 28) + " »)");
+                        pushEvent("Type décoché : tâche ignorée");
+                        prefs.statAdd(Prefs.ST_SKIP);
+                        resetTask();
+                        closeSheet(s);
+                        return 1200;
+                    }
+                    if (!unknownLogged) { unknownLogged = true; log("Tâche d'un type / réseau décoché en cours : annulation (« Annuler la tâche », « " + Rules.clip(tts.raw, 28) + " »)"); pushEvent("Type décoché : tâche annulée"); }
+                    return abandonTask(s, "type décoché");
+                }
             }
         }
         if (s.first(START) == null && s.first(PROOF_ADD) != null && sheetIsTtLike(s)) {
@@ -1666,7 +1691,7 @@ public class TurboBotService extends AccessibilityService {
         followClicked = false;
         if (shotPhase != 0 || pickHidden) { pickHidden = false; setOverlayHidden(false); }
         ttColorReset();
-        shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0; shotFails = 0; staleTries = 0;
+        shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0; shotFails = 0; staleTries = 0; cmPasteTried = false; cmPasteChecked = false; cmSendPhase = 0;
         proofNoShot = 0;
         failedLink = false;
         abortTask = false;
@@ -1703,6 +1728,23 @@ public class TurboBotService extends AccessibilityService {
     }
 
     /** La fenetre montre une tache DEJA prise (bouton « Annuler la tâche », capture a joindre, « Vérifier »...) : elle ne se ferme jamais par la croix. */
+    /** v1.10.22 : TurboAbonnes : titre de la fenetre de tache ouverte (« S'abonner sur Facebook »…), le plus proche au-dessus de « Récompense ». */
+    private Item turboSheetTitle(Screen s) {
+        int[] sc = screen();
+        Item rew = null;
+        for (Item x : s.items) if (x.r.top > 0 && !x.edit && x.t.startsWith("récompense") && (rew == null || x.r.top < rew.r.top)) rew = x;
+        if (rew == null) return null;
+        Item best = null;
+        for (Item x : s.items) {
+            if (x.r.top <= 0 || x.edit || x.r.bottom > rew.r.top) continue;
+            if (rew.r.top - x.r.bottom > sc[1] * 0.25f) continue;
+            if (x.t.length() > 60 || Rules.rowKind(x.t) == 0) continue;
+            if (!(x.t.startsWith("s'abonner sur") || x.t.startsWith("liker sur") || x.t.startsWith("aimer sur"))) continue;
+            if (best == null || x.r.top > best.r.top) best = x;
+        }
+        return best;
+    }
+
     private boolean taskLooksRunning(Screen s) {
         return s.has(CANCEL) || s.has(PROOF_ADD) || s.has(PROOF_SEND) || s.has(PROOF_ATT) || s.has(VERIFY) || s.has(RESTART);
     }
@@ -2733,28 +2775,61 @@ public class TurboBotService extends AccessibilityService {
             if (x.t.startsWith("publiez-le exactement") && (foot == null || x.r.top < foot.r.top)) foot = x;
         }
         if (commentText.isEmpty()) {
-            Item best = null;
-            if (head != null) {
-                for (Item x : s.items) {
-                    if (x.edit || x.t.length() < 3 || x.r.top <= 0) continue;
-                    if (x.r.top < head.r.bottom - 6) continue;
-                    if (foot != null && x.r.bottom > foot.r.top + 6) continue;
-                    if (x.t.startsWith("copiez le commentaire") || x.t.startsWith("publiez-le") || x.t.startsWith("le texte apparaît")) continue;
-                    if (x.r.width() > screen()[0] * 0.95f) continue;
-                    if (best == null || x.t.length() > best.t.length()) best = x;
-                }
-            }
-            if (best != null) {
-                commentText = (best.raw == null || best.raw.isEmpty() ? best.t : best.raw).trim();
-                log("Commentaire X lu : " + Rules.clip(commentText, 40));
-            } else {
+            // v1.10.22 : le commentaire = UNIQUEMENT le texte du cadre « Copiez le commentaire » (celui qui porte le bouton copier) ; sinon la tâche est rejetée
+            if (head == null || foot == null) {
                 xcReadTries++;
-                if (xcReadTries > 5) return abandonTask(s, "texte du commentaire X illisible");
-                setStatus("Commentaire X : lecture du texte…");
+                if (xcReadTries > 6) return abandonTask(s, "texte du commentaire X introuvable (cadre « Copiez le commentaire »)");
+                setStatus("Commentaire X : j'attends le texte…");
                 if (xcReadTries == 3) {
                     int[] sw = screen();
                     swipe(sw[0] * 0.5f, sw[1] * 0.45f, sw[0] * 0.5f, sw[1] * 0.70f);   // fenetre defilee : on remonte
                 }
+                return 600;
+            }
+            int[] sw0 = screen();
+            java.util.List<Item> parts = new java.util.ArrayList<Item>();
+            for (Item x : s.items) {
+                if (x.edit || x.t.length() < 2 || x.r.top <= 0) continue;
+                if (x.r.top < head.r.bottom - 6 || x.r.bottom > foot.r.top + 6) continue;
+                if (x.t.startsWith("copiez le commentaire") || x.t.startsWith("publiez-le") || x.t.startsWith("le texte apparaît") || x.t.startsWith("copier") || x.t.startsWith("copy")) continue;
+                if (x.t.startsWith("commenter sur") || x.t.startsWith("commentaire sur") || x.t.startsWith("ouvrez la publication") || x.t.contains(" places :")
+                        || x.t.startsWith("x.com/") || x.t.startsWith("twitter.com/") || x.t.startsWith("https://")) continue;
+                if (x.r.width() > sw0[0] * 0.95f) continue;
+                parts.add(x);
+            }
+            // si le texte est donne par lignes, on garde les morceaux non inclus dans un autre, dans l'ordre de lecture
+            java.util.List<Item> keep = new java.util.ArrayList<Item>();
+            for (int i = 0; i < parts.size(); i++) {
+                String pa = alnumOnly(parts.get(i).t);
+                boolean sub = pa.isEmpty();
+                for (int j = 0; j < parts.size() && !sub; j++) {
+                    if (i == j) continue;
+                    String pb = alnumOnly(parts.get(j).t);
+                    if (pb.length() > pa.length() && pb.contains(pa)) sub = true;
+                    else if (pb.equals(pa) && j < i) sub = true;
+                }
+                if (!sub) keep.add(parts.get(i));
+            }
+            java.util.Collections.sort(keep, new java.util.Comparator<Item>() {
+                @Override public int compare(Item p, Item q) {
+                    int d = p.r.top - q.r.top;
+                    return d != 0 ? d : p.r.left - q.r.left;
+                }
+            });
+            StringBuilder sbc = new StringBuilder();
+            for (Item x : keep) {
+                String piece = (x.raw == null || x.raw.isEmpty() ? x.t : x.raw).trim();
+                if (piece.isEmpty()) continue;
+                if (sbc.length() > 0) sbc.append(' ');
+                sbc.append(piece);
+            }
+            if (sbc.length() > 0) {
+                commentText = sbc.toString().trim();
+                log("Commentaire X lu : " + Rules.clip(commentText, 40));
+            } else {
+                xcReadTries++;
+                if (xcReadTries > 6) return abandonTask(s, "texte du commentaire X illisible");
+                setStatus("Commentaire X : lecture du texte…");
                 return 700;
             }
         }
@@ -2763,12 +2838,22 @@ public class TurboBotService extends AccessibilityService {
             int[] sc = screen();
             if (head != null) {
                 for (Item x : s.items) {
-                    if (!(x.t.isEmpty() || x.t.startsWith("copier")) || !x.isClk() || x.r.top <= 0) continue;
+                    if (!(x.t.isEmpty() || x.t.startsWith("copier") || x.t.startsWith("copy")) || !x.isClk() || x.r.top <= 0) continue;
                     if (x.r.centerX() < sc[0] * 0.8f || x.r.centerY() < head.r.bottom || (foot != null && x.r.centerY() > foot.r.top)) continue;
                     if (icon == null || x.r.top < icon.r.top) icon = x;
                 }
             }
             xcCopyTries++;
+            if (icon == null && head != null && foot != null && xcCopyTries >= 2) {
+                // v1.10.22 : icone « copier » non exposee : on touche a l'endroit ou elle se trouve (a droite, au milieu du cadre du commentaire)
+                xcCopied = true;
+                float cx = sc[0] * 0.873f, cy = (head.r.bottom + foot.r.top) / 2f;
+                log("Commentaire X : « copier » touché (position)");
+                setStatus("Commentaire X : copie du texte");
+                tap(cx, cy);
+                markAct(1500);
+                return 1000;
+            }
             if (icon != null) {
                 xcCopied = true;
                 log("Commentaire X : « copier » touché");
@@ -2829,6 +2914,13 @@ public class TurboBotService extends AccessibilityService {
                 }
                 if (mine != null) {
                     if (!igStable(mine)) { setStatus("X : j'attends que la réponse se stabilise…"); return 300; }
+                    if (!xcMineClicked && xcViewAt == 0L) {
+                        xcMineClicked = true;
+                        log("X : ma réponse est apparue : touchée");
+                        setStatus("X : j'ouvre ma réponse…");
+                        click(mine);
+                        return 1300;
+                    }
                     followDone = true;
                     setPhase(3);
                     log("X : réponse visible : capture");
@@ -2877,6 +2969,31 @@ public class TurboBotService extends AccessibilityService {
             return 700;
         }
         if (!cmTyped) {
+            if (xcCopied && !cmPasteTried) {
+                // v1.10.22 : on COLLE le texte copie dans PR.SOCIAL (comme une personne : champ -> coller)
+                cmPasteTried = true;
+                boolean pasted = false;
+                try {
+                    if (field.node != null) {
+                        field.node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                        pasted = field.node.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+                    }
+                } catch (Throwable ignored) { }
+                cmAt = now;
+                log("Commentaire X : collage du texte copié (" + (pasted ? "ok" : "refusé") + ")");
+                setStatus("X : collage du commentaire");
+                return 900;
+            }
+            if (cmPasteTried && !cmPasteChecked) {
+                cmPasteChecked = true;
+                if (alnumOnly(field.t).equals(alnumOnly(key))) {
+                    cmTyped = true;
+                    cmAt = now;
+                    log("Commentaire X collé : texte identique, vérifié");
+                    return 500;
+                }
+                log("Commentaire X : le collage ne donne pas le texte attendu : saisie directe du texte lu");
+            }
             setStatus("X : saisie du commentaire");
             if (setEditText(field, commentText)) {
                 cmTyped = true;
@@ -2895,9 +3012,22 @@ public class TurboBotService extends AccessibilityService {
             if (x.t.equals("répondre") || x.t.equals("reply") || x.t.equals("poster") || x.t.equals("publier")) { send = x; break; }
         }
         setStatus("X : envoi de la réponse");
-        if (send != null) click(send); else tap(sc[0] * 0.84f, sc[1] * 0.079f);
+        if (cmSendPhase == 0) {
+            // v1.10.22 : « Répondre » est en haut a droite, SOUS le bouton ARRÊT du bloc flottant : on masque le bloc, on touche, puis on le remontre
+            cmSendPhase = 1;
+            setOverlayHidden(true);
+            log("X : bloc flottant masqué pour toucher « Répondre »");
+            return 450;
+        }
+        boolean sentOk = false;
+        if (send != null && send.clk != null) {
+            try { sentOk = send.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
+        }
+        if (!sentOk) { if (send != null) click(send); else tap(sc[0] * 0.84f, sc[1] * 0.079f); }
         cmSent = true;
         cmAt = now;
+        cmSendPhase = 0;
+        if (handler != null) handler.postDelayed(new Runnable() { @Override public void run() { setOverlayHidden(false); } }, 1800L);
         return 400;
     }
 
@@ -2942,9 +3072,35 @@ public class TurboBotService extends AccessibilityService {
         int[] sc = screen();
         if (curKind == 3) return stepXComment(s, now, age, sc);
         if (followClicked) {
-            boolean done = curKind == 2 ? now - ttClickAt > 1500L : now - ttClickAt > 2200L;
-            if (!done) {
-                if (curKind != 2) for (Item x : s.items) if (Rules.isXFollowed(x.t) && x.r.top > 0) { done = true; break; }
+            boolean done = false;
+            if (curKind == 2) {
+                // v1.10.22 : J'aime X VERIFIE : le coeur doit passer a « Aimé » (ou son texte changer) ; sinon un 2e essai, puis la tache est annulee
+                for (Item x : s.items) {
+                    if (x.r.top <= 0 || x.r.centerY() < sc[1] * 0.10f || x.r.centerY() > sc[1] * 0.92f) continue;
+                    if (Rules.isXLiked(x.t)) { done = true; break; }
+                }
+                if (!done && now - ttClickAt > 1400L) {
+                    boolean still = false;
+                    for (Item x : s.items) {
+                        if (x.r.top > 0 && x.t.equals(xLikeBtnText) && Math.abs(x.r.centerY() - xLikeBtnY) < sc[1] * 0.04f) { still = true; break; }
+                    }
+                    if (!still) done = true;
+                }
+                if (done) log("X : J'aime vérifié (le coeur a changé)");
+                else if (now - ttClickAt > 5000L) {
+                    if (xLikeRetries < 1) {
+                        xLikeRetries++;
+                        followClicked = false;
+                        log("X : J'aime non confirmé : nouvel essai");
+                        return 400;
+                    }
+                    abortTask = true;
+                    log("X : J'aime non confirmé après 2 essais : tâche annulée");
+                    return goBack();
+                }
+            } else {
+                done = now - ttClickAt > 2200L;
+                if (!done) for (Item x : s.items) if (Rules.isXFollowed(x.t) && x.r.top > 0) { done = true; break; }
             }
             if (done) {
                 followDone = true;
@@ -2971,6 +3127,8 @@ public class TurboBotService extends AccessibilityService {
             }
             if (h != null) {
                 if (!igStable(h)) { setStatus("X : j'attends que la publication arrête de bouger…"); return 250; }
+                xLikeBtnText = h.t;
+                xLikeBtnY = h.r.centerY();
                 click(h);
                 followClicked = true;
                 ttClickAt = now;

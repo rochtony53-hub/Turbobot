@@ -58,7 +58,8 @@ final class Rules {
                 || t.equals("demande envoyée") || t.equals("pending") || t.equals("en attente")
                 || t.startsWith("abonné @") || t.startsWith("following @") || t.startsWith("se désabonner") || t.startsWith("unfollow");
     }
-    static boolean isXLiked(String t) { return t.equals("aimé") || t.equals("liked") || t.startsWith("aimé ") || t.startsWith("j'aime retiré") || t.startsWith("liked "); }
+    static boolean isXLiked(String t) { return t.equals("aimé") || t.equals("liked") || t.startsWith("aimé ") || t.startsWith("j'aime retiré") || t.startsWith("liked ")
+            || t.contains("n'aime plus") || t.startsWith("retirer le j'aime") || t.startsWith("annuler le j'aime") || t.startsWith("unlike") || t.endsWith(". aimé") || t.endsWith(". liked"); }
     static boolean isXUnavailable(String t) {
         return t.contains("ce compte n'existe pas") || t.contains("this account doesn't exist") || t.contains("compte suspendu")
                 || t.contains("account suspended") || t.contains("cette publication n'existe pas") || t.contains("this post is unavailable")
