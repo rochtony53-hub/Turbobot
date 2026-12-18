@@ -6,8 +6,8 @@
     <color name="field">#0E0E14</color>
     <color name="border">#3A1A26</color>
     <!-- Texte -->
-    <color name="text">#F4F4F8</color>
-    <color name="muted">#9C9CB0</color>
+    <color name="text">#FFFFFF</color>
+    <color name="muted">#D2D3E2</color>
     <color name="ink">#14060A</color>
     <!-- Etats -->
     <color name="green">#19E68C</color>

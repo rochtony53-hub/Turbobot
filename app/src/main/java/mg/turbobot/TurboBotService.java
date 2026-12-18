@@ -309,6 +309,7 @@ public class TurboBotService extends AccessibilityService {
         instance = this;
         status = "Service prêt";
         log("Service d'accessibilité connecté");
+        dndOff();            // v1.10.29 : si un arret brutal avait laisse « Ne pas deranger » active par nous, on le retablit
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
@@ -342,6 +343,7 @@ public class TurboBotService extends AccessibilityService {
         }
         lastLicenseCheck = SystemClock.uptimeMillis();
         running = true;
+        dndOn();
         resetTask();
         pr = prefs.isPr();
         prMode = pr;
@@ -397,8 +399,41 @@ public class TurboBotService extends AccessibilityService {
         }, 20000L);
     }
 
+    private boolean dndSet;
+
+    /** v1.10.29 : pendant le robot : « Ne pas deranger » (alarmes seules) : plus de bannieres de notification dans les captures. Jamais si l'utilisateur a deja son propre mode. */
+    private void dndOn() {
+        try {
+            if (prefs == null || !prefs.dnd() || Build.VERSION.SDK_INT < 23) return;
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (!nm.isNotificationPolicyAccessGranted()) { log("Ne pas déranger : autorisation non accordée (Outils de l'appli)"); return; }
+            if (nm.getCurrentInterruptionFilter() != android.app.NotificationManager.INTERRUPTION_FILTER_ALL) return;   // mode deja choisi par l'utilisateur : intact
+            nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS);
+            dndSet = true;
+            prefs.setDndSet(true);
+            log("Ne pas déranger : activé pendant le robot");
+        } catch (Throwable ignored) { }
+    }
+
+    private void dndOff() {
+        try {
+            if (prefs == null || !(dndSet || prefs.dndSet())) return;
+            dndSet = false;
+            prefs.setDndSet(false);
+            if (Build.VERSION.SDK_INT < 23) return;
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && nm.isNotificationPolicyAccessGranted()
+                    && nm.getCurrentInterruptionFilter() == android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS) {
+                nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL);
+                log("Ne pas déranger : rétabli");
+            }
+        } catch (Throwable ignored) { }
+    }
+
     private void stopInternal(String why) {
         boolean was = running;
+        if (was) dndOff();       // d'abord : l'alerte « TurboPR arrêté » doit pouvoir sonner
         if (was && !why.startsWith("service") && !why.startsWith("arrêt manuel")) {
             autoDump("arrêt : " + why);
             notifyAlert(why.startsWith("mode test") ? "TurboPR : mode test" : "TurboPR arrêté", why);
@@ -461,7 +496,7 @@ public class TurboBotService extends AccessibilityService {
         shotFails = 0; staleTries = 0;
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
         pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false; xcCopied = false; xcCopyTries = 0; xcReadTries = 0; proofScrolls = 0;
-        cmPasteTried = false; cmPasteChecked = false; xcMineClicked = false; cmSendPhase = 0; xLikeRetries = 0; xLikeBtnText = ""; xcViewAt = 0L;
+        cmPasteTried = false; cmPasteChecked = false; xcMineClicked = false; cmSendPhase = 0; xLikeRetries = 0; xLikeBtnText = ""; xcViewAt = 0L; xcDupSeen = false; xcReopened = false;
         cmSendTries = 0; cmTypeTries = 0; cmAt = 0L;
         softRetries = 0;
         followDone = false;
@@ -549,6 +584,7 @@ public class TurboBotService extends AccessibilityService {
         Rules.netX = prefs.isPr() && prefs.netX();
         Rules.netFb = !prefs.isPr() && prefs.netFb();
         long now = SystemClock.uptimeMillis();
+        sitePageNow = false;
         if (xcHudHold && now - xcHudHoldAt > 120000L) {        // securite : jamais masque plus de 2 min (le bouton ARRÊT doit rester atteignable)
             xcHudHold = false;
             setOverlayHidden(false);
@@ -632,6 +668,7 @@ public class TurboBotService extends AccessibilityService {
             // Chrome met 2 a 5 s a reconstruire la page apres un changement d'onglet : « non reconnu » ne vaut pas « mauvaise page »
             if (ours || tabSw) notOursSince = 0L; else if (notOursSince == 0L) notOursSince = now;
             boolean inBrowser = pkg.equals(siteHost()) || ours;
+            sitePageNow = inBrowser;
             // Chien de garde : rien ne s'est passe depuis 20 s sur la page web -> on relance (dezoom puis relecture)
             if (inBrowser && nextSeenAt == 0L && now - Math.max(lastProgressAt, lastGestureAt) > 20000 && now - lastWatchdogAt > 20000) {
                 lastWatchdogAt = now;
@@ -737,6 +774,7 @@ public class TurboBotService extends AccessibilityService {
             if (picking && needProof && !ours && looksLikePicker(pkg, s)) {
                 // v1.10.15 : capture deja dans la galerie : on masque le bloc flottant (ARRET compris) pour que l'appui sur « OK » ne tombe jamais sur ■ ARRET
                 if (!pickHidden) { pickHidden = true; setOverlayHidden(true); log("Sélecteur de photos : bloc flottant masqué"); }
+                sitePageNow = false;        // v1.10.28 : la galerie n'est pas la page du site : son « OK » (en haut a droite) doit rester touchable
                 return stepPicker(s);
             }
             if (pickHidden && shotPhase == 0) { pickHidden = false; setOverlayHidden(false); }
@@ -1275,8 +1313,7 @@ public class TurboBotService extends AccessibilityService {
         // 3a'. Menu « Plus » ouvert (Déconnexion) : on le ferme en touchant la zone sombre au-dessus (JAMAIS « Déconnexion »)
         if (s.has(LOGOUT)) {
             setStatus("Menu ouvert : fermeture…");
-            int[] sc0 = screen();
-            tap(sc0[0] * 0.5f, sc0[1] * 0.17f);
+            performGlobalAction(GLOBAL_ACTION_BACK);      // v1.10.27 : Retour (l'ancien appui en haut de page touchait les icônes du site)
             markAct(1500);
             return 1300;
         }
@@ -1385,6 +1422,11 @@ public class TurboBotService extends AccessibilityService {
             if (since < 30000L) return 800;
         }
 
+        // 3z. v1.10.30 : puces de reseau de PR.SOCIAL (Tous / Instagram / TikTok / X) : seulement si UN SEUL reseau est coche dans l'appli
+        if (pr && s.has(PR_HEAD)) {
+            long chip = prChipStep(s, now);
+            if (chip > 0L) return chip;
+        }
         // 4. Liste : premiere tache connue (S'abonner / Liker ; PR.SOCIAL : Abonnement sur Instagram) visible
         Item best = null;
         String rowH = "";
@@ -1535,9 +1577,8 @@ public class TurboBotService extends AccessibilityService {
                 setStatus(prefs.siteName() + " : lecture de la page (défilement)…");
                 return 1200;
             }
-            if (noTabTicks >= 4 && noTabTicks % 4 == 0) {
-                int[] sc1 = screen();
-                tap(sc1[0] * 0.5f, sc1[1] * 0.17f);     // ferme une fenetre ouverte par erreur (zone sombre)
+            if (noTabTicks >= 8 && noTabTicks % 8 == 0) {
+                performGlobalAction(GLOBAL_ACTION_BACK);     // v1.10.27 : ferme une fenetre ouverte par erreur (plus d'appui en haut de page)
                 markAct(1500);
             }
             return 1500;
@@ -2210,6 +2251,7 @@ public class TurboBotService extends AccessibilityService {
             i.setPackage(use);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
+            xPostUrl = url;
             log("Lien ouvert directement dans X (essai " + intentTries + ") : " + Rules.clip(url, 50));
             pushEvent("X ouvert");
             return true;
@@ -2892,6 +2934,26 @@ public class TurboBotService extends AccessibilityService {
         return 0;
     }
 
+    /** v1.10.27 : rouvre la publication X de la tâche dans l'appli X (une seule fois par tâche). */
+    private boolean xcReopenPost() {
+        if (xcReopened || xPostUrl.isEmpty()) return false;
+        xcReopened = true;
+        try {
+            String use = installedPkg(new String[]{"com.twitter.android", "com.twitter.android.lite"});
+            if (use.isEmpty()) return false;
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(xPostUrl));
+            i.setPackage(use);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            log("X : publication rouverte : " + Rules.clip(xPostUrl, 50));
+            markAct(2500);
+            return true;
+        } catch (Throwable t) {
+            log("X : réouverture impossible : " + t.getClass().getSimpleName());
+            return false;
+        }
+    }
+
     /** Appli X : « Postez votre réponse » -> champ -> texte -> « Répondre » -> la réponse doit apparaitre (puis capture). */
     private long stepXComment(Screen s, long now, long age, int[] sc) {
         if (commentText.isEmpty()) {
@@ -2910,6 +2972,20 @@ public class TurboBotService extends AccessibilityService {
             else if (field == null) field = x;
         }
         if (cmSent) {
+            // v1.10.27 : « Post non envoyé · Vous l'avez déjà dit » : cette réponse EXISTE déjà (X refuse les doublons) : on rouvre la publication
+            // pour retrouver ma réponse (la bonne, celle dont le texte est identique), puis capture.
+            if (!xcDupSeen) {
+                for (Item x : s.items) {
+                    if (x.t.startsWith("post non envoyé") || x.t.startsWith("post non envoye") || x.t.contains("déjà dit") || x.t.contains("deja dit") || x.t.contains("already said")) {
+                        xcDupSeen = true;
+                        log("X : « déjà dit » : ma réponse existe déjà, je rouvre la publication pour la retrouver");
+                        setStatus("X : réponse déjà publiée, je la retrouve…");
+                        cmAt = now;
+                        xcReopenPost();
+                        return 1800;
+                    }
+                }
+            }
             // 1. toast « Réponse envoyée · Voir le post » : il disparait vite, on le touche tout de suite (ouvre notre réponse)
             if (now - cmAt < 12000L && now - xcViewAt > 3000L) {
                 for (Item x : s.items) {
@@ -2927,14 +3003,21 @@ public class TurboBotService extends AccessibilityService {
             if (field == null) {
                 Item mine = null;
                 boolean shortTxt = probe.length() < 8;
+                String myH = prefs.xHandle();
                 for (Item x : s.items) {
                     if (x.edit || x.r.top <= 0) continue;
                     String a = alnumOnly(x.t);
                     boolean ok = shortTxt ? (a.equals(probe) || (a.endsWith(probe) && a.length() < probe.length() + 40)) : a.contains(probe);
                     if (!ok) continue;
                     if (x.r.centerY() < sc[1] * 0.14f || x.r.centerY() > sc[1] * 0.80f) continue;
-                    mine = x;
-                    break;
+                    boolean byMe = !myH.isEmpty() && x.t.contains("@" + myH);
+                    if (mine == null) mine = x;
+                    else if (byMe && !mine.t.contains("@" + myH)) mine = x;       // v1.10.27 : parmi plusieurs, celle de MON compte
+                    if (byMe) break;
+                }
+                if (mine != null && myH.isEmpty()) {
+                    java.util.regex.Matcher mh = java.util.regex.Pattern.compile("@([a-z0-9_]{1,15})").matcher(mine.t);
+                    if (mh.find()) { prefs.setXHandle(mh.group(1)); log("X : mon compte mémorisé : @" + mh.group(1)); }
                 }
                 if (mine != null) {
                     if (!igStable(mine)) { setStatus("X : j'attends que la réponse se stabilise…"); return 300; }
@@ -2959,6 +3042,11 @@ public class TurboBotService extends AccessibilityService {
                 abortTask = true;
                 log("X : réponse non retrouvée après 30 s : tâche abandonnée");
                 return 500;
+            }
+            if (since > 9000L && field == null && !xcReopened && xcReopenPost()) {
+                // ma réponse n'est pas visible (l'écran est revenu sur le fil ?) : on rouvre la publication une fois
+                cmAt = now;
+                return 1800;
             }
             if (since > 9000L && field == null && now - xcScrollAt > 1800L) {
                 xcScrollAt = now;
@@ -3057,7 +3145,44 @@ public class TurboBotService extends AccessibilityService {
         return 400;
     }
 
+    private long prChipAt;
+    private int prChipTries;
+    private String prChipLast = "";
+
+    /**
+     * v1.10.30 : si UN SEUL reseau est coche (Instagram, TikTok ou X), on touche sa puce en haut de la liste PR.SOCIAL : la liste ne montre que ce reseau.
+     * Avec plusieurs reseaux coches, on ne touche a rien (liste « Tous » comme avant) ; si une puce avait ete touchee avant, on remet « Tous ».
+     * Prudent : puce reconnue par son texte seulement, 3 essais au plus par 10 min, jamais si la puce est introuvable. Retourne 0 = rien fait.
+     */
+    private long prChipStep(Screen s, long now) {
+        int ng = (prefs.netIg() ? 1 : 0) + (prefs.netTt() ? 1 : 0) + (prefs.netX() ? 1 : 0);
+        String want = ng != 1 ? "tous" : prefs.netIg() ? "ig" : prefs.netTt() ? "tt" : "x";
+        if (want.equals("tous") && (prChipLast.isEmpty() || prChipLast.equals("tous"))) return 0L;   // rien a changer
+        if (want.equals(prChipLast) && now - prChipAt < 600000L) return 0L;                           // deja fait (reverifie toutes les 10 min)
+        if (now - prChipAt > 600000L) prChipTries = 0;
+        if (prChipTries >= 3 || now - prChipAt < 4000L) return 0L;
+        int[] sc = screen();
+        Item chip = null;
+        for (Item x : s.items) {
+            if (x.edit || x.t.isEmpty() || x.r.top <= 0) continue;
+            if (x.r.centerY() < sc[1] * 0.14f || x.r.centerY() > sc[1] * 0.31f || x.r.width() > sc[0] * 0.30f) continue;
+            if (!x.isClk() && x.node == null) continue;
+            if (Rules.prChipNet(x.t).equals(want)) { chip = x; break; }
+        }
+        if (chip == null) return 0L;
+        prChipTries++;
+        prChipAt = now;
+        prChipLast = want;
+        log("Filtre réseau : puce « " + Rules.clip(chip.t, 16) + " » touchée (" + (want.equals("tous") ? "retour à Tous" : "un seul réseau coché") + ")");
+        setStatus("Filtre réseau : " + Rules.clip(chip.t, 16));
+        clickWeb(chip);
+        return 1600L;
+    }
+
     private long xcScrollAt, xcViewAt;
+    private boolean sitePageNow;     // v1.10.27 : le tour courant se joue sur la page du site (navigateur / WebView), pas dans X / Instagram / TikTok
+    private String xPostUrl = "";   // v1.10.27 : derniere publication X ouverte (pour la rouvrir si « Vous l'avez deja dit »)
+    private boolean xcDupSeen, xcReopened;
     private boolean xcHudHold;      // v1.10.26 : bloc flottant masque depuis « Répondre » (X) jusqu'au retour sur PR.SOCIAL
     private long xcHudHoldAt;
     private long hopUntil, lastHopAt;
@@ -4733,6 +4858,10 @@ public class TurboBotService extends AccessibilityService {
             log("Clic refusé : « " + Rules.clip(it.t, 30) + " » (désabonnement) est interdit");
             return false;
         }
+        if (sitePageNow && topIconZone(it)) {
+            log("Clic refusé : « " + Rules.clip(it.t.isEmpty() ? "(icône)" : it.t, 20) + " » est une icône du haut de la page (jamais touchée)");
+            return false;
+        }
         log("Clic « " + Rules.clip(it.t.isEmpty() ? "(icône)" : it.t, 30) + " » " + it.r.centerX() + "," + it.r.centerY());
         String key = it.t + "@" + it.r.centerX() + "," + it.r.centerY();
         if (key.equals(lastClickKey)) clickRepeat++; else { lastClickKey = key; clickRepeat = 0; }
@@ -4778,9 +4907,23 @@ public class TurboBotService extends AccessibilityService {
      * Jamais de geste a deux doigts (le pincement faisait un zoom dans Chrome) et
      * jamais d'arret automatique : on reessaie tant que la tache est activee.
      */
+    /** v1.10.27 : icones du haut de la page du site (solde « $0,13 », classement, aide, messages...) : jamais touchees ; seul le bas de la page l'est. */
+    private boolean topIconZone(Item it) {
+        if (it == null || it.r == null) return false;
+        int[] sc = screen();
+        if (it.r.centerY() >= sc[1] * 0.24f) return false;
+        String t = it.t == null ? "" : it.t;
+        if (t.isEmpty()) return true;
+        return t.matches("[\\$€£]\\s*[0-9][0-9 .,\u00a0]*") || t.matches("[0-9][0-9 .,\u00a0]*\\s*[\\$€£]");
+    }
+
     private boolean clickWeb(Item it) {
         long now = SystemClock.uptimeMillis();
         guardBlocked = false;
+        if (sitePageNow && topIconZone(it)) {
+            log("Clic refusé : « " + Rules.clip(it.t.isEmpty() ? "(icône)" : it.t, 20) + " » est une icône du haut de la page (jamais touchée)");
+            return false;
+        }
         // Boutons sensibles (Commencer / Verifier / Tache suivante / Annuler / confirmations) : on relit l'ecran juste avant de toucher.
         // Si la page a bouge ou est zoomee, on ne touche RIEN (le tap tomberait a cote, ex. sur « Annuler la tache »).
         if (!it.t.isEmpty() && (Rules.isStart(it.t) || Rules.isVerify(it.t) || Rules.isNext(it.t) || Rules.isCancelTask(it.t)
@@ -4884,6 +5027,11 @@ public class TurboBotService extends AccessibilityService {
 
     /** Tap de coordonnees prudent : refuse si le point tombe sur une zone dangereuse. */
     private boolean tap(float x, float y) {
+        if (sitePageNow && y < screen()[1] * 0.165f) {
+            tapRefused = true;
+            log("Tap refusé (haut de la page, sous le bloc flottant) " + Math.round(x) + "," + Math.round(y));
+            return false;
+        }
         if (inDanger(x, y)) {
             tapRefused = true;
             log("Tap refusé (zone dangereuse) " + Math.round(x) + "," + Math.round(y));

@@ -125,6 +125,9 @@ final class Prefs {
         if ("x".equals(net) && k == 3) { setXComment(v); return; }
         sp.edit().putBoolean("kind_" + net + "_" + k, v).apply();
     }
+    /** v1.10.27 : @compte X du robot (appris a la premiere reponse retrouvee) : sert a reconnaitre MA reponse parmi d'autres. */
+    String xHandle() { return sp.getString("x_handle", ""); }
+    void setXHandle(String h) { sp.edit().putString("x_handle", h == null ? "" : h).apply(); }
     /** v1.10.4 : « Commenter sur X » (PR.SOCIAL), coche par defaut. */
     boolean xComment() { return sp.getBoolean("x_comment", true); }
     void setXComment(boolean v) { sp.edit().putBoolean("x_comment", v).apply(); }
@@ -190,6 +193,12 @@ final class Prefs {
 
     // ---- Outils : notifications, mode test ----
     boolean notif() { return sp.getBoolean("notif", true); }
+    /** v1.10.29 : « Ne pas deranger » (alarmes seules) pendant que le robot tourne ; sans effet tant que l'autorisation Android n'est pas accordee. */
+    boolean dnd() { return sp.getBoolean("dnd", true); }
+    void setDnd(boolean v) { sp.edit().putBoolean("dnd", v).apply(); }
+    /** vrai = c'est NOUS qui avons active « Ne pas deranger » (a retablir meme apres un arret brutal). */
+    boolean dndSet() { return sp.getBoolean("dnd_set", false); }
+    void setDndSet(boolean v) { sp.edit().putBoolean("dnd_set", v).apply(); }
     void setNotif(boolean v) { sp.edit().putBoolean("notif", v).apply(); }
     boolean testMode() { return sp.getBoolean("test_mode", false); }
     void setTestMode(boolean v) { sp.edit().putBoolean("test_mode", v).apply(); }

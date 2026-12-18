@@ -189,6 +189,7 @@ public class MainActivity extends Activity {
         scroll = sv;
         sv.setFillViewport(false);
         sv.setVerticalScrollBarEnabled(false);
+        sv.setVerticalFadingEdgeEnabled(false);       // v1.10.29 : plus de voile qui « delave » le texte en bas de l'ecran
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -532,6 +533,7 @@ public class MainActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
+        sv.setVerticalFadingEdgeEnabled(false);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(16), dp(16), dp(32));
@@ -717,6 +719,20 @@ public class MainActivity extends Activity {
                 }
             }
         }));
+        tl.addView(switchRow("Ne pas déranger pendant le robot (plus de bannières WhatsApp / appels dans les captures ; alarmes gardées). Android demande une autorisation une fois.", prefs.dnd(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                prefs.setDnd(on);
+                if (on && Build.VERSION.SDK_INT >= 23) {
+                    try {
+                        android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                        if (nm != null && !nm.isNotificationPolicyAccessGranted()) {
+                            toast("Autorisez TurboPR dans « Ne pas déranger »");
+                            startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+                        }
+                    } catch (Throwable t) { toast("Réglages indisponibles"); }
+                }
+            }
+        }));
         tl.addView(switchRow("Mode test : le robot s'arrête juste avant d'envoyer (commentaire collé, capture jointe, « Vérifier »). Pour vérifier un flux sans rien valider.", prefs.testMode(), new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) { prefs.setTestMode(on); }
         }));
@@ -758,9 +774,10 @@ public class MainActivity extends Activity {
         actions.addView(outlineButton("Activer l'accessibilité", R.color.blue, new View.OnClickListener() {
             @Override public void onClick(View v) { showAccessibilityDialog(); }
         }));
-        actions.addView(outlineButton("Autoriser l'arrière-plan (batterie)", R.color.blue, new View.OnClickListener() {
+        btnBattery = outlineButton(batteryLabel(), R.color.blue, new View.OnClickListener() {
             @Override public void onClick(View v) { openBatterySettings(); }
-        }));
+        });
+        actions.addView(btnBattery);
         actions.addView(outlineButton("Dump de l'écran (dans 6 s)", R.color.blue, new View.OnClickListener() {
             @Override public void onClick(View v) { onDump(); }
         }));
@@ -1176,6 +1193,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** v1.10.29 : etat de l'optimisation batterie (le robot a besoin de tourner ecran allume, en arriere-plan). */
+    private String batteryLabel() {
+        boolean ok = false;
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            ok = pm != null && Build.VERSION.SDK_INT >= 23 && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable ignored) { }
+        return ok ? "Batterie : arrière-plan autorisé ✓" : "Autoriser l'arrière-plan (batterie) : à faire";
+    }
+
     private void openBatterySettings() {
         try {
             startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
@@ -1322,7 +1349,7 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private Button btnWebOpen, btnWebToggle, btnPick;
+    private Button btnWebOpen, btnWebToggle, btnPick, btnBattery;
 
     private void ensureBrowserQuiet() {
         if (prefs.browserPkg().isEmpty()) { try { ensureBrowser(); } catch (Throwable ignored) { } }
@@ -1374,6 +1401,7 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         ensureBrowserQuiet();
+        try { if (btnBattery != null) btnBattery.setText(batteryLabel()); } catch (Throwable ignored) { }
         boolean enabled = isServiceEnabled();
         boolean connected = TurboBotService.isConnected();
         boolean running = TurboBotService.isRunning();
@@ -1532,9 +1560,15 @@ public class MainActivity extends Activity {
         card.addView(tvLicStatus);
         card.addView(tvLicInfo);
 
-        tvDevice = text("", 13, R.color.cyan, true);
-        tvDevice.setPadding(0, dp(8), 0, 0);
+        tvDevice = text("", 14, R.color.text, true);
+        tvDevice.setPadding(0, dp(8), 0, dp(4));
         tvDevice.setTextIsSelectable(true);
+        tvDevice.setOnClickListener(new View.OnClickListener() {        // v1.10.29 : un appui sur le code appareil le copie
+            @Override public void onClick(View v) {
+                copyText("TurboPR", license.deviceCode());
+                toast("Code appareil copié");
+            }
+        });
         card.addView(tvDevice);
 
         etToken = new EditText(this);

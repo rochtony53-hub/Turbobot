@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Alertes (arret du robot, plus de taches, mode test) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Ne pas deranger pendant le robot (evite les bannieres de notification dans les captures) : accorde par l'utilisateur -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!-- Android 11+ : permet de trouver/lancer le navigateur -->
     <queries>

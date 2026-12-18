@@ -250,3 +250,18 @@ Corrections :
 ## v1.10.26 (demandé, rien d'autre touché)
 - **« Commenter sur X »** : le bloc flottant est masqué dès le toucher de « Répondre » et reste masqué (toast « Voir le post », ouverture de ma réponse, capture d'écran) jusqu'au retour sur PR.SOCIAL ; il revient alors tout seul. Sécurité : jamais masqué plus de 2 minutes, pour que le bouton ARRÊT reste atteignable.
 - **Réseaux et types de tâches** : à la mise à jour, tout est recoché une seule fois (Instagram, TikTok, X, Facebook ; abonnement, J'aime, commentaire X). Ensuite vos décochages sont conservés comme avant.
+
+## v1.10.27 (demandé, rien d'autre touché)
+- **« Commenter sur X » : « Post non envoyé · Vous l'avez déjà dit »** = ma réponse existe déjà : le robot rouvre la publication X (une fois) et retrouve MA réponse (texte identique ; jamais une autre réponse de mon compte au texte différent), puis capture avec le bloc flottant masqué. Il mémorise le @compte X du robot pour reconnaître sa réponse parmi plusieurs.
+- **Haut de la page du site (PR.SOCIAL et TurboAbonnes)** : plus aucun appui sur les icônes du haut (solde « $0,13 », classement, aide, messages...) : refus dans `click`, `clickWeb` et `tap`. Les deux appuis « zone sombre » en haut de page (qui pouvaient toucher ces icônes ou le bloc flottant) sont remplacés par le bouton Retour.
+
+## v1.10.28
+- Le sélecteur de photos (galerie) n'est jamais traité comme « page du site » : son bouton « OK » en haut à droite reste touchable malgré l'interdiction des appuis en haut de la page du site (v1.10.27).
+
+## v1.10.29
+- **Ne pas déranger pendant le robot** (réglage « Outils », activé par défaut) : alarmes seules tant que le robot tourne, plus de bannières de notification dans les captures. N'agit qu'avec l'autorisation Android « Ne pas déranger » (demandée une fois) ; ne touche jamais un mode choisi par l'utilisateur ; rétabli à l'arrêt (et au prochain démarrage du service si arrêt brutal).
+- **Batterie** : le bouton indique l'état (« arrière-plan autorisé ✓ » ou « à faire »).
+- **Lisibilité** : textes plus clairs (blanc / gris clair), plus de voile « délavé » en bas des écrans défilants ; le **code appareil** est en blanc et se copie d'un appui (ou appui long pour sélectionner ; bouton « Copier mon code appareil » inchangé).
+
+## v1.10.30
+- **PR.SOCIAL : puces de réseau** (Tous / Instagram / TikTok / X, en haut de la liste) : si UN SEUL réseau est coché dans l'appli, le robot touche sa puce une fois (la liste ne montre que ce réseau). Avec plusieurs réseaux cochés il ne touche à rien (liste « Tous », comme avant) ; si une puce avait été touchée avant, il remet « Tous ». Puce reconnue par son texte uniquement ; 3 essais au plus par 10 min ; introuvable = aucune action.

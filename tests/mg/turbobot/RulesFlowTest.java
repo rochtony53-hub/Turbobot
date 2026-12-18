@@ -181,6 +181,11 @@ public class RulesFlowTest {
         // ---- v1.10.12 : Facebook sans bouton « Suivre » (menu ···) ----
         ck("Facebook : fenetre « Paramètres de suivi » (capture 13:01) reconnue", Rules.isFbOptionsSheet(n("Paramètres de suivi")) && Rules.isFbOptionsSheet(n("Par défaut")) && Rules.isFbOptionsSheet(n("Ne plus suivre")));
         ck("Facebook : un profil normal n'est pas une fenetre d'options", !Rules.isFbOptionsSheet(n("Suivi(e)")) && !Rules.isFbOptionsSheet(n("Suivre")) && !Rules.isFbOptionsSheet(n("Suggestions pour vous")) && !Rules.isFbOptionsSheet(n("Drynova")));
+        ck("Puces reseau PR.SOCIAL reconnues", Rules.prChipNet(n("Tous")).equals("tous") && Rules.prChipNet(n("Instagram 40")).equals("ig") && Rules.prChipNet(n("TikTok")).equals("tt")
+                && Rules.prChipNet(n("X 0")).equals("x") && Rules.prChipNet(n("X")).equals("x") && Rules.prChipNet(n("Instagram")).equals("ig"));
+        ck("Puces : jamais une tache ni un titre", Rules.prChipNet(n("Abonnement sur Instagram")).isEmpty() && Rules.prChipNet(n("@melissaflentzeris · places : 100")).isEmpty()
+                && Rules.prChipNet(n("Tous les réseaux")).isEmpty() && Rules.prChipNet(n("52 tâches sur 3 réseaux")).isEmpty() && Rules.prChipNet(n("J'aime sur X")).isEmpty()
+                && Rules.prChipNet(n("40")).isEmpty() && Rules.prChipNet(n("+22")).isEmpty() && Rules.prChipNet(n("Mes tâches")).isEmpty() && Rules.prChipNet(n("Tâches")).isEmpty());
         ck("Desabonnement interdit", Rules.isUnfollowText(n("Ne plus suivre")) && Rules.isUnfollowText(n("Unfollow @bob")) && Rules.isUnfollowText(n("Se désabonner")) && !Rules.isUnfollowText(n("Suivre")) && !Rules.isUnfollowText(n("Suivi(e)")));
         ck("Ouvrir avec : cocher d'abord « Se souvenir de mon choix »", Rules.isOpenWithRemember(n("Se souvenir de mon choix")) && !Rules.isOpenWithRemember(n("Toujours")) && !Rules.isOpenWithRemember(n("Facebook")));
         ck("Ouvrir avec : « Toujours » = bouton apres le choix", Rules.isOpenWithAlways(n("Toujours")) && Rules.isOpenWithAlways(n("Always")) && !Rules.isOpenWithAlways(n("Une seule fois")));

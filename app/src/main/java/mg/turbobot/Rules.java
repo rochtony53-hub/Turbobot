@@ -489,6 +489,26 @@ final class Rules {
     }
 
     /** « 1–10 sur 74 » : pied de liste avec les fleches de pagination. */
+    /**
+     * v1.10.30 : puce de reseau de la page Taches de PR.SOCIAL : « Tous » / « Instagram 40 » / « TikTok 12 » / « X 0 ».
+     * Retourne "tous", "ig", "tt", "x" ou "" (autre texte). Tres strict : un titre de tache (« Abonnement sur Instagram ») n'est jamais une puce.
+     */
+    static String prChipNet(String t) {
+        if (t == null || t.isEmpty() || t.length() > 26) return "";
+        if (t.contains("@") || t.contains(" sur ") || t.contains("place") || t.contains("tâche") || t.contains("tache") || t.contains("réseaux")
+                || t.contains("abonnement") || t.contains("aime") || t.contains("commenter") || t.contains("\u00b7")) return "";
+        String w = t.trim();
+        int sp = w.indexOf(' ');
+        String first = sp < 0 ? w : w.substring(0, sp);
+        String rest = sp < 0 ? "" : w.substring(sp + 1).trim();
+        if (!rest.isEmpty() && !rest.matches("[0-9 .,\u00a0+]*") && !(first.equals("x") && rest.startsWith("(twitter)"))) return "";
+        if (first.equals("tous")) return "tous";
+        if (first.equals("instagram")) return "ig";
+        if (first.equals("tiktok")) return "tt";
+        if (first.equals("x") || first.equals("twitter")) return "x";
+        return "";
+    }
+
     static boolean isPageInfo(String t) { return t.matches("\\d+\\s*[\u2013\u2014-]\\s*\\d+\\s+sur\\s+\\d+.*"); }
 
     static boolean isLogout(String t) {
