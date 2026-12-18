@@ -1543,7 +1543,16 @@ public class TurboBotService extends AccessibilityService {
         }
 
         // 4b. PR.SOCIAL : pas sur la page « Tâches » (Accueil, Mes tâches, Portefeuille...) : onglet « Tâches » de la barre du bas
-        if (!s.has(pr ? PR_HEAD : T_HEAD)) {
+        // v1.10.33 : la page est la liste des taches meme si « Tous les réseaux » n'est pas lisible (bandeau « Limite horaire », cartes 10 / 200, « ouvertes »...)
+        boolean headOk = s.has(pr ? PR_HEAD : T_HEAD) || (!pr && (s.has(T_LISTX) || (s.has(T_OPEN) && s.has(T_TODAY))));
+        if (!headOk && tabTries >= 6 && now >= tabGiveUpUntil) {
+            // 6 essais d'onglet / de rechargement sans reconnaitre la liste : on ne boucle plus sur l'onglet, on DEFILE la page pour y chercher des taches
+            tabGiveUpUntil = now + 90000L;
+            tabTries = 0;
+            log("Onglet Tâches : 6 essais sans reconnaître la liste : je la parcours quand même (défilement)");
+            pushEvent("Liste non reconnue : défilement");
+        }
+        if (!headOk && now >= tabGiveUpUntil) {
             if (webReady() && tabTries < 4) {
                 // v1.10.0 : en WebView on revient a la page Tâches par son adresse (plus fiable que l'onglet du bas)
                 if (now - lastTabAt > 6000) {
@@ -1617,18 +1626,20 @@ public class TurboBotService extends AccessibilityService {
         }
         if (scanDown) {
             scanDown = false;
-            scanUpLeft = 8;
+            scanUpLeft = 10;
             log("Liste parcourue (" + noRowTicks + " défilements) : aucune tâche connue");
         }
         if (clickNextPage(s)) { scanDown = true; noRowTicks = 0; return 1800; }
+        if (scanUpLeft > 0) {
+            // v1.10.33 : on REMONTE la liste (grands defilements) AVANT de passer par Portefeuille : bas, puis haut, puis autre onglet
+            scanUpLeft--;
+            setStatus("Aucune tâche connue : remontée de la liste (" + (scanUpLeft + 1) + ")…");
+            swipe(sc[0] * 0.5f, sc[1] * 0.26f, sc[0] * 0.5f, sc[1] * 0.80f);
+            return 700;
+        }
         {
             long hp = tabHop(s, now);
             if (hp > 0L) { scanDown = true; return hp; }
-        }
-        if (scanUpLeft > 0) {
-            scanUpLeft--;
-            swipe(sc[0] * 0.5f, sc[1] * 0.30f, sc[0] * 0.5f, sc[1] * 0.78f);
-            return 700;
         }
         scanDown = true;
         noRowTicks = 1;
@@ -1660,6 +1671,7 @@ public class TurboBotService extends AccessibilityService {
             noRowTicks = 0;
             idleTicks = 0;
             tabTries = 0;
+            tabGiveUpUntil = 0L;       // v1.10.33 : on est sur un autre onglet : le retour a « Tâches » reprend la main
             log("Aucune tâche : passage par l'onglet « " + Rules.clip(tab.raw, 16) + " » puis retour aux tâches");
             setStatus("Aucune tâche : j'ouvre « " + Rules.clip(tab.raw, 16) + " »…");
             clickWeb(tab);
@@ -3222,6 +3234,7 @@ public class TurboBotService extends AccessibilityService {
     private long xcHudHoldAt;
     private long hopUntil, lastHopAt;
     private boolean scanDown = true;
+    private long tabGiveUpUntil;         // v1.10.33 : « Tâches » non reconnue apres 6 essais : on parcourt la page quand meme jusqu'a cette heure
     private int scanUpLeft;
     private int hopIdx;
 
@@ -4859,6 +4872,9 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred IG_URL = new Pred() { public boolean ok(String t) { return t.contains("instagram.com"); } };
     private static final Pred LOGOUT = new Pred() { public boolean ok(String t) { return Rules.isLogout(t); } };
     private static final Pred T_HEAD = new Pred() { public boolean ok(String t) { return Rules.isTurboListHead(t); } };
+    private static final Pred T_LISTX = new Pred() { public boolean ok(String t) { return Rules.isTurboListExtra(t); } };
+    private static final Pred T_OPEN = new Pred() { public boolean ok(String t) { return t.length() <= 24 && t.endsWith("ouvertes"); } };
+    private static final Pred T_TODAY = new Pred() { public boolean ok(String t) { return t.length() <= 32 && t.endsWith("aujourd'hui"); } };
     private static final Pred PR_SHEET = new Pred() { public boolean ok(String t) { return Rules.isPrSheetText(t); } };
     private static final Pred MARK = new Pred() { public boolean ok(String t) { return Rules.isTurboMarker(t); } };
     private static final Pred PR_MARK = new Pred() { public boolean ok(String t) { return Rules.isPrMarker(t); } };

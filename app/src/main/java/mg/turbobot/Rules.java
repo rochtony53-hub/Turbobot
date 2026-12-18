@@ -503,6 +503,15 @@ final class Rules {
                 || t.startsWith("disponible maintenant") || t.equals("lier un compte");
     }
 
+    /**
+     * v1.10.33 : autres textes de la page « Tâches » de TurboAbonnes (bandeau « Limite horaire atteinte… », barre cadeau « Touche pour en profiter »,
+     * sous-titre « 14 tâches ») : le robot ne doit pas se croire hors de la liste quand « Tous les réseaux » n'est pas lisible.
+     */
+    static boolean isTurboListExtra(String t) {
+        return t.startsWith("limite horaire") || t.startsWith("touche pour en profiter") || t.matches("(·\\s*)?\\d+\\s+tâches?")
+                || t.startsWith("aucune tâche pour le moment");
+    }
+
     /** Boutons de relance : « Afficher d'autres tâches » / « Réessayer » (tâche deja faite, ou erreur) : on les touche toujours. */
     static boolean isRetryBtn(String t) {
         return t.equals("réessayer") || t.equals("reessayer") || t.equals("retry") || t.startsWith("afficher d'autres");

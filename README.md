@@ -271,6 +271,12 @@ Corrections :
 - TikTok : cible jamais ouverte (fil « Pour toi » 2 fois) : tâche annulée au lieu de vérifier.
 - **PR.SOCIAL : retour dans la PWA, jamais dans Chrome.** La PWA est retrouvée par son nom sans tenir compte de la ponctuation (« PR.SOCIAL », « PR Social », « PR.SOCIAL — Tâches »…) ; si elle est installée, elle est utilisée pour tous les retours (sauf si le navigateur a été choisi à la main dans l'appli), et le robot ne mémorise plus Chrome à sa place.
 
+## v1.10.33 (demandé, capture / preuve non touchées)
+- **TurboAbonnes : plus de boucle sur l'onglet « Tâches ».** Avec le bandeau « Limite horaire atteinte… » la liste n'était plus reconnue : le robot touchait « Tâches » sans fin (essai 15, 30…) sans jamais défiler. Maintenant : la page est reconnue aussi par ses autres éléments (bandeau « Limite horaire », « Touche pour en profiter », « N tâches », cartes « aujourd'hui » + « ouvertes »), et après 6 essais d'onglet sans reconnaître la liste, le robot la PARCOURT quand même (pendant 90 s), puis reprend l'ouverture de la page Tâches.
+- **Méthode quand il n'y a plus de tâche connue** : grand défilement vers le bas jusqu'au bout, puis REMONTÉE de la liste (10 grands défilements), puis un autre onglet (Portefeuille, Accueil, Profil…), retour à « Tâches » (la page est rechargée), puis nouveau défilement. Avant, le passage par Portefeuille se faisait avant la remontée.
+- **PR.SOCIAL** : même plafond de 6 essais d'onglet et même ordre (bas, haut, autre onglet, retour). Aucune autre règle modifiée.
+- Tests : RulesFlow 183/0 (6 nouveaux), Licence 73/0, ProductBinding 27/0, LicenseCodec 98/0.
+
 ## v1.10.32 (demandé, rien d'autre touché)
 - **Instagram : « Suivre » avant « S'abonner ».** Sur un profil de créateur, la ligne de boutons montre « Suivre » (bleu), « Envoyer un message » et « S'abonner » (gris : ABONNEMENT PAYANT). Le robot touchait parfois « S'abonner » (page « Abonnement à… », erreur Google Play « Code d'erreur : 4 »). Maintenant : si « Suivre » est sur la même ligne, « S'abonner » est ignoré ; sur un profil ordinaire sans « Suivre » (Instagram en français : « S'abonner » = suivre), le comportement est inchangé.
 - **Récupération** : si la page d'abonnement payant (ou son erreur) s'ouvre quand même : « OK » sur l'erreur, sinon Retour, retour au profil, « S'abonner » n'est plus jamais touché sur ce profil, puis « Suivre », puis retour vers PR.SOCIAL / TurboAbonnes. 6 essais de retour au plus, ensuite la tâche est annulée.

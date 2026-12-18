@@ -219,6 +219,13 @@ public class RulesFlowTest {
         ck("Page d'abonnement payant reconnue", Rules.isIgSubPage(n("Abonnement à ceia_tattoo")) && Rules.isIgSubPage(n("Contenu exclusif")) && Rules.isIgSubPage(n("Essai gratuit pendant 14 jours")));
         ck("Erreur Google Play reconnue", Rules.isIgSubError(n("Une erreur s'est produite")) && Rules.isIgSubError(n("Assurez-vous de votre connexion à Google Play et réessayez. Code d'erreur : 4")));
         ck("Profil ordinaire : pas pris pour une page d'abonnement", !Rules.isIgSubPage(n("Suivre")) && !Rules.isIgSubPage(n("Envoyer un message")) && !Rules.isIgSubPage(n("publications")) && !Rules.isIgSubError(n("Suivi(e) par aafiraafiifah")));
+        // v1.10.33 : page « Tâches » TurboAbonnes reconnue meme sans « Tous les réseaux »
+        ck("Bandeau « Limite horaire » = liste des tâches", Rules.isTurboListExtra(n("Limite horaire atteinte sur @dero.lyear pour les tâches « like » : la suite à partir de 11:23. Cela protège ton compte.")));
+        ck("Barre cadeau « Touche pour en profiter »", Rules.isTurboListExtra(n("50 abonnés : prêt … Touche pour en profiter")) == false && Rules.isTurboListExtra(n("Touche pour en profiter")));
+        ck("« 14 tâches » / « · 14 tâches » reconnus", Rules.isTurboListExtra(n("14 tâches")) && Rules.isTurboListExtra(n("· 14 tâches")) && Rules.isTurboListExtra(n("1 tâche")));
+        ck("« Aucune tâche pour le moment » reconnu", Rules.isTurboListExtra(n("Aucune tâche pour le moment")));
+        ck("Portefeuille / Mes tâches / Tâches ne sont PAS la liste", !Rules.isTurboListExtra(n("Portefeuille")) && !Rules.isTurboListExtra(n("Mes tâches")) && !Rules.isTurboListExtra(n("Tâches")) && !Rules.isTurboListExtra(n("Accueil")));
+        ck("En-tête de liste toujours reconnu", Rules.isTurboListHead(n("Tous les réseaux · 14 tâches")) && Rules.isTurboListHead(n("Tous les types")) && Rules.isTurboListHead(n("Meilleure récompense")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }
