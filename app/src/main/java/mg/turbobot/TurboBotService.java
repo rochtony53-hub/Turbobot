@@ -477,6 +477,8 @@ public class TurboBotService extends AccessibilityService {
         ttBack = false;
         ttRelinks = 0;
         ttClickAt = 0L;
+        igClickAt = 0L;
+        ttFollowRetry = 0;
         ttMsgSince = 0L;
         fbFavTries = 0;
         fbSheetBacks = 0;
@@ -655,7 +657,8 @@ public class TurboBotService extends AccessibilityService {
             boolean sameSite = pr ? hasP : hasT;
             boolean otherSite = pr ? hasT : hasP;
             boolean hostOk = pkg.equals(siteHost()) || hostKindOk(pkg);
-            if (!tabSw && sameSite && !otherSite && !pkg.equals(siteHost()) && hostOk && autoPkgOk(pkg)) {
+            if (!tabSw && sameSite && !otherSite && !pkg.equals(siteHost()) && hostOk && autoPkgOk(pkg)
+                    && !(pr && !prefs.browserManual() && Rules.isKnownBrowser(pkg) && !pwaPkgCached().isEmpty())) {
                 prefs.setBrowserPkg(pkg);
                 log("Application du site mémorisée : " + pkg);
             }
@@ -2583,6 +2586,8 @@ public class TurboBotService extends AccessibilityService {
     private long ttMsgSince;               // v1.10.3 : TikTok « Message » vu depuis
     private int ttRelinks;
     private long ttClickAt;
+    private long igClickAt;            // v1.10.31 : instant du dernier appui Suivre / J'aime Instagram
+    private int ttFollowRetry;
 
     private void doubleTapForce(float x, float y) {
         try {
@@ -2720,8 +2725,9 @@ public class TurboBotService extends AccessibilityService {
                 log("TikTok : fil « Pour toi » au lieu de la cible : retour, le lien sera rouvert une seule fois");
                 return goBack();
             }
-            followDone = true;
-            log("TikTok : la cible ne s'ouvre pas (2e fois) : la vérification décidera");
+            abortTask = true;
+            log("TikTok : la cible ne s'ouvre pas (2e fois) : tâche annulée (pas de vérification)");
+            pushEvent("TikTok : cible introuvable, tâche annulée");
             return goBack();
         }
         if (age > 45000L) {
@@ -2732,7 +2738,31 @@ public class TurboBotService extends AccessibilityService {
         if (age >= 9000L) logSample("tiktok", s);
         if (followClicked) {
             // Une seule action. On laisse 1,5 a 2,5 s a TikTok pour l'afficher, puis retour (la vérification du site décide).
-            boolean done = curKind == 2 ? ttLikeSettled(now) : (s.has(FOLLOWED) || now - ttClickAt > 2500L);
+            boolean done;
+            if (curKind == 2) done = ttLikeSettled(now);
+            else {
+                // v1.10.31 : le suivi doit se VOIR (« Abonné(e) » ou « Message ») ; si « Suivre » est toujours la apres 7 s : un nouvel appui, puis tâche annulée
+                done = s.has(FOLLOWED);
+                if (!done) {
+                    boolean fol2 = false, msg2 = false;
+                    for (Item x : s.items) {
+                        if (x.r.top <= 0) continue;
+                        if (Rules.isTtFollowBtn(x.t) && x.r.width() >= sc[0] * 0.2f) fol2 = true;
+                        if (Rules.isTtMessageBtn(x.t) && x.r.centerY() < sc[1] * 0.75f && x.r.width() >= sc[0] * 0.12f) msg2 = true;
+                    }
+                    if (msg2 && !fol2) done = true;
+                    else if (now - ttClickAt > 7000L) {
+                        if (fol2) {
+                            if (ttFollowRetry < 1) { ttFollowRetry++; followClicked = false; log("TikTok : Suivre sans effet après 7 s, nouvel appui"); return 400; }
+                            abortTask = true;
+                            log("TikTok : Suivre sans effet après 2 essais : tâche annulée (pas de vérification)");
+                            pushEvent("TikTok : suivre sans effet, annulé");
+                            return 400;
+                        }
+                        done = true;   // plus de bouton Suivre visible : la vérification du site décide
+                    }
+                }
+            }
             if (done) {
                 followDone = true;
                 setPhase(3);
@@ -3398,7 +3428,7 @@ public class TurboBotService extends AccessibilityService {
             if (followClicked && now - ttClickAt < 6000L) { setStatus("Facebook : j'attends le résultat…"); return 400; }
             if (followClicked) {
                 followRetries++;
-                if (followRetries >= 3) { followDone = true; log("Facebook : pas de changement visible, la vérification décidera"); return 400; }
+                if (followRetries >= 3) { abortTask = true; log("Facebook : Suivre sans effet après 3 essais : tâche annulée (pas de vérification)"); pushEvent("Facebook : suivre sans effet, annulé"); return 400; }
             }
             if (age < 2000L || !igStable(f)) { setStatus("Facebook : j'attends que le profil arrête de bouger…"); return 250; }
             click(f);
@@ -3517,6 +3547,7 @@ public class TurboBotService extends AccessibilityService {
                 log("« Examinez ce compte » : Suivre");
                 click(f);
                 followClicked = true;
+                igClickAt = nowIg;
                 setStatus("Instagram : Suivre (fenêtre « Examinez ce compte »)");
                 return 600;
             }
@@ -3526,13 +3557,21 @@ public class TurboBotService extends AccessibilityService {
             if (igAge < 1500L || !igStable(f)) { setStatus("Instagram : j'attends que le profil arrête de bouger…"); return 250; }
             click(f);
             followClicked = true;
+            igClickAt = nowIg;
             setStatus("Instagram : Suivre" + (pr && !taskHandle.isEmpty() ? " @" + taskHandle : ""));
             return 700 + rnd.nextInt(400);
         }
         if (f != null && followClicked) {
+            // v1.10.31 : on laisse 6 s a Instagram pour afficher « Abonné(e) » ; JAMAIS de « Vérifier » si le bouton Suivre est toujours la
+            if (nowIg - igClickAt < 6000L) { setStatus("Instagram : j'attends que le suivi s'affiche…"); return 400; }
             followRetries++;
-            if (followRetries < 3) followClicked = false;
-            else { followDone = true; log("Suivre : pas de changement visible, retour à Turbo (la vérification décidera)"); }
+            if (followRetries < 2) { followClicked = false; log("Suivre : sans effet après 6 s, nouvel appui"); }
+            else {
+                logSample("instagram", s);
+                abortTask = true;
+                log("Suivre : sans effet après 2 essais : tâche annulée (pas de vérification)");
+                pushEvent("Suivre sans effet : tâche annulée");
+            }
             return 700;
         }
         if (igAge >= 8000) logSample("instagram", s);
@@ -3594,13 +3633,20 @@ public class TurboBotService extends AccessibilityService {
             if ((SystemClock.uptimeMillis() - igSince) < 1500L || !igStable(h)) { setStatus("Instagram : j'attends que la publication arrête de bouger…"); return 250; }
             click(h);
             followClicked = true;
+            igClickAt = SystemClock.uptimeMillis();
             setStatus("Instagram : J'aime");
             return 700 + rnd.nextInt(400);
         }
         if (h != null && followClicked) {
+            // v1.10.31 : on laisse 4,5 s au coeur pour se remplir ; JAMAIS de « Vérifier » si le coeur est toujours vide
+            if (SystemClock.uptimeMillis() - igClickAt < 4500L) { setStatus("Instagram : j'attends que le J'aime s'affiche…"); return 400; }
             followRetries++;
-            if (followRetries < 3) followClicked = false;
-            else { followDone = true; log("J'aime : pas de changement visible, retour à Turbo (la vérification décidera)"); }
+            if (followRetries < 2) { followClicked = false; log("J'aime : sans effet après 4,5 s, nouvel appui"); }
+            else {
+                abortTask = true;
+                log("J'aime : sans effet après 2 essais : tâche annulée (pas de vérification)");
+                pushEvent("J'aime sans effet : tâche annulée");
+            }
             return 700;
         }
         if ((SystemClock.uptimeMillis() - igSince) >= 8000) logSample("instagram", s);
@@ -4160,7 +4206,16 @@ public class TurboBotService extends AccessibilityService {
     private boolean webReady() { return webOn() && TurboWebActivity.isResumed(); }
 
     /** Paquet qui heberge le site : TurboPR lui-meme en mode WebView, sinon le navigateur choisi. */
-    private String siteHost() { return webOn() ? getPackageName() : prefs.browserPkg(); }
+    private String siteHost() {
+        if (webOn()) return getPackageName();
+        String b = prefs.browserPkg();
+        if (pr && !prefs.browserManual() && Rules.isKnownBrowser(b)) {
+            // v1.10.31 : PR.SOCIAL : si la PWA est installee, le retour se fait TOUJOURS dans la PWA (jamais dans Chrome)
+            String w = pwaPkgCached();
+            if (!w.isEmpty()) { prefs.setBrowserPkg(w); return w; }
+        }
+        return b;
+    }
 
     private Intent siteLaunchIntent(String bp) {
         if (webOn()) {
@@ -4297,12 +4352,28 @@ public class TurboBotService extends AccessibilityService {
     private String findPwaPkg() {
         try {
             Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            String webApk = "";
             for (android.content.pm.ResolveInfo ri : getPackageManager().queryIntentActivities(q, 0)) {
                 CharSequence lb = ri.loadLabel(getPackageManager());
-                if (lb != null && lb.toString().toLowerCase(java.util.Locale.ROOT).contains("pr.social")) return ri.activityInfo.packageName;
+                if (lb == null) continue;
+                // v1.10.31 : nom compare sans ponctuation ni espaces (« PR.SOCIAL », « PR Social », « PR.SOCIAL — Tâches »…)
+                String n = lb.toString().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+                if (n.contains("prsocial")) return ri.activityInfo.packageName;
+                if (n.equals("pr") && ri.activityInfo.packageName.startsWith("org.chromium.webapk")) webApk = ri.activityInfo.packageName;
             }
+            return webApk;
         } catch (Throwable ignored) { }
         return "";
+    }
+
+    private String pwaCache = "";
+    private long pwaCacheAt;
+
+    /** v1.10.31 : PWA PR.SOCIAL installee (recherche mise en cache 30 s). */
+    private String pwaPkgCached() {
+        long n = SystemClock.uptimeMillis();
+        if (pwaCacheAt == 0L || n - pwaCacheAt > 30000L) { pwaCacheAt = n; pwaCache = findPwaPkg(); }
+        return pwaCache;
     }
 
     /** On n'est pas sur le site choisi : PR.SOCIAL -> on relance la PWA ; TurboAbonnes -> on cherche son onglet dans Chrome. */

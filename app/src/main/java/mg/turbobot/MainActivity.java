@@ -1314,9 +1314,9 @@ public class MainActivity extends Activity {
 
     /** PR.SOCIAL : une appli installee depuis le site (PWA) s'appelle « PR.SOCIAL » dans la liste des applications. */
     private String findSiteApp() {
-        String key = prefs.isPr() ? "pr.social" : "turboabonnes";
+        String key = prefs.isPr() ? "prsocial" : "turboabonnes";
         for (AppItem a : launcherApps()) {
-            if (a.label.toLowerCase(Locale.ROOT).contains(key)) return a.pkg;
+            if (a.label.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "").contains(key)) return a.pkg;
         }
         return null;
     }

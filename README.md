@@ -265,3 +265,8 @@ Corrections :
 
 ## v1.10.30
 - **PR.SOCIAL : puces de réseau** (Tous / Instagram / TikTok / X, en haut de la liste) : si UN SEUL réseau est coché dans l'appli, le robot touche sa puce une fois (la liste ne montre que ce réseau). Avec plusieurs réseaux cochés il ne touche à rien (liste « Tous », comme avant) ; si une puce avait été touchée avant, il remet « Tous ». Puce reconnue par son texte uniquement ; 3 essais au plus par 10 min ; introuvable = aucune action.
+
+## v1.10.31 (demandé, rien d'autre touché)
+- **« Vérifier » seulement si le suivi / le J'aime est vraiment fait.** Avant : après quelques appuis sans changement visible (Instagram ~3 s, TikTok 2,5 s, Facebook), le robot revenait vérifier et la tâche était refusée. Maintenant : Instagram attend 6 s (Suivre) ou 4,5 s (J'aime) après chaque appui, 2 appuis au plus ; TikTok attend 7 s (« Abonné(e) » ou « Message » doit apparaître), 2 appuis au plus ; Facebook : 3 essais. Si « Suivre » / le cœur est toujours là, la tâche est **annulée** (« Annuler la tâche »), sans vérification. Si le bouton a disparu (état inconnu), le site décide comme avant.
+- TikTok : cible jamais ouverte (fil « Pour toi » 2 fois) : tâche annulée au lieu de vérifier.
+- **PR.SOCIAL : retour dans la PWA, jamais dans Chrome.** La PWA est retrouvée par son nom sans tenir compte de la ponctuation (« PR.SOCIAL », « PR Social », « PR.SOCIAL — Tâches »…) ; si elle est installée, elle est utilisée pour tous les retours (sauf si le navigateur a été choisi à la main dans l'appli), et le robot ne mémorise plus Chrome à sa place.
