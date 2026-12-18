@@ -390,6 +390,26 @@ final class Rules {
                 || t.equals("подписаться") || t.equals("takip et") || t.equals("ikuti");
     }
 
+    /**
+     * v1.10.32 : « S'abonner » seul = soit le vrai bouton Suivre d'un profil ordinaire (Instagram en francais), soit l'ABONNEMENT PAYANT d'un createur
+     * (profil avec « Suivre » + « Envoyer un message » + « S'abonner »). Quand « Suivre » est sur la meme ligne, c'est lui qu'on touche.
+     */
+    static boolean isSubscribeWord(String t) { return t.equals("s'abonner") || t.equals("s\u2019abonner"); }
+
+    /** Page / fenetre d'ABONNEMENT PAYANT d'Instagram (ouverte par erreur par « S'abonner ») : « Abonnement à X », « Essai gratuit pendant 14 jours »... */
+    static boolean isIgSubPage(String t) {
+        return t.startsWith("abonnement à ") || t.startsWith("abonnement a ") || t.contains("essai gratuit pendant") || t.equals("contenu exclusif")
+                || t.startsWith("avantages d'abonn") || t.startsWith("avantages d\u2019abonn") || t.startsWith("canal social pour abonn") || t.startsWith("canal de diffusion pour abonn")
+                || t.startsWith("badge d'abonn") || t.contains("réclamant un essai gratuit") || t.contains("reclamant un essai gratuit")
+                || t.startsWith("subscribe to ") || t.contains("free trial for") || t.equals("exclusive content") || t.startsWith("subscriber benefits");
+    }
+
+    /** Fenetre d'erreur de Google Play / abonnement (« Une erreur s'est produite … Code d'erreur : 4 »). */
+    static boolean isIgSubError(String t) {
+        return t.startsWith("une erreur s'est produite") || t.startsWith("une erreur s\u2019est produite") || t.contains("connexion à google play") || t.contains("connexion a google play")
+                || t.startsWith("code d'erreur") || t.startsWith("something went wrong") || t.contains("google play");
+    }
+
     /** Etat "deja suivi" ou "demande envoyee" sur le profil Instagram. */
     static boolean isFollowedText(String t) {
         return t.equals("suivi(e)") || t.equals("suivi") || t.equals("abonné(e)") || t.equals("abonné")

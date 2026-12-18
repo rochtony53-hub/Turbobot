@@ -131,6 +131,9 @@ public class TurboBotService extends AccessibilityService {
     private boolean igVisited;       // Instagram reellement ouvert depuis « Commencer »
     private boolean followDone;      // Suivre effectue (ou deja suivi) : il faut verifier
     private boolean followClicked;
+    private boolean igSubTrap;       // v1.10.32 : « S'abonner » (abonnement payant) a ete ouvert par erreur sur ce profil : on ne le retouche plus
+    private int igSubBacks;
+    private long igSubAt;
     private boolean failedLink;      // lien/profil inutilisable : declarer "le lien ne marche pas"
     private boolean waitingIg;
     private long linkAt;
@@ -505,6 +508,7 @@ public class TurboBotService extends AccessibilityService {
         igVisited = false;
         taskStarted = false;
         followClicked = false;
+        igSubTrap = false; igSubBacks = 0;
         failedLink = false;
         waitingIg = false;
         linkAt = 0L;
@@ -1757,6 +1761,7 @@ public class TurboBotService extends AccessibilityService {
         igVisited = false;
         taskStarted = false;
         followClicked = false;
+        igSubTrap = false; igSubBacks = 0;
         if (shotPhase != 0 || pickHidden || xcHudHold) { pickHidden = false; xcHudHold = false; setOverlayHidden(false); }
         ttColorReset();
         shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0; shotFails = 0; staleTries = 0; cmPasteTried = false; cmPasteChecked = false; cmSendPhase = 0;
@@ -3523,10 +3528,17 @@ public class TurboBotService extends AccessibilityService {
         if (curKind == 2) return stepInstagramLike(s);
         if (curKind == 3) return stepInstagramComment(s);
 
+        // v1.10.32 : page / fenetre d'ABONNEMENT PAYANT ouverte par erreur (« S'abonner ») : OK, retour au profil, puis « Suivre »
+        long subWait = igSubscribeRecovery(s, nowIg);
+        if (subWait > 0) return subWait;
         Item f = null;
         boolean examine = s.has(EXAMINE);
         for (Item x : s.items) {
             if (!Rules.isFollowBtn(x.t) || x.r.top <= 0) continue;
+            if (Rules.isSubscribeWord(x.t) && !examine) {
+                if (igSubTrap) continue;                                       // deja piege une fois : jamais plus « S'abonner » sur ce profil
+                if (suivreOnSameRow(s, x)) continue;                           // « Suivre » est sur la meme ligne : c'est lui le vrai bouton
+            }
             if (examine) { if (f == null || x.r.top > f.r.top) f = x; }      // fenetre « Examinez ce compte » : le gros bouton Suivre du BAS (jamais « Annuler »)
             else if (f == null || x.r.top < f.r.top) f = x;
         }
@@ -3580,6 +3592,58 @@ public class TurboBotService extends AccessibilityService {
             log("Profil Instagram illisible après 30 s : tâche annulée");
         }
         return 800;
+    }
+
+    /** Un bouton « Suivre » (ou equivalent, jamais « S'abonner ») est sur la meme ligne que ce « S'abonner » : profil de createur (abonnement payant a cote). */
+    private boolean suivreOnSameRow(Screen s, Item sub) {
+        for (Item y : s.items) {
+            if (y == sub || y.t.isEmpty() || y.r.top <= 0) continue;
+            if (!Rules.isFollowBtn(y.t) || Rules.isSubscribeWord(y.t)) continue;
+            if (Math.abs(y.r.centerY() - sub.r.centerY()) <= Math.max(70, sub.r.height())) return true;
+        }
+        return false;
+    }
+
+    /**
+     * v1.10.32 : « S'abonner » a ouvert l'abonnement PAYANT (page « Abonnement à… », « Essai gratuit pendant 14 jours », erreur Google Play « Code d'erreur : 4 »).
+     * Decision : « OK » sur l'erreur, sinon Retour ; on revient au profil, on note le piege (plus jamais « S'abonner ») et on touche « Suivre ».
+     * Retourne un delai (> 0) si une action a ete faite ou si on attend, 0 si l'ecran n'est pas cette page.
+     */
+    private long igSubscribeRecovery(Screen s, long nowIg) {
+        boolean err = false, sub = false;
+        int subN = 0;
+        Item ok = null;
+        for (Item x : s.items) {
+            if (x.t.isEmpty()) continue;
+            if (Rules.isIgSubError(x.t)) err = true;
+            if (Rules.isIgSubPage(x.t) && ++subN >= 2) sub = true;        // 2 textes au moins : une bio qui dit « contenu exclusif » ne suffit pas
+            if ((x.t.equals("ok") || x.t.equals("d'accord")) && x.r.top > 0 && ok == null) ok = x;
+        }
+        if (!sub && !(err && ok != null)) return 0L;
+        if (!igSubTrap) {
+            igSubTrap = true;
+            followClicked = false;
+            followRetries = 0;
+            log("Abonnement payant ouvert par erreur (« S'abonner ») : retour au profil puis « Suivre »");
+            pushEvent("Abonnement payant ouvert : retour, puis Suivre");
+        }
+        if (nowIg - igSubAt < 900L) return 300;
+        igSubAt = nowIg;
+        igSubBacks++;
+        if (igSubBacks > 6) {
+            abortTask = true;
+            log("Abonnement payant : impossible de revenir au profil après 6 essais, tâche annulée");
+            return 600;
+        }
+        if (err && ok != null) {
+            setStatus("Instagram : erreur d'abonnement, « OK »");
+            click(ok);
+            return 900;
+        }
+        setStatus("Instagram : page d'abonnement, retour au profil");
+        performGlobalAction(GLOBAL_ACTION_BACK);
+        markAct(1500);
+        return 1000;
     }
 
     /**

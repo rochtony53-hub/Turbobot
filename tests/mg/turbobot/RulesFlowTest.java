@@ -213,6 +213,12 @@ public class RulesFlowTest {
         ck("« Annuler cette tâche ? » (titre de confirmation) n'est pas un bouton", !Rules.isCancelTask(n("Annuler cette tâche ?")));
         ck("Confirmation : Oui, annuler / Oui, l'annuler ; Garder la tâche", Rules.isConfirmCancel(n("Oui, annuler")) && Rules.isConfirmCancel(n("Oui, l'annuler")) && Rules.isKeep(n("Garder la tâche")));
         ck("Quitter / Quitté / Fermer ne sont jamais des boutons d'annulation", !Rules.isCancelTask(n("Quitter")) && !Rules.isCancelTask(n("Quitté")) && !Rules.isConfirmCancel(n("Quitter")));
+        // ---- v1.10.32 : Instagram « Suivre » avant « S'abonner » (abonnement payant) ----
+        ck("« S'abonner » reconnu comme mot d'abonnement ; « Suivre » non", Rules.isSubscribeWord(n("S'abonner")) && Rules.isSubscribeWord(n("S\u2019abonner")) && !Rules.isSubscribeWord(n("Suivre")));
+        ck("S'abonner et Suivre restent des boutons de suivi (profil ordinaire)", Rules.isFollowBtn(n("S'abonner")) && Rules.isFollowBtn(n("Suivre")));
+        ck("Page d'abonnement payant reconnue", Rules.isIgSubPage(n("Abonnement à ceia_tattoo")) && Rules.isIgSubPage(n("Contenu exclusif")) && Rules.isIgSubPage(n("Essai gratuit pendant 14 jours")));
+        ck("Erreur Google Play reconnue", Rules.isIgSubError(n("Une erreur s'est produite")) && Rules.isIgSubError(n("Assurez-vous de votre connexion à Google Play et réessayez. Code d'erreur : 4")));
+        ck("Profil ordinaire : pas pris pour une page d'abonnement", !Rules.isIgSubPage(n("Suivre")) && !Rules.isIgSubPage(n("Envoyer un message")) && !Rules.isIgSubPage(n("publications")) && !Rules.isIgSubError(n("Suivi(e) par aafiraafiifah")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

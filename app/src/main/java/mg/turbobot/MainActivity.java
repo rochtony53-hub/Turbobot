@@ -1570,6 +1570,13 @@ public class MainActivity extends Activity {
             }
         });
         card.addView(tvDevice);
+        // v1.10.32 : le bouton « Copier » est juste sous le code appareil (il etait tout en bas de la carte)
+        card.addView(ghostButton("Copier mon code appareil", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                copyText("TurboPR", license.deviceCode());
+                toast("Code appareil copié");
+            }
+        }));
 
         etToken = new EditText(this);
         etToken.setHint("Collez votre jeton ici");
@@ -1606,12 +1613,6 @@ public class MainActivity extends Activity {
         num.setGravity(Gravity.CENTER);
         num.setPadding(0, dp(2), 0, 0);
         card.addView(num);
-        card.addView(ghostButton("Copier mon code appareil", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                copyText("TurboPR", license.deviceCode());
-                toast("Code appareil copié");
-            }
-        }));
         return card;
     }
 
