@@ -175,6 +175,9 @@ final class Prefs {
     // ---- Panneau flottant (mouvement du robot) ----
     boolean hud() { return sp.getBoolean("hud", true); }
     void setHud(boolean v) { sp.edit().putBoolean("hud", v).apply(); }
+    /** v1.10.34 : le panneau flottant est un petit carre par defaut ; « AFFICHER » l'agrandit (choix memorise). */
+    boolean hudBig() { return sp.getBoolean("hud_big", false); }
+    void setHudBig(boolean v) { sp.edit().putBoolean("hud_big", v).apply(); }
     boolean cursor() { return sp.getBoolean("cursor", true); }
     void setCursor(boolean v) { sp.edit().putBoolean("cursor", v).apply(); }
     int dockX() { return sp.getInt("dock_x", -1); }

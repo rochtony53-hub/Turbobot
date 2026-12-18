@@ -101,6 +101,12 @@ public class TurboBotService extends AccessibilityService {
     private View stopBtn;
     private WindowManager.LayoutParams stopLp;
     private View hudPanel;
+    // v1.10.34 : petit carre (action en cours + pause + AFFICHER) ; le grand panneau (hudPanel) s'ouvre avec « AFFICHER »
+    private View hudCompact;
+    private ImageView hudCPauseIv;
+    private TextView hudCPhase, hudCCount;
+    private int hudCState = -2;
+    private static final int HUD_SQ = 108;    // cote du carre (dp)
     private TextView hudMode, hudCount, hudMsg, hudMsg2;
     private final TextView[] hudSteps = new TextView[5];
     private int hudAccent;
@@ -499,6 +505,7 @@ public class TurboBotService extends AccessibilityService {
         ttColorReset();
         unknownLogged = false;
         shotFails = 0; staleTries = 0;
+        prNoCap = false;
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
         pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false; xcCopied = false; xcCopyTries = 0; xcReadTries = 0; proofScrolls = 0;
         cmPasteTried = false; cmPasteChecked = false; xcMineClicked = false; cmSendPhase = 0; xLikeRetries = 0; xLikeBtnText = ""; xcViewAt = 0L; xcDupSeen = false; xcReopened = false;
@@ -1012,7 +1019,12 @@ public class TurboBotService extends AccessibilityService {
         }
 
         // 1c. Preuve par capture d'ecran (« Ajouter une capture » / « Envoyer pour verification »), TurboAbonnes et PR.SOCIAL
-        if (s.first(START) == null) {
+        // v1.10.34 : si la fiche PR.SOCIAL dit « Aucune capture d'écran n'est nécessaire », on ne passe JAMAIS par la preuve (ni capture, ni « Envoyer pour vérification »)
+        if (pr) {
+            if (s.first(START) != null) prNoCap = s.has(PR_NOCAP);        // fiche pas encore commencee : le texte dit si une capture est requise
+            else if (s.has(PR_NOCAP)) { if (!prNoCap) log("PR.SOCIAL : « Aucune capture d'écran n'est nécessaire » : pas de preuve par capture"); prNoCap = true; }
+        }
+        if (s.first(START) == null && !(pr && prNoCap)) {
             Item pAdd = bestProofAdd(s), pSend = s.first(PROOF_SEND), pAtt = s.first(PROOF_ATT);
             if (pAtt == null && pSend != null) {
                 // PR.SOCIAL : capture jointe = « Screenshot_... / 532 Ko / Changer » + « Envoyer pour vérification »
@@ -1456,7 +1468,7 @@ public class TurboBotService extends AccessibilityService {
             prRefresh();
             return 2500;
         }
-        if (pr && best == null && s.has(PR_HEAD) && !s.has(NOTASKS) && now - lastRefreshAt > 9000 && idleTicks >= 2) {
+        if (pr && best == null && (s.has(PR_HEAD) || s.has(PR_PAGEINFO)) && !s.has(NOTASKS) && now - lastRefreshAt > 9000 && idleTicks >= 2) {
             lastRefreshAt = now;
             log("Aucune tâche utilisable visible : actualisation");
             prRefresh();
@@ -1544,11 +1556,13 @@ public class TurboBotService extends AccessibilityService {
 
         // 4b. PR.SOCIAL : pas sur la page « Tâches » (Accueil, Mes tâches, Portefeuille...) : onglet « Tâches » de la barre du bas
         // v1.10.33 : la page est la liste des taches meme si « Tous les réseaux » n'est pas lisible (bandeau « Limite horaire », cartes 10 / 200, « ouvertes »...)
-        boolean headOk = s.has(pr ? PR_HEAD : T_HEAD) || (!pr && (s.has(T_LISTX) || (s.has(T_OPEN) && s.has(T_TODAY))));
-        if (!headOk && tabTries >= 6 && now >= tabGiveUpUntil) {
+        // v1.10.34 : PR.SOCIAL : l'entete (« Instagram 65 tâches · », Type / Tri) peut etre defilee hors de l'ecran : « 1–10 sur 65 » (pied de la liste) prouve que c'est la liste
+        boolean headOk = s.has(pr ? PR_HEAD : T_HEAD) || (pr ? s.has(PR_PAGEINFO) : (s.has(T_LISTX) || (s.has(T_OPEN) && s.has(T_TODAY))));
+        if (!headOk && (tabTries >= 6 || noTabTicks >= 12) && now >= tabGiveUpUntil) {
             // 6 essais d'onglet / de rechargement sans reconnaitre la liste : on ne boucle plus sur l'onglet, on DEFILE la page pour y chercher des taches
             tabGiveUpUntil = now + 90000L;
             tabTries = 0;
+            noTabTicks = 0;
             log("Onglet Tâches : 6 essais sans reconnaître la liste : je la parcours quand même (défilement)");
             pushEvent("Liste non reconnue : défilement");
         }
@@ -3234,6 +3248,7 @@ public class TurboBotService extends AccessibilityService {
     private long xcHudHoldAt;
     private long hopUntil, lastHopAt;
     private boolean scanDown = true;
+    private boolean prNoCap;        // v1.10.34 : la fiche PR.SOCIAL dit « Aucune capture d'écran n'est nécessaire » : jamais de preuve par capture
     private long tabGiveUpUntil;         // v1.10.33 : « Tâches » non reconnue apres 6 essais : on parcourt la page quand meme jusqu'a cette heure
     private int scanUpLeft;
     private int hopIdx;
@@ -4879,6 +4894,8 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred MARK = new Pred() { public boolean ok(String t) { return Rules.isTurboMarker(t); } };
     private static final Pred PR_MARK = new Pred() { public boolean ok(String t) { return Rules.isPrMarker(t); } };
     private static final Pred PR_HEAD = new Pred() { public boolean ok(String t) { return Rules.isPrListHead(t); } };
+    private static final Pred PR_PAGEINFO = new Pred() { public boolean ok(String t) { return Rules.isPageInfo(t); } };
+    private static final Pred PR_NOCAP = new Pred() { public boolean ok(String t) { return Rules.isNoCaptureNeeded(t); } };
     private static final Pred PR_BANNER = new Pred() { public boolean ok(String t) { return Rules.isPrRunningBanner(t); } };
     private static final Pred CONTINUE = new Pred() { public boolean ok(String t) { return Rules.isContinue(t); } };
     private static final Pred BLOCKED = new Pred() { public boolean ok(String t) { return Rules.isActionBlocked(t); } };
@@ -5444,9 +5461,16 @@ public class TurboBotService extends AccessibilityService {
                     View box = buildHudBox();
                     dock.addView(box, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
                     hudPanel = box;
+                    View cbox = buildHudCompact();
+                    dock.addView(cbox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                    hudCompact = cbox;
+                    boolean bigNow = prefs.hudBig();
+                    box.setVisibility(bigNow ? View.VISIBLE : View.GONE);
+                    cbox.setVisibility(bigNow ? View.GONE : View.VISIBLE);
                     withHud = true;
                 } catch (Throwable t) {
                     hudPanel = null;
+                    hudCompact = null;
                     ctlViews.clear();
                     ctlActs.clear();
                     log("Panneau de mouvement indisponible : " + t.getMessage());
@@ -5469,8 +5493,9 @@ public class TurboBotService extends AccessibilityService {
             }
 
             int sw = screen()[0];
+            final boolean hudBigNow = withHud && prefs.hudBig();
             final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    withHud ? Math.min(sw - dp(12), dp(470)) : WindowManager.LayoutParams.WRAP_CONTENT,
+                    withHud ? (hudBigNow ? Math.min(sw - dp(12), dp(470)) : dp(HUD_SQ)) : WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -5479,7 +5504,7 @@ public class TurboBotService extends AccessibilityService {
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.START;
             int dw = withHud ? lp.width : dp(48);
-            lp.x = (sw - dw) / 2;
+            lp.x = (withHud && !hudBigNow) ? sw - dw - dp(6) : (sw - dw) / 2;     // carre : coin haut droit ; grand panneau : centre
             lp.y = dp(4);
             if (prefs.dockX() >= 0 && prefs.dockY() >= 0) {
                 lp.x = Math.max(0, Math.min(prefs.dockX(), sw - dw));
@@ -5502,7 +5527,7 @@ public class TurboBotService extends AccessibilityService {
                     int pad = dp(5);
                     for (int i = 0; i < ctlViews.size(); i++) {
                         View c = ctlViews.get(i);
-                        if (c.getVisibility() != View.VISIBLE) continue;
+                        if (c.getVisibility() != View.VISIBLE || !c.isShown() || c.getWidth() <= 0) continue;     // v1.10.34 : un bouton du panneau replie ne doit jamais repondre
                         c.getLocationOnScreen(l);
                         if (rx >= l[0] - pad && rx <= l[0] + c.getWidth() + pad && ry >= l[1] - pad && ry <= l[1] + c.getHeight() + pad) return i;
                     }
@@ -5549,6 +5574,7 @@ public class TurboBotService extends AccessibilityService {
         } catch (Throwable t) {
             stopBtn = null;
             hudPanel = null;
+            hudCompact = null;
             log("Bloc flottant indisponible : " + t.getMessage());
         }
         hudRefresh(true);
@@ -5704,10 +5730,98 @@ public class TurboBotService extends AccessibilityService {
         gold(hudMsg);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         mlp.topMargin = dp(3);
-        box.addView(hudMsg, mlp);
+        // v1.10.34 : « RÉDUIRE » rend le panneau au petit carre
+        LinearLayout msgRow = new LinearLayout(this);
+        msgRow.setOrientation(LinearLayout.HORIZONTAL);
+        msgRow.setGravity(Gravity.CENTER_VERTICAL);
+        msgRow.addView(hudMsg, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView shrinkTv = hudButton("RÉDUIRE", GOLD, 0xAAFFC83D, new Runnable() { @Override public void run() { hudSetBig(false); } });
+        shrinkTv.setTextSize(9f);
+        shrinkTv.setPadding(dp(6), 0, dp(6), 0);
+        shrinkTv.setContentDescription("Réduire le panneau en petit carré");
+        LinearLayout.LayoutParams shl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(22));
+        shl.leftMargin = dp(6);
+        msgRow.addView(shrinkTv, shl);
+        box.addView(msgRow, mlp);
         hudMsg2 = hudText("", 9.5f, 0xFFD9C79A, false);
         box.addView(hudMsg2);
         return box;
+    }
+
+    /**
+     * v1.10.34 : petit carre (par defaut) : l'action en cours (UNE seule : TACHE, COMMENCER, LIEN, VERIFIER, SUIVANTE),
+     * le bouton pause, et « AFFICHER » qui ouvre le grand panneau (avec ARRET). Se deplace au doigt comme le grand panneau.
+     */
+    private View buildHudCompact() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER);
+        c.setBackground(clayPanel());
+        c.setPadding(dp(6), dp(5), dp(6), dp(8));
+        c.setMinimumHeight(dp(HUD_SQ));
+        hudCState = -2;
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView mode = hudText(pr ? "PR.SOCIAL" : "TURBO", 9f, GOLD, true);
+        mode.setLetterSpacing(0.06f);
+        gold(mode);
+        hudCCount = hudText("", 9.5f, GOLD, true);
+        hudCCount.setCompoundDrawables(hudIcon(R.drawable.ic_hud_check, 0xFF7DFFB8, 10), null, null, null);
+        hudCCount.setCompoundDrawablePadding(dp(2));
+        gold(hudCCount);
+        head.addView(mode, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(hudCCount, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        c.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        hudCPhase = hudText("…", 11f, 0xFFFF9A3D, true);
+        hudCPhase.setGravity(Gravity.CENTER);
+        hudCPhase.setPadding(dp(2), dp(5), dp(2), dp(5));
+        hudCPhase.setBackground(clay(0xFF2E2E2E, 0xFF111111, 8, 0xFFFF8A2A, 1));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        plp.topMargin = dp(5);
+        c.addView(hudCPhase, plp);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        hudCPauseIv = hudIconButton(R.drawable.ic_hud_pause, GOLD, 0xAAFFC83D, new Runnable() { @Override public void run() { togglePause(); } });
+        hudCPauseIv.setContentDescription("Pause / reprise");
+        row.addView(hudCPauseIv, new LinearLayout.LayoutParams(dp(34), dp(28)));
+        TextView show = hudButton("AFFICHER", GOLD, 0xAAFFC83D, new Runnable() { @Override public void run() { hudSetBig(true); } });
+        show.setTextSize(8.5f);
+        show.setPadding(dp(2), 0, dp(2), 0);
+        show.setContentDescription("Afficher le grand panneau");
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, dp(28), 1f);
+        sl.leftMargin = dp(4);
+        row.addView(show, sl);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(5);
+        c.addView(row, rlp);
+        return c;
+    }
+
+    /** v1.10.34 : bascule petit carre <-> grand panneau (le choix est memorise). */
+    private void hudSetBig(boolean big) {
+        prefs.setHudBig(big);
+        hudApplySize();
+        hudRefresh(true);
+    }
+
+    private void hudApplySize() {
+        if (stopBtn == null || stopLp == null || hudPanel == null || hudCompact == null) return;
+        try {
+            boolean big = prefs.hudBig();
+            hudPanel.setVisibility(big ? View.VISIBLE : View.GONE);
+            hudCompact.setVisibility(big ? View.GONE : View.VISIBLE);
+            int[] sc = screen();
+            int w = big ? Math.min(sc[0] - dp(12), dp(470)) : dp(HUD_SQ);
+            stopLp.width = w;
+            stopLp.x = Math.max(0, Math.min(stopLp.x, sc[0] - w));
+            stopLp.y = Math.max(0, Math.min(stopLp.y, sc[1] - dp(HUD_SQ)));
+            ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(stopBtn, stopLp);
+        } catch (Throwable t) { log("Panneau : changement de taille impossible : " + t.getClass().getSimpleName()); }
     }
 
     /** Met a jour le panneau (au plus 3 fois par seconde, sauf changement d'etape ou nouvelle action). */
@@ -5752,7 +5866,35 @@ public class TurboBotService extends AccessibilityService {
             String[] ev = recentEvents();
             hudMsg.setText(paused ? "En pause" : ev.length > 0 ? ev[0] : status);
             hudMsg2.setText(ev.length > 1 ? ev[1] : "");
+            hudRefreshCompact();
         } catch (Throwable ignored) { }
+    }
+
+    /** v1.10.34 : met a jour le petit carre : une seule action affichee (ou « PAUSE »), le compteur et le bouton pause. */
+    private void hudRefreshCompact() {
+        if (hudCompact == null || hudCPhase == null) return;
+        if (hudCCount != null) hudCCount.setText(String.valueOf(sessionDone));
+        if (hudCPauseIv != null) {
+            hudCPauseIv.setImageResource(paused ? R.drawable.ic_hud_play : R.drawable.ic_hud_pause);
+            hudCPauseIv.setColorFilter(paused ? 0xFF7DFFB8 : GOLD, PorterDuff.Mode.SRC_IN);
+        }
+        int p = phase;
+        int cs = paused ? 9 : (p >= 0 && p < PHASES.length ? p : -1);
+        if (cs == hudCState) return;
+        hudCState = cs;
+        if (cs == 9) {
+            hudCPhase.setText("PAUSE");
+            hudCPhase.setTextColor(0xFF2A1A00);
+            hudCPhase.setBackground(clay(0xFFFFE28A, 0xFFD99A1E, 8, 0, 0));
+        } else if (cs >= 0) {
+            hudCPhase.setText(PHASES[cs]);
+            hudCPhase.setTextColor(0xFF04260F);
+            hudCPhase.setBackground(clay(0xFF5BE38F, 0xFF1E9E52, 8, 0xFFB6FFD3, 1));
+        } else {
+            hudCPhase.setText("…");
+            hudCPhase.setTextColor(0xFFFF9A3D);
+            hudCPhase.setBackground(clay(0xFF2E2E2E, 0xFF111111, 8, 0xFFFF8A2A, 1));
+        }
     }
 
     /** Rectangle du bloc flottant a l'ecran (coordonnees ecran reelles, comme les gestes). */
@@ -5805,6 +5947,10 @@ public class TurboBotService extends AccessibilityService {
         View o = stopBtn;
         stopBtn = null;
         hudPanel = null;
+        hudCompact = null;
+        hudCPhase = null;
+        hudCPauseIv = null;
+        hudCCount = null;
         stopLp = null;
         WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         if (o != null) { try { wm.removeViewImmediate(o); } catch (Throwable ignored) { } }

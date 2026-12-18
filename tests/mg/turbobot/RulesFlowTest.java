@@ -226,6 +226,10 @@ public class RulesFlowTest {
         ck("« Aucune tâche pour le moment » reconnu", Rules.isTurboListExtra(n("Aucune tâche pour le moment")));
         ck("Portefeuille / Mes tâches / Tâches ne sont PAS la liste", !Rules.isTurboListExtra(n("Portefeuille")) && !Rules.isTurboListExtra(n("Mes tâches")) && !Rules.isTurboListExtra(n("Tâches")) && !Rules.isTurboListExtra(n("Accueil")));
         ck("En-tête de liste toujours reconnu", Rules.isTurboListHead(n("Tous les réseaux · 14 tâches")) && Rules.isTurboListHead(n("Tous les types")) && Rules.isTurboListHead(n("Meilleure récompense")));
+        // v1.10.34 : PR.SOCIAL « Aucune capture d'écran n'est nécessaire » = jamais de preuve par capture
+        ck("« Aucune capture d'écran n'est nécessaire » reconnu", Rules.isNoCaptureNeeded(n("Nous vérifions nous-mêmes. Aucune capture d’écran n’est nécessaire.")));
+        ck("Fiche qui EXIGE une capture : pas « sans capture »", !Rules.isNoCaptureNeeded(n("Ajoutez une capture d'écran qui montre que la tâche est faite")) && !Rules.isNoCaptureNeeded(n("Appuie pour changer")) && !Rules.isNoCaptureNeeded(n("Envoyer pour vérification")));
+        ck("Pied de liste « 1–10 sur 65 » reconnu (liste PR.SOCIAL sans entête visible)", Rules.isPageInfo(n("1–10 sur 65")) && !Rules.isPageInfo(n("Portefeuille")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

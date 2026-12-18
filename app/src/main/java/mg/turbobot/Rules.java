@@ -240,6 +240,8 @@ final class Rules {
                 || t.equals("liked") || t.contains("vous aimez");
     }
     // ---- Preuve par capture d'ecran (feuille « Ajouter une capture » / « Envoyer pour verification ») ----
+    /** v1.10.34 : PR.SOCIAL dit lui-meme « Nous vérifions nous-mêmes. Aucune capture d'écran n'est nécessaire. » : cette tâche n'a JAMAIS de preuve par capture. */
+    static boolean isNoCaptureNeeded(String t) { return t.contains("aucune capture") && t.contains("cessaire"); }
     static boolean isProofAdd(String t) { return t.contains("ajouter une capture") || t.contains("ajoutez une capture"); }
     static boolean isProofAttached(String t) { return t.contains("appuie pour changer") || t.contains("appuyez pour changer"); }
     /** PR.SOCIAL : une fois la capture jointe, la carte montre « Screenshot_... », « 532 Ko » et un bouton « Changer » (plus « Appuie pour changer »). */
