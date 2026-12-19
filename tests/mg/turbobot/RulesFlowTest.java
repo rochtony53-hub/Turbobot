@@ -227,6 +227,18 @@ public class RulesFlowTest {
         ck("Portefeuille / Mes tâches / Tâches ne sont PAS la liste", !Rules.isTurboListExtra(n("Portefeuille")) && !Rules.isTurboListExtra(n("Mes tâches")) && !Rules.isTurboListExtra(n("Tâches")) && !Rules.isTurboListExtra(n("Accueil")));
         ck("En-tête de liste toujours reconnu", Rules.isTurboListHead(n("Tous les réseaux · 14 tâches")) && Rules.isTurboListHead(n("Tous les types")) && Rules.isTurboListHead(n("Meilleure récompense")));
         // v1.10.34 : PR.SOCIAL « Aucune capture d'écran n'est nécessaire » = jamais de preuve par capture
+        // ---- v1.10.35 : horodatage de la page « Post » de MA reponse ----
+        ck("horodatage fr", Rules.stampMinutes(n("20:55 • 18 déc. 26")) == 20 * 60 + 55);
+        ck("horodatage en pm", Rules.stampMinutes(n("8:55 PM · Dec 18, 2026")) == 20 * 60 + 55);
+        ck("horodatage 12 am", Rules.stampMinutes(n("12:05 AM · Dec 18, 2026")) == 5);
+        ck("pas un horodatage : compteur", Rules.stampMinutes(n("1,6m")) < 0 && Rules.stampMinutes(n("503")) < 0);
+        ck("pas un horodatage : duree d'une video", Rules.stampMinutes(n("0:35")) < 0);
+        ck("jour fr", Rules.stampDay(n("20:55 • 18 déc. 26")) == 18);
+        ck("maintenant : meme minute et meme jour", Rules.stampIsNow(n("20:55 • 18 déc. 26"), 20 * 60 + 56, 18, 8));
+        ck("pas maintenant : 20 min plus tot", !Rules.stampIsNow(n("20:35 • 18 déc. 26"), 20 * 60 + 56, 18, 8));
+        ck("pas maintenant : autre jour", !Rules.stampIsNow(n("20:55 • 17 déc. 26"), 20 * 60 + 56, 18, 8));
+        ck("minuit : 23:58 (18) vu a 00:02 (19)", Rules.stampIsNow(n("23:58 • 18 déc. 26"), 2, 19, 8));
+        ck("minuit : 23:58 (17) pas a 00:02 (19)", !Rules.stampIsNow(n("23:58 • 17 déc. 26"), 2 + 1440 - 1440, 19, 3));
         ck("« Aucune capture d'écran n'est nécessaire » reconnu", Rules.isNoCaptureNeeded(n("Nous vérifions nous-mêmes. Aucune capture d’écran n’est nécessaire.")));
         ck("Fiche qui EXIGE une capture : pas « sans capture »", !Rules.isNoCaptureNeeded(n("Ajoutez une capture d'écran qui montre que la tâche est faite")) && !Rules.isNoCaptureNeeded(n("Appuie pour changer")) && !Rules.isNoCaptureNeeded(n("Envoyer pour vérification")));
         ck("Pied de liste « 1–10 sur 65 » reconnu (liste PR.SOCIAL sans entête visible)", Rules.isPageInfo(n("1–10 sur 65")) && !Rules.isPageInfo(n("Portefeuille")));

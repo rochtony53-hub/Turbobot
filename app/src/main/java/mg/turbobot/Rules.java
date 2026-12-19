@@ -540,6 +540,46 @@ final class Rules {
         return "";
     }
 
+    /**
+     * v1.10.35 : horodatage de la page « Post » d'une publication X (« 20:55 • 18 déc. 26 », « 8:55 PM · Dec 18, 2026 ») : minutes depuis minuit, -1 si ce n'est pas un horodatage.
+     * Sert a reconnaitre MA reponse tout juste publiee : X n'expose pas le texte du post affiche, mais l'heure est celle de maintenant.
+     */
+    static int stampMinutes(String t) {
+        if (t == null || t.length() > 40) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{1,2}):(\\d{2})\\s*(am|pm)?\\s*[\u2022\u00b7]").matcher(t.trim());
+        if (!m.find()) return -1;
+        int h = Integer.parseInt(m.group(1)), mi = Integer.parseInt(m.group(2));
+        if (h > 23 || mi > 59) return -1;
+        String ap = m.group(3);
+        if (ap != null) {
+            if (h < 1 || h > 12) return -1;
+            if (ap.equals("pm") && h < 12) h += 12;
+            if (ap.equals("am") && h == 12) h = 0;
+        }
+        return h * 60 + mi;
+    }
+
+    /** Jour du mois d'un horodatage « 20:55 • 18 déc. 26 » (jour avant le mois) ; -1 si absent (format anglais « Dec 18, 2026 »). */
+    static int stampDay(String t) {
+        if (t == null) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[\u2022\u00b7]\\s*(\\d{1,2})\\s+[^\\d\\s]").matcher(t);
+        if (!m.find()) return -1;
+        int d = Integer.parseInt(m.group(1));
+        return d >= 1 && d <= 31 ? d : -1;
+    }
+
+    /** Vrai si l'horodatage est celui de « maintenant » (ecart <= maxDiff minutes, minuit compris) ; nowDay <= 0 : jour non controle. */
+    static boolean stampIsNow(String t, int nowMin, int nowDay, int maxDiff) {
+        int sm = stampMinutes(t);
+        if (sm < 0) return false;
+        int d = Math.abs(sm - nowMin);
+        d = Math.min(d, 1440 - d);
+        if (d > maxDiff) return false;
+        int day = stampDay(t);
+        if (day > 0 && nowDay > 0 && day != nowDay) return Math.abs(sm - nowMin) > 720;      // autre jour : accepte seulement de part et d'autre de minuit
+        return true;
+    }
+
     static boolean isPageInfo(String t) { return t.matches("\\d+\\s*[\u2013\u2014-]\\s*\\d+\\s+sur\\s+\\d+.*"); }
 
     static boolean isLogout(String t) {

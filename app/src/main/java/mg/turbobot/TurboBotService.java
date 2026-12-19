@@ -508,7 +508,7 @@ public class TurboBotService extends AccessibilityService {
         prNoCap = false;
         needProof = false; shotTaken = false; shotPhase = 0; picking = false; pickTapped = false;
         pickTaps = 0; pickOk = 0; sendTries = 0; addTries = 0; commentText = ""; cmTyped = false; cmSent = false; xcCopied = false; xcCopyTries = 0; xcReadTries = 0; proofScrolls = 0;
-        cmPasteTried = false; cmPasteChecked = false; xcMineClicked = false; cmSendPhase = 0; xLikeRetries = 0; xLikeBtnText = ""; xcViewAt = 0L; xcDupSeen = false; xcReopened = false;
+        cmPasteTried = false; cmPasteChecked = false; xcMineClicked = false; cmSendPhase = 0; xLikeRetries = 0; xLikeBtnText = ""; xcViewAt = 0L; xcDupSeen = false; xcReopened = false; xcResetState();
         cmSendTries = 0; cmTypeTries = 0; cmAt = 0L;
         softRetries = 0;
         followDone = false;
@@ -1791,6 +1791,8 @@ public class TurboBotService extends AccessibilityService {
         if (shotPhase != 0 || pickHidden || xcHudHold) { pickHidden = false; xcHudHold = false; setOverlayHidden(false); }
         ttColorReset();
         shotTaken = false; shotPhase = 0; picking = false; sendTries = 0; addTries = 0; cmTyped = false; cmSent = false; cmSendTries = 0; shotFails = 0; staleTries = 0; cmPasteTried = false; cmPasteChecked = false; cmSendPhase = 0;
+        // v1.10.35 : « Commenter sur X » refait depuis le debut : texte relu, recopie, reponse recherchee a nouveau (avant, l'ancien etat restait)
+        commentText = ""; xcCopied = false; xcCopyTries = 0; xcReadTries = 0; xcMineClicked = false; xcViewAt = 0L; xcDupSeen = false; xcReopened = false; xcResetState();
         proofNoShot = 0;
         failedLink = false;
         abortTask = false;
@@ -2914,16 +2916,36 @@ public class TurboBotService extends AccessibilityService {
                 return 600;
             }
             int[] sw0 = screen();
+            long nowR = SystemClock.uptimeMillis();
+            // v1.10.35 : la fenetre vient de s'ouvrir (animation) : on attend que « Copiez le commentaire » / « Publiez-le » ne bougent plus
+            // (sinon des textes de la page derriere la fenetre, ex. « Rémunération plus élevée 7 tâches… », etaient lus a la place du commentaire)
+            String sigR = head.r.top + "," + foot.r.top;
+            if (xcWaitN < 20) {
+                if (!sigR.equals(xcSheetSig)) {
+                    xcSheetSig = sigR; xcSheetAt = nowR; xcReadPrev = ""; xcWaitN++;
+                    setStatus("Commentaire X : j'attends que la fenêtre se stabilise…");
+                    return 350;
+                }
+                if (nowR - xcSheetAt < 800L) return 250;
+            }
+            int ih = s.items.indexOf(head), iF = s.items.indexOf(foot);
+            boolean ordered = ih >= 0 && iF > ih;      // ordre de lecture : le commentaire est APRES « Copiez le commentaire » et AVANT « Publiez-le »
+            xcCand.clear();
             java.util.List<Item> parts = new java.util.ArrayList<Item>();
-            for (Item x : s.items) {
+            for (int ix = 0; ix < s.items.size(); ix++) {
+                Item x = s.items.get(ix);
                 if (x.edit || x.t.length() < 2 || x.r.top <= 0) continue;
                 if (x.r.top < head.r.bottom - 6 || x.r.bottom > foot.r.top + 6) continue;
                 if (x.t.startsWith("copiez le commentaire") || x.t.startsWith("publiez-le") || x.t.startsWith("le texte apparaît") || x.t.startsWith("copier") || x.t.startsWith("copy")) continue;
                 if (x.t.startsWith("commenter sur") || x.t.startsWith("commentaire sur") || x.t.startsWith("ouvrez la publication") || x.t.contains(" places :")
                         || x.t.startsWith("x.com/") || x.t.startsWith("twitter.com/") || x.t.startsWith("https://")) continue;
                 if (x.r.width() > sw0[0] * 0.95f) continue;
+                String ca = alnumOnly(x.t);
+                if (!ca.isEmpty()) xcCand.add(ca);
+                if (ordered && (ix <= ih || ix >= iF)) continue;      // texte de la page derriere la fenetre : jamais
                 parts.add(x);
             }
+            xcReadHigh = ordered;
             // si le texte est donne par lignes, on garde les morceaux non inclus dans un autre, dans l'ordre de lecture
             java.util.List<Item> keep = new java.util.ArrayList<Item>();
             for (int i = 0; i < parts.size(); i++) {
@@ -2951,8 +2973,16 @@ public class TurboBotService extends AccessibilityService {
                 sbc.append(piece);
             }
             if (sbc.length() > 0) {
-                commentText = sbc.toString().trim();
-                log("Commentaire X lu : " + Rules.clip(commentText, 40));
+                String txtR = sbc.toString().trim();
+                if (xcWaitN < 20 && !txtR.equals(xcReadPrev)) {
+                    // double lecture : le texte doit etre identique deux fois de suite
+                    xcReadPrev = txtR;
+                    xcWaitN++;
+                    setStatus("Commentaire X : lecture du texte…");
+                    return 400;
+                }
+                commentText = txtR;
+                log("Commentaire X lu : " + Rules.clip(commentText, 40) + (ordered ? "" : " (ordre de lecture non vérifié)"));
             } else {
                 xcReadTries++;
                 if (xcReadTries > 6) return abandonTask(s, "texte du commentaire X illisible");
@@ -2977,6 +3007,7 @@ public class TurboBotService extends AccessibilityService {
                 float cx = sc[0] * 0.873f, cy = (head.r.bottom + foot.r.top) / 2f;
                 log("Commentaire X : « copier » touché (position)");
                 setStatus("Commentaire X : copie du texte");
+                xcClipMark();
                 tap(cx, cy);
                 markAct(1500);
                 return 1000;
@@ -2985,6 +3016,7 @@ public class TurboBotService extends AccessibilityService {
                 xcCopied = true;
                 log("Commentaire X : « copier » touché");
                 setStatus("Commentaire X : copie du texte");
+                xcClipMark();
                 click(icon);
                 markAct(1500);
                 return 1000;
@@ -3059,6 +3091,20 @@ public class TurboBotService extends AccessibilityService {
                         return 900;
                     }
                 }
+            }
+            // 1b. v1.10.35 : page « Post » de MA reponse (X n'expose pas le texte du post affiche) : l'horodatage « 20:55 • 18 déc. 26 » est celui de maintenant
+            if (field == null) {
+                String stamp = xcMyDetailStamp(s);
+                if (stamp != null) {
+                    if (xcDetailAt == 0L) xcDetailAt = now;
+                    if (now - xcDetailAt < 1000L) { setStatus("X : ma réponse est ouverte, j'attends qu'elle s'affiche…"); return 300; }
+                    followDone = true;
+                    setPhase(3);
+                    log("X : page de ma réponse reconnue (« " + Rules.clip(stamp, 24) + " ») : capture");
+                    setStatus("X : réponse publiée, capture…");
+                    return 600;
+                }
+                xcDetailAt = 0L;
             }
             // 2. notre reponse est visible (page « Post » de la reponse, ou sous la publication)
             if (field == null) {
@@ -3159,13 +3205,29 @@ public class TurboBotService extends AccessibilityService {
             }
             if (cmPasteTried && !cmPasteChecked) {
                 cmPasteChecked = true;
-                if (alnumOnly(field.t).equals(alnumOnly(key))) {
+                String paste = alnumOnly(field.t);
+                if (paste.equals(alnumOnly(key))) {
                     cmTyped = true;
                     cmAt = now;
                     log("Commentaire X collé : texte identique, vérifié");
                     return 500;
                 }
-                log("Commentaire X : le collage ne donne pas le texte attendu : saisie directe du texte lu");
+                // v1.10.35 : le texte colle vient du bouton « copier » de la fenetre ; s'il est identique a un texte lu DANS le cadre du commentaire,
+                // c'est lui le bon (la lecture avait pris un mauvais morceau) : on le garde au lieu de taper le texte lu
+                boolean markerLeft = paste.contains("turbocopieenattente");
+                boolean known = false;
+                if (!markerLeft && paste.length() >= 6) {
+                    for (String cd : xcCand) { if (cd.equals(paste)) { known = true; break; } }
+                }
+                if (known) {
+                    if (field.raw != null && !field.raw.trim().isEmpty()) commentText = field.raw.trim();
+                    cmTyped = true;
+                    cmAt = now;
+                    log("Commentaire X collé : texte du cadre « Copiez le commentaire » (lecture corrigée), vérifié");
+                    return 500;
+                }
+                if (markerLeft) log("Commentaire X : la copie n'a pas abouti (presse-papiers inchangé) : saisie directe du texte lu");
+                else log("Commentaire X : le collage ne donne pas le texte attendu : saisie directe du texte lu");
             }
             setStatus("X : saisie du commentaire");
             if (setEditText(field, commentText)) {
@@ -3244,6 +3306,36 @@ public class TurboBotService extends AccessibilityService {
     private boolean sitePageNow;     // v1.10.27 : le tour courant se joue sur la page du site (navigateur / WebView), pas dans X / Instagram / TikTok
     private String xPostUrl = "";   // v1.10.27 : derniere publication X ouverte (pour la rouvrir si « Vous l'avez deja dit »)
     private boolean xcDupSeen, xcReopened;
+    // v1.10.35 : lecture fiable du commentaire X (fenetre stable, ordre de lecture, double lecture) et page de MA reponse (heure)
+    private String xcSheetSig = "", xcReadPrev = "";
+    private long xcSheetAt, xcDetailAt;
+    private int xcWaitN;
+    private boolean xcReadHigh;
+    private final java.util.List<String> xcCand = new java.util.ArrayList<String>();
+
+    private void xcResetState() {
+        xcSheetSig = ""; xcReadPrev = ""; xcSheetAt = 0L; xcDetailAt = 0L; xcWaitN = 0; xcReadHigh = false; xcCand.clear();
+    }
+
+    /** Remplace le presse-papiers par un marqueur juste avant « copier » : si le collage donne le marqueur, la copie n'a pas abouti. */
+    private void xcClipMark() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("c", "turbo-copie-en-attente"));
+        } catch (Throwable ignored) { }
+    }
+
+    /** v1.10.35 : page « Post » de MA reponse : un horodatage « 20:55 • 18 déc. 26 » egal a l'heure de maintenant (texte du post non expose par X). Retourne le texte ou null. */
+    private String xcMyDetailStamp(Screen s) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        int nowMin = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE);
+        int nowDay = c.get(java.util.Calendar.DAY_OF_MONTH);
+        for (Item x : s.items) {
+            if (x.edit || x.r.top <= 0 || x.t.isEmpty()) continue;
+            if (Rules.stampIsNow(x.t, nowMin, nowDay, 8)) return x.raw.isEmpty() ? x.t : x.raw;
+        }
+        return null;
+    }
     private boolean xcHudHold;      // v1.10.26 : bloc flottant masque depuis « Répondre » (X) jusqu'au retour sur PR.SOCIAL
     private long xcHudHoldAt;
     private long hopUntil, lastHopAt;
