@@ -1,5 +1,20 @@
 # TurboBot
 
+> **v1.10.39 : sélecteur de photos, « OK » en bas introuvable (vidéo du client) + simulateur de téléphone.** Sur certains téléphones la barre du bas
+> « × 1  Prévisualiser  [OK] » n'est PAS (ou mal) exposée à l'accessibilité : le robot choisissait la photo puis restait immobile, sans valider.
+> Maintenant, si le bouton « OK » n'est pas lu : (1) n'importe quel bouton cliquable à droite de la barre du bas ; (2) appui à droite de la ligne
+> « Prévisualiser » ; (3) puis la barre flottante du bas (≈ 88, 90,5 et 93 % de la hauteur), puis le OK du haut ; jusqu'à 8 essais. Le 2e appui sur une
+> image déjà choisie (qui la DÉSÉLECTIONNE sur Android 14) n'est plus fait quand un signe de sélection existe.
+> **Nouveau : `tests/run-sim-tests.sh`** = le VRAI service tourne sur un faux téléphone (PR.SOCIAL / TurboAbonnes ↔ X / Facebook ↔ sélecteur de photos ↔
+> capture d'écran Android) : X commentaire / J'aime / Abonnement et Facebook abonnement, avec 4 types de sélecteur et 6 positions de la barre du bas,
+> avec ou sans l'interface de capture au premier plan : 255 vérifications, 0 échec. Ce n'est PAS un vrai téléphone : seulement la cohérence du robot avec les écrans reconstitués.
+
+> **v1.10.38 : sélecteur de photos « × 1  Prévisualiser  [OK] » (Android 14+ / One UI)** : sur ces téléphones le bouton **OK** est tout en BAS de l'écran
+> (même ligne que « Prévisualiser »). Avant, le robot ne cherchait OK que dans la moitié haute de l'écran : il ne le trouvait pas et touchait un endroit
+> sans effet, la photo restait choisie mais jamais validée. Maintenant : (1) le OK qui est sur la même ligne que « Prévisualiser » ; (2) sinon le OK du haut
+> (sélecteur classique, inchangé) ; (3) sinon le OK le plus bas ; (4) si OK n'est pas lu mais « Prévisualiser » oui : appui à droite sur sa ligne.
+> Rien d'autre n'est modifié (capture, X, Facebook, Instagram, TurboAbonnes). Non testé sur téléphone réel : seulement tests JVM (RulesFlow 204/0).
+
 > **v1.6.0 : licence par jeton**, comme AfreeBot. Les jetons sont créés dans l'application **Admin** (AfreeBot / TurboBot dans le même admin).
 > Un jeton = une date limite absolue (+ heure limite possible, ex. essai « 0 jour 2 heures »), lié au téléphone et à TurboBot.
 > L'activation lit l'heure EN LIGNE (réinstaller ou reculer l'horloge ne rend aucun jour). Sans licence valable, le robot ne démarre pas ;
@@ -270,6 +285,16 @@ Corrections :
 - **« Vérifier » seulement si le suivi / le J'aime est vraiment fait.** Avant : après quelques appuis sans changement visible (Instagram ~3 s, TikTok 2,5 s, Facebook), le robot revenait vérifier et la tâche était refusée. Maintenant : Instagram attend 6 s (Suivre) ou 4,5 s (J'aime) après chaque appui, 2 appuis au plus ; TikTok attend 7 s (« Abonné(e) » ou « Message » doit apparaître), 2 appuis au plus ; Facebook : 3 essais. Si « Suivre » / le cœur est toujours là, la tâche est **annulée** (« Annuler la tâche »), sans vérification. Si le bouton a disparu (état inconnu), le site décide comme avant.
 - TikTok : cible jamais ouverte (fil « Pour toi » 2 fois) : tâche annulée au lieu de vérifier.
 - **PR.SOCIAL : retour dans la PWA, jamais dans Chrome.** La PWA est retrouvée par son nom sans tenir compte de la ponctuation (« PR.SOCIAL », « PR Social », « PR.SOCIAL — Tâches »…) ; si elle est installée, elle est utilisée pour tous les retours (sauf si le navigateur a été choisi à la main dans l'appli), et le robot ne mémorise plus Chrome à sa place.
+
+## v1.10.37
+- **Aucun compte codé en dur** : le @compte X est lu dans la colonne COMPTE de la fenêtre de CHAQUE tâche (chaque utilisateur a le sien) ; il n'est plus gardé d'une tâche à l'autre.
+
+## v1.10.36 (« Commenter sur X » : relecture du code, risques supprimés)
+- **Ma réponse parmi des réponses identiques.** PR.SOCIAL donne le MÊME texte à plusieurs comptes : le robot lit le @compte de la tâche (colonne COMPTE de la fenêtre) et choisit, dans le fil, la réponse dont le @compte est le sien ; celles d'autres comptes sont ignorées 10 s (ensuite, la première est prise comme avant).
+- **Ouverture de ma réponse sans toucher un #hashtag.** Avant : appui au milieu du texte (pouvait tomber sur #TextorLixo…). Maintenant : clic sur la cellule (ancêtre cliquable), sinon appui au début de la 1re ligne. Si la page ne s'ouvre pas en 3,5 s : un 2e essai, puis capture quand même.
+- **Page de ma réponse** : le bouton « Booster » (seulement sur MES publications) est attendu jusqu'à 3 s ; sans lui la capture se fait quand même (journal : « propriétaire non confirmé »). L'horodatage accepte aussi « 20:55 • 18 déc. 26 • 1,6 k vues ».
+- **Lecture du commentaire** : si l'ordre de lecture ne donne rien (structure PR.SOCIAL différente), retour à la lecture par position, comme avant la 1.10.35.
+- Plus de mémorisation d'un « compte » lu dans le texte du commentaire (une @mention du commentaire était prise pour mon compte).
 
 ## v1.10.35 (« Commenter sur X » : bon texte, capture de MA réponse)
 - **Bon commentaire, toujours.** Avant : à l'ouverture de la fenêtre (encore en mouvement) le robot lisait parfois un texte de la page derrière (« Rémunération plus élevée 7 tâches jusqu'à… ») ; le collage donnait le bon texte mais ne ressemblait pas à la lecture, donc le robot TAPAIT le mauvais texte. Maintenant : le robot attend que la fenêtre ne bouge plus, lit le texte **entre « Copiez le commentaire » et « Publiez-le exactement… » dans l'ordre de lecture** (jamais la page derrière), le relit une 2e fois (identique), et si le collage diffère mais correspond à un texte du cadre, c'est le collage qui est gardé. Le presse-papiers est marqué avant « copier » : si le collage rend le marqueur, la copie n'a pas abouti (journal).

@@ -202,6 +202,13 @@ public class RulesFlowTest {
         ck("Capture Pixel : horodatage", Rules.parseShotStamp("screenshot_20261216-055452.png") == ref);
         ck("Capture : nom sans date = inconnu", Rules.parseShotStamp("photo de famille") == -1L && Rules.parseShotStamp("screenshot_2026-12-15…") == -1L && Rules.parseShotStamp("532 ko") == -1L);
         ck("Selecteur : OK / Ajouter / Add / Terminé", Rules.isOkBtn("ok") && Rules.isOkBtn("ajouter") && Rules.isOkBtn("add") && Rules.isOkBtn("done") && !Rules.isOkBtn("annuler") && !Rules.isOkBtn("ajouter une capture d'écran"));
+        // v1.10.38 : video client (Samsung / Android 14+) : barre du bas « × 1  Prévisualiser  [OK] », OK a ~76 % de la hauteur
+        ck("Selecteur bas : « Prévisualiser » reconnu", Rules.isPickerPreview(n("Prévisualiser")) && Rules.isPickerPreview("preview") && !Rules.isPickerPreview("previsualiser la photo suivante"));
+        ck("Selecteur bas : OK en bas choisi (ligne de Prévisualiser)", Rules.chooseOk(new float[]{1640f}, 1640f, 2160f) == 0);
+        ck("Selecteur bas : un « ouvrir » de la page derriere (haut) ne vole pas le OK du bas", Rules.chooseOk(new float[]{500f, 1640f}, 1640f, 2160f) == 1);
+        ck("Selecteur classique : OK en haut, sans Prévisualiser (inchange)", Rules.chooseOk(new float[]{160f}, Float.NaN, 2160f) == 0 && Rules.chooseOk(new float[]{160f, 1900f}, Float.NaN, 2160f) == 0);
+        ck("Selecteur : OK seulement en bas, sans Prévisualiser -> le plus bas", Rules.chooseOk(new float[]{1200f, 2000f}, Float.NaN, 2160f) == 1);
+        ck("Selecteur : aucun OK -> -1", Rules.chooseOk(new float[]{}, Float.NaN, 2160f) == -1 && Rules.chooseOk(new float[]{}, 1640f, 2160f) == -1);
         ck("Selecteur : « 1 élément sélectionné » / « 1 selected » / « 1 sélectionné(s) »", Rules.isPickerSel("1 élément sélectionné") && Rules.isPickerSel("1 selected") && Rules.isPickerSel("1 item selected")
                 && Rules.isPickerSel("1 sélectionné(s)") && Rules.isPickerSel("sélectionné : 1") && !Rules.isPickerSel("sélectionner des photos"));
         ck("Selecteur : applis galerie de tout fabricant", Rules.isPickerPkg("com.miui.gallery") && Rules.isPickerPkg("com.sec.android.gallery3d") && Rules.isPickerPkg("com.google.android.apps.photos")
@@ -228,6 +235,7 @@ public class RulesFlowTest {
         ck("En-tête de liste toujours reconnu", Rules.isTurboListHead(n("Tous les réseaux · 14 tâches")) && Rules.isTurboListHead(n("Tous les types")) && Rules.isTurboListHead(n("Meilleure récompense")));
         // v1.10.34 : PR.SOCIAL « Aucune capture d'écran n'est nécessaire » = jamais de preuve par capture
         // ---- v1.10.35 : horodatage de la page « Post » de MA reponse ----
+        ck("horodatage + vues", Rules.stampMinutes(n("20:55 • 18 déc. 26 • 1,6 k vues")) == 20 * 60 + 55 && Rules.stampDay(n("20:55 • 18 déc. 26 • 1,6 k vues")) == 18);
         ck("horodatage fr", Rules.stampMinutes(n("20:55 • 18 déc. 26")) == 20 * 60 + 55);
         ck("horodatage en pm", Rules.stampMinutes(n("8:55 PM · Dec 18, 2026")) == 20 * 60 + 55);
         ck("horodatage 12 am", Rules.stampMinutes(n("12:05 AM · Dec 18, 2026")) == 5);

@@ -278,6 +278,31 @@ final class Rules {
                 || t.contains("élément sélectionné") || t.contains("éléments sélectionnés")
                 || t.matches(".*\\b\\d+\\s+(sélectionné|sélectionnée|sélectionnés|sélectionnées|selected)\\b.*") || t.matches(".*\\b(sélectionné|selected)\\s*:?\\s*\\d+\\b.*") || t.matches(".*\\b\\d+\\s+(sélectionné|selected)\\(s\\).*");
     }
+    /** v1.10.38 : barre du bas du selecteur Android 14+ / One UI « × 1  Prévisualiser  [OK] » : le texte « Prévisualiser » est sur la meme ligne que le bouton OK. */
+    static boolean isPickerPreview(String t) {
+        return t.equals("prévisualiser") || t.equals("previsualiser") || t.equals("aperçu") || t.equals("apercu") || t.equals("preview") || t.equals("prévisualisation");
+    }
+    /**
+     * v1.10.38 : quel bouton « OK » du selecteur de photos ? cy = centres verticaux des textes « OK / Terminé / Ajouter… » ; prevCy = centre de « Prévisualiser »
+     * (NaN si absent) ; H = hauteur de l'ecran. Retourne l'index choisi, ou -1.
+     *  1. Barre du bas (Android 14+ / One UI : « × 1  Prévisualiser  [OK] ») : le OK qui est sur la meme ligne que « Prévisualiser ».
+     *  2. Sinon selecteur classique : le premier OK dans la moitie HAUTE (comportement inchange).
+     *  3. Sinon le OK le plus BAS de l'ecran.
+     */
+    static int chooseOk(float[] cy, float prevCy, float H) {
+        int best = -1;
+        if (!Float.isNaN(prevCy)) {
+            float bd = Float.MAX_VALUE;
+            for (int i = 0; i < cy.length; i++) {
+                float d = Math.abs(cy[i] - prevCy);
+                if (d <= Math.max(120f, H * 0.06f) && d < bd) { bd = d; best = i; }
+            }
+            if (best >= 0) return best;
+        }
+        for (int i = 0; i < cy.length; i++) if (cy[i] < H * 0.5f) return i;
+        for (int i = 0; i < cy.length; i++) if (best < 0 || cy[i] > cy[best]) best = i;
+        return best;
+    }
     static boolean isOkBtn(String t) {
         return t.equals("ok") || t.equals("terminé") || t.equals("termine") || t.equals("done") || t.equals("ajouter") || t.equals("sélectionner") || t.equals("select")
                 || t.equals("add") || t.equals("choisir") || t.equals("choose") || t.equals("valider") || t.equals("confirmer") || t.equals("confirm") || t.equals("ouvrir") || t.equals("open")
@@ -545,7 +570,7 @@ final class Rules {
      * Sert a reconnaitre MA reponse tout juste publiee : X n'expose pas le texte du post affiche, mais l'heure est celle de maintenant.
      */
     static int stampMinutes(String t) {
-        if (t == null || t.length() > 40) return -1;
+        if (t == null || t.length() > 70) return -1;
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{1,2}):(\\d{2})\\s*(am|pm)?\\s*[\u2022\u00b7]").matcher(t.trim());
         if (!m.find()) return -1;
         int h = Integer.parseInt(m.group(1)), mi = Integer.parseInt(m.group(2));

@@ -2903,6 +2903,21 @@ public class TurboBotService extends AccessibilityService {
             if (x.t.startsWith("copiez le commentaire") && (head == null || x.r.top < head.r.top)) head = x;
             if (x.t.startsWith("publiez-le exactement") && (foot == null || x.r.top < foot.r.top)) foot = x;
         }
+        if (xcAcct.isEmpty() && head != null) {
+            // v1.10.36 : colonne COMPTE de la fenetre = le compte X qui doit publier (sert a reconnaitre MA reponse parmi des reponses identiques d'autres comptes)
+            for (int ix = 0; ix < s.items.size() - 1 && xcAcct.isEmpty(); ix++) {
+                Item x = s.items.get(ix);
+                if (x.edit || !x.t.equals("compte")) continue;
+                for (int j = ix + 1; j < Math.min(ix + 4, s.items.size()); j++) {
+                    String h = s.items.get(j).t;
+                    if (h.matches("@[a-z0-9_]{1,15}")) { xcAcct = h.substring(1); break; }
+                }
+            }
+            if (!xcAcct.isEmpty()) {
+                log("X : compte de la tâche : @" + xcAcct);
+                if (!xcAcct.equals(prefs.xHandle())) prefs.setXHandle(xcAcct);
+            }
+        }
         if (commentText.isEmpty()) {
             // v1.10.22 : le commentaire = UNIQUEMENT le texte du cadre « Copiez le commentaire » (celui qui porte le bouton copier) ; sinon la tâche est rejetée
             if (head == null || foot == null) {
@@ -2932,6 +2947,7 @@ public class TurboBotService extends AccessibilityService {
             boolean ordered = ih >= 0 && iF > ih;      // ordre de lecture : le commentaire est APRES « Copiez le commentaire » et AVANT « Publiez-le »
             xcCand.clear();
             java.util.List<Item> parts = new java.util.ArrayList<Item>();
+            java.util.List<Item> geo = new java.util.ArrayList<Item>();
             for (int ix = 0; ix < s.items.size(); ix++) {
                 Item x = s.items.get(ix);
                 if (x.edit || x.t.length() < 2 || x.r.top <= 0) continue;
@@ -2942,9 +2958,12 @@ public class TurboBotService extends AccessibilityService {
                 if (x.r.width() > sw0[0] * 0.95f) continue;
                 String ca = alnumOnly(x.t);
                 if (!ca.isEmpty()) xcCand.add(ca);
+                geo.add(x);
                 if (ordered && (ix <= ih || ix >= iF)) continue;      // texte de la page derriere la fenetre : jamais
                 parts.add(x);
             }
+            // v1.10.36 : si l'ordre de lecture ne donne rien (structure differente), on revient a la lecture par position (comme avant)
+            if (ordered && parts.isEmpty() && !geo.isEmpty()) { parts.addAll(geo); ordered = false; }
             xcReadHigh = ordered;
             // si le texte est donne par lignes, on garde les morceaux non inclus dans un autre, dans l'ordre de lecture
             java.util.List<Item> keep = new java.util.ArrayList<Item>();
@@ -3097,10 +3116,16 @@ public class TurboBotService extends AccessibilityService {
                 String stamp = xcMyDetailStamp(s);
                 if (stamp != null) {
                     if (xcDetailAt == 0L) xcDetailAt = now;
-                    if (now - xcDetailAt < 1000L) { setStatus("X : ma réponse est ouverte, j'attends qu'elle s'affiche…"); return 300; }
+                    // le bouton « Booster » n'existe que sur MES publications : on l'attend jusqu'a 3 s (autre langue / absent : on continue apres)
+                    boolean own = false;
+                    for (Item x : s.items) {
+                        if (x.edit) continue;
+                        if (x.t.equals("booster") || x.t.equals("boost") || x.t.equals("promote") || x.t.equals("promouvoir")) { own = true; break; }
+                    }
+                    if (now - xcDetailAt < (own ? 1000L : 3000L)) { setStatus("X : ma réponse est ouverte, j'attends qu'elle s'affiche…"); return 300; }
                     followDone = true;
                     setPhase(3);
-                    log("X : page de ma réponse reconnue (« " + Rules.clip(stamp, 24) + " ») : capture");
+                    log("X : page de ma réponse reconnue (« " + Rules.clip(stamp, 24) + " ») " + (own ? "« Booster » vu" : "propriétaire non confirmé") + " : capture");
                     setStatus("X : réponse publiée, capture…");
                     return 600;
                 }
@@ -3110,31 +3135,43 @@ public class TurboBotService extends AccessibilityService {
             if (field == null) {
                 Item mine = null;
                 boolean shortTxt = probe.length() < 8;
-                String myH = prefs.xHandle();
-                for (Item x : s.items) {
+                String myH = xcMyHandle();
+                for (int ix = 0; ix < s.items.size(); ix++) {
+                    Item x = s.items.get(ix);
                     if (x.edit || x.r.top <= 0) continue;
                     String a = alnumOnly(x.t);
                     boolean ok = shortTxt ? (a.equals(probe) || (a.endsWith(probe) && a.length() < probe.length() + 40)) : a.contains(probe);
                     if (!ok) continue;
                     if (x.r.centerY() < sc[1] * 0.14f || x.r.centerY() > sc[1] * 0.80f) continue;
-                    boolean byMe = !myH.isEmpty() && x.t.contains("@" + myH);
+                    // v1.10.36 : d'autres comptes publient le MEME texte : on prend la reponse dont le @compte est le mien
+                    String ch = xcCellHandle(s, ix);
+                    if (!myH.isEmpty() && ch.equals(myH)) { mine = x; break; }
+                    if (!myH.isEmpty() && !ch.isEmpty() && now - cmAt < 10000L) continue;     // reponse d'un autre compte : ignoree (10 s, puis on prend la 1re)
                     if (mine == null) mine = x;
-                    else if (byMe && !mine.t.contains("@" + myH)) mine = x;       // v1.10.27 : parmi plusieurs, celle de MON compte
-                    if (byMe) break;
-                }
-                if (mine != null && myH.isEmpty()) {
-                    java.util.regex.Matcher mh = java.util.regex.Pattern.compile("@([a-z0-9_]{1,15})").matcher(mine.t);
-                    if (mh.find()) { prefs.setXHandle(mh.group(1)); log("X : mon compte mémorisé : @" + mh.group(1)); }
                 }
                 if (mine != null) {
                     if (!igStable(mine)) { setStatus("X : j'attends que la réponse se stabilise…"); return 300; }
                     if (!xcMineClicked && xcViewAt == 0L) {
                         xcMineClicked = true;
+                        xcMineClickAt = now;
                         log("X : ma réponse est apparue : touchée");
                         setStatus("X : j'ouvre ma réponse…");
-                        click(mine);
+                        xcOpenCell(mine, false);
                         return 1300;
                     }
+                    if (xcViewAt == 0L && xcMineClickAt != 0L && now - xcMineClickAt < 3500L) {
+                        setStatus("X : j'attends l'ouverture de ma réponse…");
+                        return 400;
+                    }
+                    if (xcViewAt == 0L && xcMineClickAt != 0L && xcMineRetries < 1) {
+                        // la page de ma reponse ne s'est pas ouverte : un 2e essai, par un appui au debut du texte
+                        xcMineRetries++;
+                        xcMineClickAt = now;
+                        log("X : ma réponse ne s'est pas ouverte : 2e essai");
+                        xcOpenCell(mine, true);
+                        return 1300;
+                    }
+                    if (xcViewAt == 0L && xcMineClickAt != 0L && now - xcMineClickAt < 3500L) return 400;
                     followDone = true;
                     setPhase(3);
                     log("X : réponse visible : capture");
@@ -3313,8 +3350,45 @@ public class TurboBotService extends AccessibilityService {
     private boolean xcReadHigh;
     private final java.util.List<String> xcCand = new java.util.ArrayList<String>();
 
+    private String xcAcct = "";                 // v1.10.36 : @compte de la tache (colonne COMPTE de la fenetre PR.SOCIAL) = le compte X qui doit publier
+    private long xcMineClickAt;
+    private int xcMineRetries;
+
     private void xcResetState() {
         xcSheetSig = ""; xcReadPrev = ""; xcSheetAt = 0L; xcDetailAt = 0L; xcWaitN = 0; xcReadHigh = false; xcCand.clear();
+        xcMineClickAt = 0L; xcMineRetries = 0;
+        xcAcct = "";      // le @compte est relu dans la fenetre de CHAQUE tache (chaque utilisateur a son compte ; rien n'est code en dur)
+    }
+
+    private String xcMyHandle() {
+        return !xcAcct.isEmpty() ? xcAcct : prefs.xHandle().toLowerCase(Locale.ROOT);
+    }
+
+    /** @compte de la cellule du fil dont le texte est a l'index idx : le dernier « @xxx » seul AVANT le texte (sans remonter dans la cellule precedente, qui finit par « partager »). */
+    private String xcCellHandle(Screen s, int idx) {
+        for (int j = idx - 1; j >= 0 && j >= idx - 8; j--) {
+            String t = s.items.get(j).t;
+            if (t.equals("partager") || t.equals("share")) break;
+            if (t.matches("@[a-z0-9_]{1,15}")) return t.substring(1);
+        }
+        return "";
+    }
+
+    /**
+     * Ouvre une reponse du fil. D'abord un clic sur la CELLULE (ancetre cliquable) : aucun risque de toucher un #hashtag, une @mention ou un lien du texte.
+     * Sinon (ou si force) un appui au DEBUT de la 1re ligne, jamais au milieu du texte.
+     */
+    private void xcOpenCell(Item it, boolean forceTap) {
+        boolean ok = false;
+        if (!forceTap && it.clk != null) {
+            try { ok = it.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { }
+        }
+        log("Clic « " + Rules.clip(it.t, 24) + " » " + (ok ? "(cellule)" : "(début du texte)") + " " + it.r.centerX() + "," + it.r.top);
+        if (ok) { markAct(2200); return; }
+        float px = it.r.left + Math.min(it.r.width() * 0.12f, 70f);
+        float py = it.r.top + Math.min(it.r.height() * 0.25f, 40f);
+        tap(px, py);
+        markAct(2200);
     }
 
     /** Remplace le presse-papiers par un marqueur juste avant « copier » : si le collage donne le marqueur, la copie n'a pas abouti. */
@@ -4050,17 +4124,31 @@ public class TurboBotService extends AccessibilityService {
         long now = SystemClock.uptimeMillis();
         int[] sc = screen();
         float W = sc[0], H = sc[1];
-        Item sel = null, ok = null;
+        Item sel = null, ok = null, prev = null;
+        List<Item> oks = new ArrayList<>();
         for (Item x : s.items) {
             if (x.t.isEmpty()) continue;
             if (Rules.isPickerSel(x.t)) sel = x;
-            else if (Rules.isOkBtn(x.t) && ok == null && x.r.centerY() < H * 0.5f) ok = x;
+            else if (Rules.isPickerPreview(x.t)) prev = x;
+            else if (Rules.isOkBtn(x.t)) oks.add(x);
+        }
+        if (!oks.isEmpty()) {
+            // v1.10.38 : le « OK » n'est pas toujours en haut : selecteur Android 14+ / One UI = « × 1  Prévisualiser  [OK] » tout en BAS
+            float[] cys = new float[oks.size()];
+            for (int i = 0; i < cys.length; i++) cys[i] = oks.get(i).r.centerY();
+            int oi = Rules.chooseOk(cys, prev != null ? (float) prev.r.centerY() : Float.NaN, H);
+            if (oi >= 0) {
+                ok = oks.get(oi);
+                if (pickOk == 0 && ok.r.centerY() >= H * 0.5f) log("Sélecteur : bouton OK en bas de l'écran " + ok.r.centerX() + "," + ok.r.centerY());
+            }
         }
         setStatus("Sélecteur de photos…");
         if (sel != null || pickTapped) {
             if (now - pickAt < 1300) return 300;
-            if (sel == null && pickOk >= 2 && pickTaps < 3) { pickTapped = false; return 200; }   // rien de choisi : on retente l'image
-            if (pickOk >= 5) {
+            // rien de choisi : on retente l'image. v1.10.39 : seulement si RIEN n'indique une selection (ni « N selectionne », ni « Previsualiser », ni bouton OK lu)
+            // et si le bas de l'ecran ne montre aucun bouton cliquable : un 2e appui sur une image deja choisie la DESELECTIONNE (selecteur Android 14).
+            if (sel == null && prev == null && ok == null && pickOk >= 2 && pickTaps < 3 && pickerBarButton(s, W, H) == null && pickOk < 4) { pickTapped = false; return 200; }
+            if (pickOk >= 8) {
                 log("Sélecteur : OK sans effet, retour");
                 performGlobalAction(GLOBAL_ACTION_BACK);
                 picking = false;
@@ -4070,7 +4158,28 @@ public class TurboBotService extends AccessibilityService {
             pickOk++;
             pickAt = now;
             setStatus("Capture choisie : « OK »");
-            if (ok != null) click(ok); else tap(W * 0.92f, H * 0.075f);
+            if (ok != null) {
+                click(ok);
+            } else {
+                // v1.10.39 : OK non lu (certains telephones n'exposent pas son texte, voire pas du tout la barre du bas « × 1 Previsualiser [OK] ») :
+                //  1. n'importe quel bouton cliquable a DROITE de la barre du bas (icone, texte inattendu) ;
+                //  2. sinon points d'appui connus : meme ligne que « Previsualiser » (cote droit), puis la barre flottante du bas (~90 % de la hauteur), puis le OK d'en haut.
+                Item bar = pickerBarButton(s, W, H);
+                if (bar != null && pickOk % 3 != 0) {
+                    log("Sélecteur : bouton du bas (sans texte « OK ») " + bar.r.centerX() + "," + bar.r.centerY());
+                    click(bar);
+                } else {
+                    List<float[]> pts = new ArrayList<>();
+                    if (prev != null) { pts.add(new float[]{W * 0.80f, prev.r.centerY()}); pts.add(new float[]{W * 0.90f, prev.r.centerY()}); }
+                    pts.add(new float[]{W * 0.86f, H * 0.905f});
+                    pts.add(new float[]{W * 0.86f, H * 0.880f});
+                    pts.add(new float[]{W * 0.86f, H * 0.930f});
+                    pts.add(new float[]{W * 0.92f, H * 0.075f});
+                    float[] pt = pts.get((pickOk - 1) % pts.size());
+                    log("Sélecteur : OK introuvable, appui à l'emplacement habituel " + Math.round(pt[0]) + "," + Math.round(pt[1]) + " (essai " + pickOk + ")");
+                    tap(pt[0], pt[1]);
+                }
+            }
             markAct(2500);
             return 1200;
         }
@@ -4130,6 +4239,19 @@ public class TurboBotService extends AccessibilityService {
         }
         markAct(2000);
         return 1000;
+    }
+
+    /** v1.10.39 : selecteur de photos : bouton cliquable le plus a droite dans la barre du bas (le « OK » quand son texte n'est pas lu). Null si aucun. */
+    private Item pickerBarButton(Screen s, float W, float H) {
+        Item best = null;
+        for (Item x : s.items) {
+            if (x.edit || !x.isClk() || x.r.top <= 0) continue;
+            if (x.r.centerY() < H * 0.80f || x.r.centerY() > H * 0.97f || x.r.centerX() < W * 0.62f) continue;
+            if (x.r.width() > W * 0.45f || x.r.width() < W * 0.05f) continue;
+            if (!x.t.isEmpty() && (Rules.isPickerPreview(x.t) || x.t.equals("×") || x.t.equals("x") || x.t.startsWith("annuler") || x.t.startsWith("cancel") || x.t.startsWith("fermer"))) continue;
+            if (best == null || x.r.centerX() > best.r.centerX()) best = x;
+        }
+        return best;
     }
 
     private boolean setEditText(Item f, String txt) {
