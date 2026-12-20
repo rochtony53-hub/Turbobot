@@ -28,11 +28,12 @@ public class Sim {
 
     public interface Hook { void onTap(float x, float y); void onGlobal(int a); void onActivity(Intent i); }
     public static AccessibilityNodeInfo root;
+    public static java.util.List<AccessibilityNodeInfo> windows = new java.util.ArrayList<AccessibilityNodeInfo>();
     public static Hook hook;
 
     public static void reset() {
         MEM.m.clear(); actions.clear(); taps.clear(); globals.clear(); intents.clear(); ClipboardManager.clip = null;
-        android.os.Handler.QUEUE.clear(); hook = null; root = null; PackageManager.MISSING = new String[0];
+        android.os.Handler.QUEUE.clear(); hook = null; root = null; windows = new java.util.ArrayList<AccessibilityNodeInfo>(); PackageManager.MISSING = new String[0];
     }
     public static SharedPreferences prefs() { return MEM; }
     public static Object systemService(String n) {

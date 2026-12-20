@@ -127,6 +127,15 @@ public class RulesFlowTest {
         ck("Facebook decoche : autre reseau", Rules.isOtherNetwork(n("S'abonner sur Facebook")) && Rules.isOtherNetLink("facebook.com/abc") && !Rules.isLinkText("facebook.com/abc"));
         ck("Facebook : etats", Rules.isFbFollowBtn("suivre") && Rules.isFbFollowed("suivi(e)") && Rules.isFbFollowed("favoris") && !Rules.isFbFollowed("suivi(e)s")
                 && Rules.isFbOptionsSheet("ne plus suivre") && Rules.isFbOptionsSheet("par défaut"));
+        // v1.10.40 : bouton du toast X apres l'envoi d'une reponse
+        ck("Toast X : « voir le post » / « voir la publication » / « voir le tweet » / « view post »", Rules.isXToastView("voir le post", false) && Rules.isXToastView("voir la publication", false)
+                && Rules.isXToastView("voir le tweet", false) && Rules.isXToastView("view post", false) && Rules.isXToastView("voir la réponse", false) && Rules.isXToastView("voir le post.", false));
+        ck("Toast X : texte combine « votre réponse a été envoyée. voir le post »", Rules.isXToastView("votre réponse a été envoyée. voir le post", false) && Rules.isXToastView("votre post a ete envoye voir le post", true));
+        ck("Toast X : mots seuls (voir / view / afficher) seulement en bas de l'ecran", Rules.isXToastView("voir", true) && Rules.isXToastView("view", true) && Rules.isXToastView("afficher", true)
+                && !Rules.isXToastView("voir", false) && !Rules.isXToastView("view", false) && !Rules.isXToastView("afficher", false));
+        ck("Toast X : jamais pour d'autres textes (voir plus, voir les réponses, partager, répondre, ne plus suivre...)", !Rules.isXToastView("voir plus", true) && !Rules.isXToastView("voir les réponses", true)
+                && !Rules.isXToastView("afficher plus de réponses", true) && !Rules.isXToastView("partager", true) && !Rules.isXToastView("répondre", true) && !Rules.isXToastView("ne plus suivre", true)
+                && !Rules.isXToastView("", true) && !Rules.isXToastView(null, true) && !Rules.isXToastView("le lien ne marche pas", true) && !Rules.isXToastView("preview le post", false));
         ck("Packages X / Facebook", Rules.isX("com.twitter.android") && Rules.isFb("com.facebook.katana") && Rules.isSocial("com.facebook.lite") && !Rules.isSocial("com.google.android.apps.photos"));
         ck("TikTok : bouton Message", Rules.isTtMessageBtn("message") && !Rules.isTtMessageBtn("messages privés"));
         ck("Commenter sur X (PR.SOCIAL)", Rules.isXCommentTitle(n("Commenter sur X")) && Rules.isPrRowTitle(n("Commenter sur X")) && "x".equals(Rules.rowNet(n("Commenter sur X")))

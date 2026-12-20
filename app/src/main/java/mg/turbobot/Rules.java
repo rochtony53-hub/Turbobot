@@ -21,6 +21,26 @@ final class Rules {
     static boolean isSocial(String pkg) { return isIg(pkg) || isTt(pkg) || isX(pkg) || isFb(pkg); }
     /** X (Twitter) et Facebook (appli classique ou Lite). */
     static boolean isX(String pkg) { return pkg != null && (pkg.equals("com.twitter.android") || pkg.equals("com.twitter.android.lite")); }
+    /**
+     * v1.10.40 : bouton d'action du toast X apres l'envoi d'une reponse (« Voir le post »...). Il ne reste que 1 a 2 s a l'ecran.
+     * t = texte normalise (minuscules). Les libelles precis sont acceptes partout ; les mots seuls (« voir », « view », « afficher »)
+     * seulement dans la moitie basse de l'ecran (low = vrai), la ou X affiche ce toast.
+     */
+    static boolean isXToastView(String t, boolean low) {
+        if (t == null) return false;
+        String s = t.trim().replace('\u00e9', 'e').replace('\u00e8', 'e').replace('\u00ea', 'e').replace('’', '\'');
+        while (s.endsWith(".") || s.endsWith("!") || s.endsWith("\u2026")) s = s.substring(0, s.length() - 1).trim();
+        if (s.isEmpty() || s.length() > 80) return false;
+        String[] strong = {"voir le post", "voir la publication", "voir le tweet", "voir la reponse", "voir ma reponse", "voir votre reponse",
+                "voir votre post", "view post", "view the post", "view reply", "view your post", "view your reply", "see post", "see reply"};
+        for (String w : strong) {
+            if (s.equals(w)) return true;
+            if (s.endsWith(w) && s.length() > w.length() && !Character.isLetter(s.charAt(s.length() - w.length() - 1))) return true;
+        }
+        if (!low) return false;
+        return s.equals("voir") || s.equals("view") || s.equals("afficher") || s.equals("see");
+    }
+
     static boolean isFb(String pkg) { return pkg != null && (pkg.equals("com.facebook.katana") || pkg.equals("com.facebook.lite")); }
     /** Reseau d'une ligne de tache PR.SOCIAL : "tt" si le titre parle de TikTok, sinon "ig". */
     static String rowNet(String t) {

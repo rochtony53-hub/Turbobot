@@ -1,5 +1,15 @@
 # TurboBot
 
+> **v1.10.40 : X commentaire, le toast « Voir le post » est touché AUSSITÔT (il disparaît en 1 à 2 s).** Avant, après « Répondre », le robot attendait
+> la fin du geste (450 ms), puis DEUX lectures identiques de l'écran, puis le glissement du curseur (~280 ms) : le toast avait déjà disparu.
+> Maintenant : (1) à chaque évènement d'accessibilité de X (dès que le toast apparaît) ET au tout début de chaque tick, avant tous les garde-fous,
+> le robot cherche le bouton du toast (« Voir le post », « Voir la publication », « Voir le tweet », « View post », texte combiné, ou « Voir » / « Afficher »
+> seul dans la moitié basse) ; (2) il fait un clic d'accessibilité IMMÉDIAT (sans coordonnées), sinon un tap direct sans glissement de curseur ;
+> (3) il lit aussi les autres fenêtres de X (toast dans sa propre fenêtre) ; (4) 1er contrôle 250 ms après « Répondre » (au lieu de 400). Seulement dans les 12 s
+> qui suivent l'envoi d'une réponse X. Rien d'autre n'est modifié (le chemin de secours : réponse dans le fil / réouverture, reste identique).
+> Simulation (`tests/run-sim-tests.sh`) : 18 scénarios de toast (apparaît à +300 ms, reste 0,6 à 5 s, lecture lente, textes et structures différents, fenêtre séparée) :
+> le code 1.10.39 échoue sur les toasts ≤ 0,9 s (la tâche ne se termine jamais) ; 1.10.40 les touche tous. Ce n'est PAS un vrai téléphone : le vrai toast de X n'a jamais pu être lu.
+
 > **v1.10.39 : sélecteur de photos, « OK » en bas introuvable (vidéo du client) + simulateur de téléphone.** Sur certains téléphones la barre du bas
 > « × 1  Prévisualiser  [OK] » n'est PAS (ou mal) exposée à l'accessibilité : le robot choisissait la photo puis restait immobile, sans valider.
 > Maintenant, si le bouton « OK » n'est pas lu : (1) n'importe quel bouton cliquable à droite de la barre du bas ; (2) appui à droite de la ligne

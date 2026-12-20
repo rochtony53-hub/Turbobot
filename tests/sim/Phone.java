@@ -32,6 +32,14 @@ public class Phone implements Sim.Hook {
     String task = "xcomment";   // xcomment | xlike | xfollow | fbfollow | ttlike
     int barShift;               // decalage vertical (px) de la barre du bas du selecteur (navigation par gestes / boutons)
     boolean turboSite;          // TurboAbonnes (Chrome) au lieu de PR.SOCIAL
+    // toast X « Voir le post » apres l'envoi d'une reponse (v1.10.40) : apparait toastDelay ms apres l'envoi et ne reste que toastLife ms (0 = pas de toast)
+    int toastDelay = 300, toastLife = 5000;
+    String toastText = "Voir le post";
+    int toastStruct;            // 0 = bouton avec le texte | 1 = conteneur cliquable + texte non cliquable | 2 = texte combine « Votre réponse a été envoyée. Voir le post » dans un conteneur cliquable
+    boolean threadShowsReply = true;   // faux : le fil n'affiche PAS ma reponse (il faut le toast pour l'ouvrir)
+    boolean toastWindow;        // le toast est dans sa PROPRE fenetre (visible seulement par getWindows)
+    boolean toastTapped;
+    int toastTaps;
 
     // ---- etat
     String fg = HOME, scr = "";
@@ -109,6 +117,40 @@ public class Phone implements Sim.Hook {
         for (El x : els) if (!x.hidden) r.kids.add(node(x, r.pkg));
         return r;
     }
+
+    List<El> toastEls() {
+        List<El> l = new ArrayList<El>();
+        long dt = now() - postedAt;
+        if (X.equals(fg) && "thread".equals(scr) && toastLife > 0 && dt >= toastDelay && dt < toastDelay + toastLife) {
+                Runnable go = new Runnable() { public void run() { scr = "detail"; toastTapped = true; toastTaps++; events.add("toast touché " + (now() - postedAt) + " ms après l'envoi"); } };
+                if (toastStruct == 0) l.add(btn(toastText, 760, 2150, 1040, 2230, go));
+                else if (toastStruct == 1) { El c = btn("", 700, 2130, 1060, 2250, go); c.add(e(toastText, 760, 2150, 1040, 2230)); l.add(c); }
+                else { El c = btn("", 40, 2130, 1060, 2250, go); c.add(e("Votre réponse a été envoyée. " + toastText, 80, 2150, 1000, 2230)); l.add(c); }
+            }
+        return l;
+    }
+
+    /** Fenetres secondaires (toast dans sa propre fenetre). */
+    List<AccessibilityNodeInfo> windowRoots() {
+        List<AccessibilityNodeInfo> w = new ArrayList<AccessibilityNodeInfo>();
+        if (!toastWindow) return w;
+        List<El> t = toastEls();
+        if (t.isEmpty()) return w;
+        AccessibilityNodeInfo r = new AccessibilityNodeInfo();
+        r.pkg = pkgNow(); r.bounds.set(0, 2100, 1080, 2300);
+        for (El x : t) r.kids.add(node(x, r.pkg));
+        w.add(r);
+        return w;
+    }
+
+    /** Signature de ce qui est a l'ecran (sans toucher a l'arbre servi au robot) : sert a simuler les evenements d'accessibilite. */
+    String sigNow() {
+        sync(); advance();
+        StringBuilder sb = new StringBuilder(pkgNow()).append('|');
+        for (El x : build()) sig(x, sb);
+        return sb.toString();
+    }
+    static void sig(El x, StringBuilder sb) { if (x.hidden) return; sb.append(x.text).append(';'); for (El k : x.kids) sig(k, sb); }
 
     void sync() { if (composeNode != null) composeText = String.valueOf(composeNode.text); }
 
@@ -302,8 +344,9 @@ public class Phone implements Sim.Hook {
             l.add(e("o caso da saf do botafogo", 177, 420, 1000, 500));
             El other = cell(640, 940, "Maria", "@maria99", "detail-other");
             l.add(other);
-            if (now() - postedAt > 1800) l.add(cell(960, 1260, "Lero", "@tonnylyear", "detail"));
-            if (now() - postedAt < 5000) l.add(btn("Voir le post", 760, 2150, 1040, 2230, new Runnable() { public void run() { scr = "detail"; } }));
+            if (threadShowsReply && now() - postedAt > 1800) l.add(cell(960, 1260, "Lero", "@tonnylyear", "detail"));
+            long dt = now() - postedAt;
+            if (!toastWindow) l.addAll(toastEls());
             return l;
         }
         if ("detail".equals(scr)) {
@@ -442,6 +485,7 @@ public class Phone implements Sim.Hook {
             return;
         }
         List<El> top = build();
+        if (toastWindow) top.addAll(toastEls());
         El hit = null;
         for (int i = top.size() - 1; i >= 0 && hit == null; i--) hit = deepest(top.get(i), (int) fx, (int) fy);
         if (hit == null) return;

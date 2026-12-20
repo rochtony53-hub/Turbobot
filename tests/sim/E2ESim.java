@@ -51,18 +51,43 @@ public class E2ESim {
         Sim.hook = ph;
     }
 
+    // v1.10.40 : latence de lecture (ms par tick) et evenements d'accessibilite (ecran qui change -> onAccessibilityEvent ~100 ms plus tard, comme Android)
+    static long lat = 0;
+    static boolean toastWin = false;
+    static boolean evt = false;
+    static String evSig = "";
+    static long evAt = 0;
+
+    /** Fait avancer le temps virtuel ; en mode « evenements », par tranches de 40 ms avec livraison des evenements d'accessibilite. */
+    static void advanceTo(long target) throws Exception {
+        if (!evt) { SystemClock.now = Math.max(SystemClock.now, target); Handler.runDue(); return; }
+        while (SystemClock.now < target) {
+            SystemClock.now += Math.min(40L, target - SystemClock.now);
+            Handler.runDue();
+            String sg = ph.sigNow();
+            if (!sg.equals(evSig)) { evSig = sg; evAt = SystemClock.now + 100; }
+            if (evAt > 0 && SystemClock.now >= evAt) {
+                evAt = 0;
+                Sim.root = ph.root();
+                Sim.windows = ph.windowRoots();
+                FlowSim.svc.onAccessibilityEvent(null);
+                grabLog();
+            }
+        }
+    }
+
     /** Boucle du robot (comme onTick) jusqu'a la condition ou le delai (temps virtuel). */
     static boolean run(long maxMs, BooleanSupplier stop) throws Exception {
         long end = SystemClock.now + maxMs;
         while (SystemClock.now < end) {
             if (stop.getAsBoolean()) return true;
             Sim.root = ph.root();
+            Sim.windows = ph.windowRoots();
             long d;
             try { d = (Long) FlowSim.call("step"); }
             catch (RuntimeException ex) { ph.violations.add("exception du service : " + ex.getCause()); ex.printStackTrace(); d = 2000; }
             grabLog();
-            SystemClock.now += Math.max(120L, d);
-            Handler.runDue();
+            advanceTo(SystemClock.now + lat + Math.max(120L, d));
         }
         return stop.getAsBoolean();
     }
@@ -100,6 +125,28 @@ public class E2ESim {
         }
     }
 
+    /** v1.10.40 : toast « Voir le post » fugitif : le robot doit le toucher. */
+    static void toastScenario(String label, int delay, int life, String text, int struct, boolean threadReply, long latency, boolean events) throws Exception {
+        String name = "xcomment · toast « " + text + " » " + label + " (apparait +" + delay + " ms, reste " + life + " ms, latence " + latency + " ms" + (threadReply ? "" : ", fil sans ma réponse") + (events ? ", événements" : ", sans événements") + (toastWin ? ", toast dans sa propre fenêtre" : "") + ")";
+        int f0 = fails;
+        setup("xcomment", false, 1, false);
+        ph.toastDelay = delay; ph.toastLife = life; ph.toastText = text; ph.toastStruct = struct; ph.threadShowsReply = threadReply; ph.toastWindow = toastWin;
+        lat = latency; evt = events; evSig = ""; evAt = 0;
+        boolean done = run(300000L, () -> ph.verified);
+        lat = 0; evt = false;
+        ck("[" + name + "] tâche terminée", done);
+        if (life > 0) ck("[" + name + "] toast « Voir le post » touché (" + ph.toastTaps + ")", ph.toastTapped);
+        ck("[" + name + "] capture = MA réponse (" + (ph.attachedPhoto == null ? "aucune" : ph.attachedPhoto.note) + ")", ph.attachedPhoto != null && ph.attachedPhoto.note.equals("ma réponse : " + Phone.COMMENT));
+        ck("[" + name + "] une seule capture (" + ph.shots + ")", ph.shots == 1);
+        ck("[" + name + "] aucune violation : " + ph.violations, ph.violations.isEmpty());
+        System.out.println((fails > f0 ? "KO  " : "OK  ") + name);
+        if (fails > f0 && System.getenv("VERBOSE") != null) {
+            System.out.println("   --- événements du téléphone : " + ph.events);
+            int n = Integer.parseInt(System.getenv("VERBOSE"));
+            for (int i = Math.max(0, allLog.size() - n); i < allLog.size(); i++) System.out.println("   | " + allLog.get(i));
+        }
+    }
+
     public static void main(String[] a) throws Exception {
         FlowSim.SCR = Class.forName("mg.turbobot.TurboBotService$Screen");
         FlowSim.ITM = Class.forName("mg.turbobot.TurboBotService$Item");
@@ -121,6 +168,28 @@ public class E2ESim {
             scenario("fbfollow", true, 3, false);
         }
         shift = 0;
+        // toast « Voir le post » : de plus en plus fugitif, lecture lente, textes et structures differents
+        if (only == null || "toast".contains(only)) {
+            long[] lats = {0L, 250L};
+            for (long lt : lats) {
+                toastScenario("normal", 300, 5000, "Voir le post", 0, true, lt, true);
+                toastScenario("court", 300, 1500, "Voir le post", 0, false, lt, true);
+                toastScenario("très court", 300, 900, "Voir le post", 0, false, lt, true);
+                toastScenario("éclair", 300, 600, "Voir le post", 1, false, lt, true);
+            }
+            toastScenario("court, sans événements", 300, 1500, "Voir le post", 0, false, 0L, false);
+            toastScenario("tardif", 1200, 1500, "Voir le post", 0, false, 250L, true);
+            toastScenario("« Voir »", 300, 1500, "Voir", 0, false, 250L, true);
+            toastScenario("« View post »", 300, 1500, "View post", 1, false, 250L, true);
+            toastScenario("« Afficher »", 300, 1500, "Afficher", 0, false, 250L, true);
+            toastScenario("« Voir la publication »", 300, 1500, "Voir la publication", 1, false, 250L, true);
+            toastScenario("conteneur + texte combiné", 300, 1500, "Voir le post", 2, false, 250L, true);
+            toastScenario("absent (fil avec ma réponse)", 300, 0, "Voir le post", 0, true, 250L, true);
+            toastWin = true;
+            toastScenario("fenêtre séparée", 300, 1500, "Voir le post", 0, false, 250L, true);
+            toastScenario("fenêtre séparée, très court", 300, 700, "Voir le post", 1, false, 250L, true);
+            toastWin = false;
+        }
         // J'aime TikTok qui demande une capture : « Annuler la tâche » puis « Oui, l'annuler », jamais « Garder la tâche »
         if (only == null || "ttlike".contains(only)) {
             setup("ttlike", false, 0, false);

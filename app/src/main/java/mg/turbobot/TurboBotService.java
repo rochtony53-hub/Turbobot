@@ -1,6 +1,7 @@
 package mg.turbobot;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -31,6 +32,7 @@ import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.text.TextUtils;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -318,10 +320,28 @@ public class TurboBotService extends AccessibilityService {
         instance = this;
         status = "Service prêt";
         log("Service d'accessibilité connecté");
+        try {      // v1.10.40 : lecture des fenetres secondaires (toast X dans sa propre fenetre) ; sans effet si refuse
+            AccessibilityServiceInfo si = getServiceInfo();
+            if (si != null && (si.flags & AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) == 0) {
+                si.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+                setServiceInfo(si);
+            }
+        } catch (Throwable ignored) { }
         dndOff();            // v1.10.29 : si un arret brutal avait laisse « Ne pas deranger » active par nous, on le retablit
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        // v1.10.40 : le toast X « Voir le post » ne reste que 1 a 2 s : on le touche DES qu'il apparait, sans attendre le tick suivant
+        // ni deux lectures identiques de l'ecran. Rien d'autre n'est fait ici (une lecture seulement si une reponse vient d'etre envoyee sur X).
+        if (!running || paused || !cmSent) return;
+        try {
+            if (event != null) {
+                CharSequence ep = event.getPackageName();
+                if (ep != null && !Rules.isX(ep.toString())) return;
+            }
+            xcToastFast("événement");
+        } catch (Throwable ignored) { }
+    }
     @Override public void onInterrupt() { }
 
     @Override
@@ -536,6 +556,93 @@ public class TurboBotService extends AccessibilityService {
     }
 
     /** Note qu'une action vient d'etre faite : on n'agit plus tant que l'ecran n'a pas change (ou delai depasse). */
+    // ---- v1.10.40 : toast X « Voir le post » : touche immediatement ----
+    private long xcToastTryAt;
+
+    private static final class ToastHit {
+        AccessibilityNodeInfo node, clk;
+        Rect r = new Rect();
+        String t = "";
+        boolean visible;
+    }
+
+    /** Racines a lire : la fenetre active, puis (si Android les donne) les autres fenetres de X. */
+    private List<AccessibilityNodeInfo> xcToastRoots() {
+        List<AccessibilityNodeInfo> roots = new ArrayList<AccessibilityNodeInfo>();
+        AccessibilityNodeInfo a = null;
+        try { a = getRootInActiveWindow(); } catch (Throwable ignored) { }
+        if (a != null) roots.add(a);
+        try {
+            List<AccessibilityWindowInfo> ws = getWindows();
+            if (ws != null) {
+                for (AccessibilityWindowInfo w : ws) {
+                    if (w == null) continue;
+                    AccessibilityNodeInfo r = w.getRoot();
+                    if (r != null && r != a) roots.add(r);
+                }
+            }
+        } catch (Throwable ignored) { }
+        return roots;
+    }
+
+    private void xcToastFind(AccessibilityNodeInfo n, AccessibilityNodeInfo clkAnc, int depth, int screenH, ToastHit hit, int[] counter) {
+        if (n == null || hit.node != null || depth > MAX_DEPTH || counter[0] >= MAX_NODES) return;
+        counter[0]++;
+        AccessibilityNodeInfo clk = n.isClickable() ? n : clkAnc;
+        String t = Rules.norm(n.getText());
+        if (t.isEmpty()) t = Rules.norm(n.getContentDescription());
+        if (!t.isEmpty() && !n.isEditable()) {
+            Rect b = new Rect();
+            n.getBoundsInScreen(b);
+            if (b.width() > 0 && b.height() > 0 && Rules.isXToastView(t, b.centerY() > screenH * 0.45f)) {
+                hit.node = n; hit.clk = clk; hit.r.set(b); hit.t = t; hit.visible = n.isVisibleToUser();
+                return;
+            }
+        }
+        int cc = n.getChildCount();
+        for (int k = 0; k < cc && hit.node == null; k++) {
+            AccessibilityNodeInfo c = n.getChild(k);
+            if (c == null) continue;
+            xcToastFind(c, clk, depth + 1, screenH, hit, counter);
+        }
+    }
+
+    /**
+     * Cherche le bouton du toast « Voir le post » (reponse X venant d'etre envoyee) et le touche tout de suite :
+     * clic d'accessibilite d'abord (instantane, aucune coordonnee), sinon tap direct SANS glissement de curseur.
+     * Vrai si un clic a ete envoye.
+     */
+    private boolean xcToastFast(String why) {
+        long now = SystemClock.uptimeMillis();
+        if (!running || paused || !cmSent || xcDupSeen) return false;
+        if (now - cmAt >= 12000L || now - xcViewAt <= 3000L) return false;
+        if (now - xcToastTryAt < 60L) return false;
+        xcToastTryAt = now;
+        int sh = screen()[1];
+        for (AccessibilityNodeInfo root : xcToastRoots()) {
+            CharSequence pc = root.getPackageName();
+            if (pc == null || !Rules.isX(pc.toString())) continue;
+            ToastHit h = new ToastHit();
+            xcToastFind(root, null, 0, sh, h, new int[]{0});
+            if (h.node == null) continue;
+            boolean ok = false;
+            if (h.clk != null) { try { ok = h.clk.performAction(AccessibilityNodeInfo.ACTION_CLICK); } catch (Throwable ignored) { } }
+            String how = "clic d'accessibilité";
+            if (!ok && h.visible) {
+                how = "tap direct";
+                cursorReady = true;       // pas de glissement de curseur : chaque 100 ms compte
+                try { ok = tapForce(h.r.centerX(), h.r.centerY()); } finally { cursorReady = false; }
+            }
+            if (ok) {
+                xcViewAt = now;
+                lastGestureAt = now;
+                log("X : « " + Rules.clip(h.t, 20) + " » touché aussitôt (" + why + ", " + how + ", " + (now - cmAt) + " ms après l'envoi)");
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void markAct(long timeoutMs) {
         actPending = true;
         actSig = lastSig;
@@ -598,6 +705,8 @@ public class TurboBotService extends AccessibilityService {
         Rules.netFb = !prefs.isPr() && prefs.netFb();
         long now = SystemClock.uptimeMillis();
         sitePageNow = false;
+        // v1.10.40 : AVANT tous les garde-fous (geste en cours, 450 ms entre deux gestes, deux lectures identiques) : le toast « Voir le post » est fugitif
+        if (cmSent && xcToastFast("tick")) return 700;
         if (xcHudHold && now - xcHudHoldAt > 120000L) {        // securite : jamais masque plus de 2 min (le bouton ARRÊT doit rester atteignable)
             xcHudHold = false;
             setOverlayHidden(false);
@@ -3302,7 +3411,7 @@ public class TurboBotService extends AccessibilityService {
         cmAt = now;
         cmSendPhase = 0;
         // v1.10.26 : le bloc reste masque (toast « Voir le post », ma reponse, capture) ; il revient a l'arrivee sur PR.SOCIAL
-        return 400;
+        return 250;
     }
 
     private long prChipAt;
