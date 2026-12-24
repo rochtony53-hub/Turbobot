@@ -227,10 +227,18 @@ final class Rules {
 
     static int verifyKind(String t) { return kindOf(t); }
 
+    /** v1.10.41 : titre tronque par la page (« S'abonner sur Inst… ») : on compare le debut commun (au moins « sur ins »). */
+    private static boolean startsTrunc(String t, String full) {
+        if (t.startsWith(full)) return true;
+        String c = t.replace("\u2026", "").replace("...", "").trim();
+        int min = full.indexOf(" sur ") + 7;                         // « s'abonner sur in »
+        return c.length() >= min && c.length() < full.length() && full.startsWith(c);
+    }
+
     static int rowKind(String t) {
-        if (t.startsWith("s'abonner sur instagram") || t.equals("s'abonner")) return 1;
-        if (t.startsWith("liker sur instagram") || t.equals("liker")) return 2;
-        if (t.startsWith("commenter sur instagram")) return 3;
+        if (startsTrunc(t, "s'abonner sur instagram") || t.equals("s'abonner")) return 1;
+        if (startsTrunc(t, "liker sur instagram") || t.equals("liker")) return 2;
+        if (startsTrunc(t, "commenter sur instagram")) return 3;
         // TurboAbonnes + TikTok : uniquement S'abonner et Liker (jamais Partager en story, profil, commentaire)
         if (t.startsWith("s'abonner sur tiktok")) return 1;
         if (t.startsWith("liker sur tiktok") || t.startsWith("aimer sur tiktok")) return 2;
@@ -252,8 +260,16 @@ final class Rules {
         if (t.isEmpty() || t.length() > 22) return false;
         if (t.contains("n'aime plus") || t.contains("unlike") || t.contains("aimé") || t.contains("déjà") || t.contains("deja")
                 || t.contains("already") || t.equals("liked")) return false;
-        return t.equals("j'aime") || t.equals("like") || t.equals("aimer") || t.equals("me gusta") || t.equals("curtir") || t.equals("gefällt mir") || t.equals("mi piace") || t.equals("нравится") || t.equals("beğen") || t.equals("suka") || t.startsWith("j'aime ") || t.startsWith("like ");
+        if (t.equals("j'aime") || t.equals("like") || t.equals("aimer") || t.equals("me gusta") || t.equals("curtir") || t.equals("gefällt mir") || t.equals("mi piace") || t.equals("нравится") || t.equals("beğen") || t.equals("suka") || t.startsWith("j'aime ") || t.startsWith("like ")) return true;
+        // v1.10.41 : libelles du coeur des videos (Reels) et des photos : « J'aime, 1,2 k », « Aimer la vidéo », « J'aime ce reel », « Like reel »
+        return t.matches("(j'aime|aimer|like)([ ,.:·]+(la|cette|ce|le|this|the)?\\s*(publication|vidéo|video|photo|post|reel|réel|reels|clip))?([ ,.:·]+[\\d][\\d\\s.,kmkM]*)?");
     }
+
+    /** Compteur sous un coeur (« 1,2 k », « 345 », « 12 M »). */
+    static boolean isCountText(String t) { return !t.isEmpty() && t.length() <= 10 && t.matches("[\\d][\\d\\s.,kmKM\u202f\u00a0]*"); }
+
+    /** Bouton « Commenter » de la barre d'actions d'une publication / d'un reel. */
+    static boolean isCommentBtn(String t) { return t.equals("commenter") || t.startsWith("commenter,") || t.startsWith("commenter ") || t.equals("comment") || t.startsWith("comment,") || t.startsWith("comment "); }
 
     static boolean isLikedIg(String t) {
         return t.contains("n'aime plus") || t.contains("unlike") || t.contains("j'aime déjà") || t.contains("j'aime deja") || t.contains("déjà aimé") || t.contains("already liked") || t.equals("aimé") || t.equals("aimé(e)")
@@ -262,7 +278,11 @@ final class Rules {
     // ---- Preuve par capture d'ecran (feuille « Ajouter une capture » / « Envoyer pour verification ») ----
     /** v1.10.34 : PR.SOCIAL dit lui-meme « Nous vérifions nous-mêmes. Aucune capture d'écran n'est nécessaire. » : cette tâche n'a JAMAIS de preuve par capture. */
     static boolean isNoCaptureNeeded(String t) { return t.contains("aucune capture") && t.contains("cessaire"); }
-    static boolean isProofAdd(String t) { return t.contains("ajouter une capture") || t.contains("ajoutez une capture"); }
+    static boolean isProofAdd(String t) {
+        if (t.contains("ajouter une capture") || t.contains("ajoutez une capture")) return true;
+        // v1.10.41 : autres libelles du meme bouton (« Ajouter capture d'écran », « Ajoute une capture », « Joindre une capture », « Add a screenshot »...)
+        return t.length() <= 90 && t.matches(".*\\b(ajoute|ajouter|ajoutez|joindre|joignez|joins|importer|importez|téléverser|télécharger|add|upload|attach)\\s+(une\\s+|la\\s+|ta\\s+|votre\\s+|ma\\s+|a\\s+|your\\s+|the\\s+)?(capture|screenshot|photo d'écran).*");
+    }
     static boolean isProofAttached(String t) { return t.contains("appuie pour changer") || t.contains("appuyez pour changer"); }
     /** PR.SOCIAL : une fois la capture jointe, la carte montre « Screenshot_... », « 532 Ko » et un bouton « Changer » (plus « Appuie pour changer »). */
     static boolean isProofFileHint(String t) {
@@ -626,6 +646,35 @@ final class Rules {
     }
 
     static boolean isPageInfo(String t) { return t.matches("\\d+\\s*[\u2013\u2014-]\\s*\\d+\\s+sur\\s+\\d+.*"); }
+
+    /** v1.10.41 : « 11–20 sur 318 » -> {11, 20, 318} ; null si ce n'est pas un pied de liste. */
+    static int[] pageNumbers(String t) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*[\u2013\u2014-]\\s*(\\d+)\\s+sur\\s+(\\d+)").matcher(t == null ? "" : t);
+        if (!m.find()) return null;
+        try { return new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))}; } catch (NumberFormatException e) { return null; }
+    }
+
+    /** Derniere page : « 81–87 sur 87 ». */
+    static boolean isLastPage(String t) {
+        int[] n = pageNumbers(t);
+        return n != null && n[1] >= n[2];
+    }
+
+    /** Fleche « page suivante » (texte, description ou nom d'icone lu par l'accessibilite). */
+    static boolean isNextArrowText(String t) {
+        if (t == null) return false;
+        return t.equals("suivant") || t.equals("suivante") || t.equals("next") || t.equals(">") || t.equals("\u203a") || t.equals("\u00bb") || t.equals("\u2192") || t.equals("\u25b6") || t.equals("\u276f")
+                || t.startsWith("page suivante") || t.startsWith("next page") || t.equals("chevron_right") || t.equals("chevron right") || t.equals("arrow_forward") || t.equals("navigate_next")
+                || t.equals("keyboard_arrow_right") || t.equals("arrow_forward_ios") || t.equals("expand_more_right");
+    }
+
+    /** Fleche « page precedente » : jamais touchee par la recherche de taches. */
+    static boolean isPrevArrowText(String t) {
+        if (t == null) return false;
+        return t.equals("précédent") || t.equals("precedent") || t.equals("précédente") || t.equals("previous") || t.equals("prev") || t.equals("<") || t.equals("\u2039") || t.equals("\u00ab") || t.equals("\u2190")
+                || t.equals("\u25c0") || t.equals("\u276e") || t.startsWith("page précédente") || t.startsWith("page precedente") || t.startsWith("previous page")
+                || t.equals("chevron_left") || t.equals("chevron left") || t.equals("arrow_back") || t.equals("navigate_before") || t.equals("keyboard_arrow_left") || t.equals("arrow_back_ios");
+    }
 
     static boolean isLogout(String t) {
         return t.equals("déconnexion") || t.startsWith("se déconnecter") || t.equals("logout") || t.equals("log out") || t.equals("sign out");

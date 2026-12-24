@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
     private View fabView;
     private ImageView logo;
     private ObjectAnimator floatAnim;
+    private static final boolean ANIMATE_LOGO = false;
     private int toggleState = -1;
     private int pillColor = 0;
     private int lastPhase = -2;
@@ -118,12 +119,24 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
+        light = prefs.uiLight();                         // v1.10.41 : mode clair par defaut
+        setTheme(light ? R.style.AppThemeLight : R.style.AppTheme);
+        super.onCreate(savedInstanceState);
         license = new LicenseManager(this);
         setContentView(buildUi());
+        if (light && Build.VERSION.SDK_INT >= 26) {
+            try { getWindow().getDecorView().setSystemUiVisibility(getWindow().getDecorView().getSystemUiVisibility() | 0x10); } catch (Throwable ignored) { }   // icones sombres sur la barre du bas
+        }
         refresh();
+        if (reopenSettings) {
+            reopenSettings = false;
+            ui.post(new Runnable() { @Override public void run() { openSettings(); } });
+        }
     }
+
+    private boolean light;
+    private static boolean reopenSettings;
 
     @Override
     protected void onResume() {
@@ -151,7 +164,7 @@ public class MainActivity extends Activity {
     }
 
     private void startFloat() {
-        if (logo == null) return;
+        if (logo == null || !ANIMATE_LOGO) return;        // v1.10.41 : logo FIXE (plus de flottement)
         if (floatAnim == null) {
             floatAnim = ObjectAnimator.ofFloat(logo, View.TRANSLATION_Y, 0f, -dp(4));
             floatAnim.setDuration(1400);
@@ -172,8 +185,30 @@ public class MainActivity extends Activity {
     }
 
     private int c(int colorRes) {
-        return getColor(colorRes);
+        int v = getColor(colorRes);
+        if (!light) return v;
+        // palette du mode clair (les couleurs vives restent, celles qui n'ont plus de contraste sur fond clair sont assombries)
+        if (colorRes == R.color.bg) return getColor(R.color.bg_light);
+        if (colorRes == R.color.text) return getColor(R.color.text_light);
+        if (colorRes == R.color.muted) return getColor(R.color.muted_light);
+        if (colorRes == R.color.green) return 0xFF0B9B5E;
+        if (colorRes == R.color.amber) return 0xFFB86E00;
+        if (colorRes == R.color.violet) return 0xFF7B3FE0;
+        if (colorRes == R.color.orange) return 0xFFE06400;
+        return v;
     }
+
+    /** Couleurs « panneau » selon le mode (clair / sombre). */
+    private int cCard() { return light ? 0xFFFFFFFF : 0xFF1A1A24; }
+    private int cTile() { return light ? 0xFFEEF0F8 : 0xFF12121A; }
+    private int cChip() { return light ? 0xFFE4E8F2 : 0xFF23232F; }
+    private int cBar() { return light ? 0xFFFFFFFF : 0xFF1B1B25; }
+    private int cGhost() { return light ? 0xFFE3E6F0 : 0xFF2B2B3A; }
+    private int cGhostText() { return light ? 0xFF3A3F55 : 0xFFD2D2E0; }
+    /** Fond teinte d'une couleur d'accent (sombre : tres fonce ; clair : tres pale) et la couleur du texte qui va dessus. */
+    private int tintBg(int accent, float dark) { return light ? shade(accent, 0.84f) : shade(accent, dark); }
+    private int tintFg(int accent) { return light ? shade(accent, -0.30f) : accent; }
+    private void glowText(TextView t, int radiusPx, int color) { if (!light) t.setShadowLayer(radiusPx, 0, 0, color); }
 
     // =====================================================================
     //  Construction de l'interface
@@ -239,7 +274,7 @@ public class MainActivity extends Activity {
             bgImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
             f.addView(bgImg, new FrameLayout.LayoutParams(MATCH, MATCH));
             View dim = new View(this);
-            dim.setBackgroundColor(0xC20A0A0F);
+            dim.setBackgroundColor(light ? 0xEFF3F4FA : 0xC20A0A0F);
             f.addView(dim, new FrameLayout.LayoutParams(MATCH, MATCH));
         } catch (Throwable ignored) { }
     }
@@ -260,13 +295,13 @@ public class MainActivity extends Activity {
         logo.setImageResource(R.drawable.robot_logo);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setContentDescription("Robot TurboPR");
-        row.addView(logo, new LinearLayout.LayoutParams(dp(70), dp(70)));
+        row.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40)));       // v1.10.41 : logo petit
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView title = text("TURBOPR", 30, R.color.text, true);
         title.setLetterSpacing(0.16f);
-        title.setShadowLayer(dp(12), 0, 0, c(R.color.cyan));
+        glowText(title, dp(12), c(R.color.cyan));
         TextView sub = text("ABONNER · LIKER · TURBOABONNES & PR.SOCIAL " + versionName().toUpperCase(Locale.ROOT), 11, R.color.cyan, true);
         sub.setLetterSpacing(0.12f);
         sub.setPadding(0, dp(2), 0, 0);
@@ -450,7 +485,7 @@ public class MainActivity extends Activity {
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
             t.setPadding(0, dp(7), 0, dp(7));
-            t.setBackground(clayCut(0xFF23232F, 7, 3));
+            t.setBackground(clayCut(cChip(), 7, 3));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP, 1f);
             lp.leftMargin = i == 0 ? 0 : dp(4);
             steps.addView(t, lp);
@@ -510,7 +545,7 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(8), dp(14), dp(16), dp(10) + dp(6));
-        bar.setBackground(clayCut(0xFF1B1B25, 14, 6));
+        bar.setBackground(clayCut(cBar(), 14, 6));
         FrameLayout back = new FrameLayout(this);
         back.setBackground(ripple(rounded(0x00000000, 24, 0, 0), 24));
         back.addView(new IconView(this, IconView.BACK, c(R.color.cyan)), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
@@ -523,7 +558,7 @@ public class MainActivity extends Activity {
         tc.setOrientation(LinearLayout.VERTICAL);
         TextView t = text("PARAMÈTRES", 20, R.color.text, true);
         t.setLetterSpacing(0.12f);
-        t.setShadowLayer(dp(8), 0, 0, c(R.color.violet));
+        glowText(t, dp(8), c(R.color.violet));
         tc.addView(t);
         tc.addView(text("Réglages du robot", 12, R.color.muted, false));
         bar.addView(tc, new LinearLayout.LayoutParams(0, WRAP, 1f));
@@ -711,6 +746,14 @@ public class MainActivity extends Activity {
         // ----- Outils : notifications, mode test, statistiques -----
         LinearLayout tl = card();
         tl.addView(sectionTitle("Outils", R.color.cyan));
+        tl.addView(switchRow("Mode clair (décoché : mode sombre). L'écran se recharge.", prefs.uiLight(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                if (on == prefs.uiLight()) return;
+                prefs.setUiLight(on);
+                reopenSettings = true;
+                recreate();
+            }
+        }));
         tl.addView(switchRow("Notifications : arrêt du robot, plus de tâche pendant 10 min, mode test.", prefs.notif(), new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
                 prefs.setNotif(on);
@@ -838,8 +881,8 @@ public class MainActivity extends Activity {
                 b.setBackground(ripple(clayCut(accent, 10, 5), 10));
                 b.setElevation(0f);
             } else {
-                b.setTextColor(accent);
-                b.setBackground(ripple(clayCut(shade(accent, -0.62f), 10, 3), 10));
+                b.setTextColor(tintFg(accent));
+                b.setBackground(ripple(clayCut(tintBg(accent, -0.62f), 10, 3), 10));
                 b.setElevation(0f);
             }
         }
@@ -988,7 +1031,7 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(clayCut(0xFF1A1A24, 16, 6));
+        card.setBackground(clayCut(cCard(), 16, 6));
         card.setPadding(dp(16), dp(16), dp(16), dp(16) + dp(6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
         lp.bottomMargin = dp(14);
@@ -1000,11 +1043,11 @@ public class MainActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(clayCut(0xFF12121A, 9, 4));
+        t.setBackground(clayCut(cTile(), 9, 4));
         t.setPadding(dp(6), dp(12), dp(6), dp(10) + dp(4));
         TextView v = text("0", 22, accentRes, true);
         v.setGravity(Gravity.CENTER);
-        v.setShadowLayer(dp(6), 0, 0, c(accentRes));
+        glowText(v, dp(6), c(accentRes));
         TextView cap = text(caption, 11, R.color.muted, false);
         cap.setGravity(Gravity.CENTER);
         t.addView(v, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -1044,8 +1087,8 @@ public class MainActivity extends Activity {
     private Button outlineButton(String label, int accentRes, View.OnClickListener l) {
         Button b = baseButton(label, l);
         int a = c(accentRes);
-        b.setTextColor(shade(a, 0.25f));
-        b.setBackground(ripple(clayCut(shade(a, -0.62f), 10, 5), 10));
+        b.setTextColor(light ? shade(a, -0.35f) : shade(a, 0.25f));
+        b.setBackground(ripple(clayCut(tintBg(a, -0.62f), 10, 5), 10));
         b.setPadding(dp(16), dp(12), dp(16), dp(12) + dp(5));
         return b;
     }
@@ -1066,8 +1109,8 @@ public class MainActivity extends Activity {
     /** Bouton discret (action secondaire). */
     private Button ghostButton(String label, View.OnClickListener l) {
         Button b = baseButton(label, l);
-        b.setTextColor(0xFFD2D2E0);
-        b.setBackground(ripple(clayCut(0xFF2B2B3A, 10, 4), 10));
+        b.setTextColor(cGhostText());
+        b.setBackground(ripple(clayCut(cGhost(), 10, 4), 10));
         b.setPadding(dp(16), dp(12), dp(16), dp(12) + dp(4));
         return b;
     }
@@ -1440,8 +1483,8 @@ public class MainActivity extends Activity {
         int pc = c(running ? R.color.green : R.color.amber);
         if (pc != pillColor) {
             pillColor = pc;
-            tvStatus.setTextColor(pc);
-            tvStatus.setBackground(clayCut(shade(pc, -0.72f), 12, 4));
+            tvStatus.setTextColor(tintFg(pc));
+            tvStatus.setBackground(clayCut(tintBg(pc, -0.72f), 12, 4));
         }
 
         // etapes + dernieres actions
@@ -1453,8 +1496,8 @@ public class MainActivity extends Activity {
             if (t.getTag() == null || ((Integer) t.getTag()) != chip + 10 * (pr ? 1 : 0)) {
                 t.setTag(chip + 10 * (pr ? 1 : 0));
                 if (chip == 1) { t.setBackground(clayCut(accent, 7, 3)); t.setTextColor(c(R.color.ink)); }
-                else if (chip == 2) { t.setBackground(clayCut(shade(c(R.color.green), -0.55f), 7, 3)); t.setTextColor(c(R.color.green)); }
-                else { t.setBackground(clayCut(0xFF23232F, 7, 3)); t.setTextColor(c(R.color.muted)); }
+                else if (chip == 2) { t.setBackground(clayCut(tintBg(c(R.color.green), -0.55f), 7, 3)); t.setTextColor(tintFg(c(R.color.green))); }
+                else { t.setBackground(clayCut(cChip(), 7, 3)); t.setTextColor(c(R.color.muted)); }
             }
         }
         if (running) {
@@ -1502,7 +1545,7 @@ public class MainActivity extends Activity {
         power.setOn(running);
         tvPowerLabel.setText(running ? "DÉSACTIVER LA TÂCHE" : "ACTIVER LA TÂCHE");
         tvPowerLabel.setTextColor(c(running ? R.color.pink : R.color.green));
-        tvPowerLabel.setShadowLayer(dp(10), 0, 0, c(running ? R.color.red : R.color.green));
+        glowText(tvPowerLabel, dp(10), c(running ? R.color.red : R.color.green));
         tvPowerHint.setText(running
                 ? "Le robot travaille sur " + prefs.siteName() + ". Touchez pour arrêter."
                 : "Ouvrez " + prefs.siteName() + " sur la page « Tâches », puis touchez le bouton.");

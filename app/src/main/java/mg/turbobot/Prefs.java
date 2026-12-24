@@ -178,6 +178,9 @@ final class Prefs {
     /** v1.10.34 : le panneau flottant est un petit carre par defaut ; « AFFICHER » l'agrandit (choix memorise). */
     boolean hudBig() { return sp.getBoolean("hud_big", false); }
     void setHudBig(boolean v) { sp.edit().putBoolean("hud_big", v).apply(); }
+    /** v1.10.41 : mode clair par defaut (le mode sombre reste disponible dans les Parametres). */
+    boolean uiLight() { return sp.getBoolean("ui_light", true); }
+    void setUiLight(boolean v) { sp.edit().putBoolean("ui_light", v).apply(); }
     boolean cursor() { return sp.getBoolean("cursor", true); }
     void setCursor(boolean v) { sp.edit().putBoolean("cursor", v).apply(); }
     int dockX() { return sp.getInt("dock_x", -1); }

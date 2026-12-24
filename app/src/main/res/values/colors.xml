@@ -21,4 +21,9 @@
     <!-- PR.SOCIAL -->
     <color name="orange">#FF7A18</color>
     <color name="panel">#101017</color>
+    <!-- Mode clair (v1.10.41) -->
+    <color name="bg_light">#F3F4FA</color>
+    <color name="card_light">#FFFFFF</color>
+    <color name="text_light">#14161F</color>
+    <color name="muted_light">#565B70</color>
 </resources>

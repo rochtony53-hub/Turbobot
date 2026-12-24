@@ -1,5 +1,12 @@
 # TurboBot
 
+> **v1.10.41 : liste sans fin, J'aime des reels, interface claire.**
+> - **Recherche de tâches (PR.SOCIAL et TurboAbonnés, y compris la nouvelle interface « Vues / Tâches »)** : quand la page n'a rien d'acceptable, le robot passe à la **page suivante** (flèche de droite du pied de liste « 1–10 sur 318 », avec ou sans texte), remonte en haut de la nouvelle page, la redescend en cherchant, puis recommence. Dernière page (« 81–87 sur 87 ») : retour à la 1re page par la flèche de gauche, et on repart. Avant, il revenait en arrière toutes les 3 pages et tournait entre les pages 1 à 4.
+> - **J'aime Instagram** : le cœur d'un **reel / d'une vidéo** (colonne de droite) et celui d'une **photo** (barre sous l'image) sont trouvés par leur libellé (« J'aime », « J'aime, 1,2 k »…) ou, sans libellé, par leur position à côté de « Commenter » (un seul appui, jamais deux). Photo dont la barre est sous le bord de l'écran : il descend. Rien de lisible : double appui sur la publication (ne retire jamais un J'aime).
+> - **« Ajouter une capture d'écran »** : le robot relit l'écran avant d'appuyer et refuse tout appui qui tombe dans la zone d'« Annuler la tâche » ; libellés plus larges (« Ajouter capture… », « Joindre une capture… »).
+> - **Interface** : logo TurboPR petit et fixe, panneaux arrondis, mode clair par défaut (réglage « Mode clair » dans Paramètres → Outils pour revenir au sombre).
+> - Testé sur téléphone **simulé** (tests/sim : PagerSim, IgLikeSim) : ce n'est pas un vrai téléphone.
+
 > **v1.10.40 : X commentaire, le toast « Voir le post » est touché AUSSITÔT (il disparaît en 1 à 2 s).** Avant, après « Répondre », le robot attendait
 > la fin du geste (450 ms), puis DEUX lectures identiques de l'écran, puis le glissement du curseur (~280 ms) : le toast avait déjà disparu.
 > Maintenant : (1) à chaque évènement d'accessibilité de X (dès que le toast apparaît) ET au tout début de chaque tick, avant tous les garde-fous,

@@ -553,6 +553,7 @@ public class TurboBotService extends AccessibilityService {
         sheetStuck = 0;
         abortTask = false;
         igSince = 0L;
+        igFindScrolls = 0; igDoubleTapped = false; heartGuess = false; igFindAt = 0L;
     }
 
     /** Note qu'une action vient d'etre faite : on n'agit plus tant que l'ecran n'a pas change (ou delai depasse). */
@@ -1173,6 +1174,7 @@ public class TurboBotService extends AccessibilityService {
                 intentBroken = false;
                 intentLaunchedAt = 0L;
                 igSince = 0L;
+                igFindScrolls = 0; igDoubleTapped = false; heartGuess = false; igFindAt = 0L;
                 igTicks = 0;
                 linkTries = 0;
                 linkWait = 0;
@@ -1632,7 +1634,7 @@ public class TurboBotService extends AccessibilityService {
             noTaskNotified = false;
             idleTicks = 0;
             noRowTicks = 0;
-            pageClicks = 0;
+            pgReset();
             int kk = pr ? 1 : Rules.rowKind(best.t);
             resetTask();
             curKind = kk;
@@ -1666,7 +1668,7 @@ public class TurboBotService extends AccessibilityService {
         // 4b. PR.SOCIAL : pas sur la page « Tâches » (Accueil, Mes tâches, Portefeuille...) : onglet « Tâches » de la barre du bas
         // v1.10.33 : la page est la liste des taches meme si « Tous les réseaux » n'est pas lisible (bandeau « Limite horaire », cartes 10 / 200, « ouvertes »...)
         // v1.10.34 : PR.SOCIAL : l'entete (« Instagram 65 tâches · », Type / Tri) peut etre defilee hors de l'ecran : « 1–10 sur 65 » (pied de la liste) prouve que c'est la liste
-        boolean headOk = s.has(pr ? PR_HEAD : T_HEAD) || (pr ? s.has(PR_PAGEINFO) : (s.has(T_LISTX) || (s.has(T_OPEN) && s.has(T_TODAY))));
+        boolean headOk = s.has(pr ? PR_HEAD : T_HEAD) || (pr ? s.has(PR_PAGEINFO) : (s.has(T_LISTX) || s.has(PR_PAGEINFO) || (s.has(T_OPEN) && s.has(T_TODAY))));
         if (!headOk && (tabTries >= 6 || noTabTicks >= 12) && now >= tabGiveUpUntil) {
             // 6 essais d'onglet / de rechargement sans reconnaitre la liste : on ne boucle plus sur l'onglet, on DEFILE la page pour y chercher des taches
             tabGiveUpUntil = now + 90000L;
@@ -1741,6 +1743,18 @@ public class TurboBotService extends AccessibilityService {
         idleTicks++;
         noRowTicks++;
         int[] sc = screen();
+        if (pgWrap) {
+            // retour a la 1re page en cours : pas de balayage des pages deja parcourues
+            if (clickNextPage(s)) { noRowTicks = 0; return 1500; }
+        }
+        if (pgTop > 0) {
+            // v1.10.41 : nouvelle page de la liste : on REMONTE d'abord (le pied de liste, ou la fleche, laisse la vue en bas), puis on la descend en cherchant
+            pgTop--;
+            setStatus("Nouvelle page : je remonte au début de la liste…");
+            swipe(sc[0] * 0.5f, sc[1] * 0.26f, sc[0] * 0.5f, sc[1] * 0.80f);
+            if (pgTop == 0) { noRowTicks = 0; scanDown = true; }
+            return 800;
+        }
         boolean atEnd = noRowTicks > 3 && stableCount >= 3;
         if (scanDown && !atEnd && noRowTicks <= 70) {
             setStatus("Recherche d'une tâche connue (défilement " + noRowTicks + ")…");
@@ -1778,7 +1792,7 @@ public class TurboBotService extends AccessibilityService {
     private long tabHop(Screen s, long now) {
         if (followDone || taskStarted || needProof || s.has(PR_BANNER) || now - lastHopAt < 15000L) return -1L;
         int[] sc = screen();
-        String[] order = {"portefeuille", "accueil", "profil", "mes tâches", "mes taches"};
+        String[] order = {"portefeuille", "accueil", "vues", "profil", "mes tâches", "mes taches"};
         for (int k = 0; k < order.length; k++) {
             int idx = (hopIdx + k) % order.length;
             Item tab = null;
@@ -1918,6 +1932,7 @@ public class TurboBotService extends AccessibilityService {
         linkSeenAt = 0L;
         linkUnstable = 0;
         igSince = 0L;
+        igFindScrolls = 0; igDoubleTapped = false; heartGuess = false; igFindAt = 0L;
         intent = 0;
         setPhase(1);
     }
@@ -3982,7 +3997,41 @@ public class TurboBotService extends AccessibilityService {
                 if (best == null || x.r.top < best.r.top) best = x;
             }
         }
-        if (best != null && !liked) log("Coeur du post : " + best.r.centerX() + "," + best.r.centerY());
+        if (!liked) {
+            heartGuess = false;
+            if (best == null) { best = guessHeart(s); heartGuess = best != null; }
+        }
+        if (best != null && !liked) log("Coeur du post" + (heartGuess ? " (deviné à côté de « Commenter »)" : "") + " : " + best.r.centerX() + "," + best.r.centerY());
+        return best;
+    }
+
+    private boolean heartGuess;          // v1.10.41 : coeur trouve par sa position (sans libelle) : etat inconnu, un seul appui
+    private int igFindScrolls;
+
+    /** Reel / photo : « Commenter » est visible mais aucun coeur ne porte de libelle : le coeur est l'icone juste AU-DESSUS (reel, colonne de droite) ou juste A GAUCHE (barre sous la photo). */
+    private Item guessHeart(Screen s) {
+        int[] sc = screen();
+        Item cm = null;
+        for (Item x : s.items) {
+            if (x.r.top <= sc[1] * 0.10f || x.t.isEmpty() || !Rules.isCommentBtn(x.t)) continue;
+            if (cm == null || x.r.top < cm.r.top) cm = x;
+        }
+        if (cm == null) return null;
+        boolean reel = cm.r.centerX() > sc[0] * 0.70f;
+        Item best = null;
+        for (Item y : s.items) {
+            if (y == cm || y.edit || y.r.top <= 0 || y.r.width() > sc[0] * 0.30f) continue;
+            boolean okText = y.t.isEmpty() || Rules.isLikeBtn(y.t);       // jamais un coeur deja aime (« Je n'aime plus ») : un appui le RETIRERAIT
+            if (!okText || !y.isClk()) continue;
+            int dy = cm.r.centerY() - y.r.centerY(), dx = cm.r.centerX() - y.r.centerX();
+            if (reel) {
+                if (Math.abs(dx) > 90 || dy < 60 || dy > 320) continue;                        // colonne de droite : au-dessus de « Commenter »
+                if (best == null || y.r.centerY() > best.r.centerY()) best = y;               // le plus proche (le coeur est juste au-dessus)
+            } else {
+                if (Math.abs(dy) > 70 || dx < 40 || dx > 330) continue;                        // barre sous la photo : a gauche de « Commenter »
+                if (best == null || y.r.centerX() > best.r.centerX()) best = y;
+            }
+        }
         return best;
     }
 
@@ -3991,7 +4040,7 @@ public class TurboBotService extends AccessibilityService {
         Item h = postHeart(s, false);       // coeur du post pas encore aime
         Item likedItem = postHeart(s, true); // coeur du post deja aime
         boolean liked = likedItem != null || (h == null && s.has(LIKED));
-        if (liked && (followClicked || h == null)) {
+        if (liked && (followClicked || h == null || (heartGuess && likedItem != null))) {
             followDone = true;
             setStatus("Like effectué, retour à TurboAbonnes…");
             return 300 + rnd.nextInt(300);
@@ -4003,6 +4052,13 @@ public class TurboBotService extends AccessibilityService {
             igClickAt = SystemClock.uptimeMillis();
             setStatus("Instagram : J'aime");
             return 700 + rnd.nextInt(400);
+        }
+        if (h != null && followClicked && heartGuess) {
+            // coeur deviné par sa position : son etat n'est pas lisible, un 2e appui pourrait RETIRER le J'aime -> un seul appui, puis retour (PR.SOCIAL verifie)
+            if (SystemClock.uptimeMillis() - igClickAt < 2500L) { setStatus("Instagram : J'aime…"); return 400; }
+            followDone = true;
+            log("J'aime : coeur sans libellé touché une fois, retour à " + prefs.siteName() + " pour vérifier");
+            return 300;
         }
         if (h != null && followClicked) {
             // v1.10.31 : on laisse 4,5 s au coeur pour se remplir ; JAMAIS de « Vérifier » si le coeur est toujours vide
@@ -4016,13 +4072,44 @@ public class TurboBotService extends AccessibilityService {
             }
             return 700;
         }
-        if ((SystemClock.uptimeMillis() - igSince) >= 8000) logSample("instagram", s);
-        if ((SystemClock.uptimeMillis() - igSince) > 30000) {
+        long igAgeL = SystemClock.uptimeMillis() - igSince;
+        if (h == null && !followClicked) {
+            int[] sc = screen();
+            boolean reel = false;
+            for (Item x : s.items) if (x.r.top > 0 && !x.t.isEmpty() && Rules.isCommentBtn(x.t) && x.r.centerX() > sc[0] * 0.70f) { reel = true; break; }
+            // photo dont la barre d'actions est sous le bord de l'ecran : on descend un peu (jamais sur un reel : le glissement changerait de video)
+            if (!reel && igAgeL >= 3500L && igAgeL < 16000L && igFindScrolls < 4 && SystemClock.uptimeMillis() - igFindAt >= 1700L) {
+                igFindAt = SystemClock.uptimeMillis();
+                igFindScrolls++;
+                setStatus("Instagram : je descends pour trouver le coeur…");
+                swipe(sc[0] * 0.5f, sc[1] * 0.74f, sc[0] * 0.5f, sc[1] * 0.40f);
+                return 900;
+            }
+            // dernier recours : double appui sur la publication (Instagram ne retire JAMAIS un J'aime par double appui)
+            if (igAgeL >= 14000L && !igDoubleTapped) {
+                igDoubleTapped = true;
+                doubleTapForce(sc[0] * 0.5f, sc[1] * (reel ? 0.45f : 0.36f));
+                log("J'aime : coeur introuvable, double appui sur la publication");
+                pushEvent("J'aime : double appui");
+                igClickAt = SystemClock.uptimeMillis();
+                return 1200;
+            }
+            if (igDoubleTapped && SystemClock.uptimeMillis() - igClickAt >= 2500L) {
+                followDone = true;
+                log("J'aime : double appui fait, retour à " + prefs.siteName() + " pour vérifier");
+                return 300;
+            }
+        }
+        if (igAgeL >= 8000) logSample("instagram", s);
+        if (igAgeL > 30000) {
             abortTask = true;
             log("Publication Instagram illisible après 30 s : tâche annulée");
         }
         return 800;
     }
+
+    private long igFindAt;
+    private boolean igDoubleTapped;
 
 
     // =====================================================================
@@ -4968,30 +5055,89 @@ public class TurboBotService extends AccessibilityService {
     }
 
     private long lastTabAt;
-    private int pageClicks, diagSeen;
+    private int diagSeen;
     private long notOursSince, tooFastAt;
     private String rowKeyL = "";
 
-    /** Pied de liste « 1–10 sur 74 » : fleche « page suivante » (la plus a droite) ; apres 3 essais sans effet, la fleche de gauche. */
+    // v1.10.41 : pagination « 1–10 sur 74 » : la recherche de taches parcourt les pages une a une (fleche SUIVANTE seulement), sans jamais osciller entre 2 pages
+    private String pgInfoPrev = "";
+    private boolean pgClicked, pgWrap;
+    private int pgSame, pgTop, pgSearch;
+
+    private void pgReset() { pgInfoPrev = ""; pgClicked = false; pgWrap = false; pgSame = 0; pgTop = 0; pgSearch = 0; }
+
+    private boolean arrowEnabled(Item x) {
+        try { return x.clk == null || x.clk.isEnabled(); } catch (Throwable ignored) { return true; }
+    }
+
+    /** Fleche (suivante ou precedente) du pied de liste : par texte / description / nom d'icone, sinon bouton sans texte sur la ligne de « 1–10 sur 74 ». */
+    private Item pagerArrow(Screen s, Item info, boolean next) {
+        int[] sc = screen();
+        Item best = null;
+        for (Item x : s.items) {
+            if (x.edit || x.t.isEmpty() || x.r.top <= 0 || !arrowEnabled(x)) continue;
+            if (next ? Rules.isNextArrowText(x.t) : Rules.isPrevArrowText(x.t)) {
+                if (best == null || x.r.centerY() > best.r.centerY()) best = x;       // la plus basse (pied de liste)
+            }
+        }
+        if (best != null || info == null) return best;
+        for (Item x : s.items) {
+            if (x == info || x.edit || x.r.top <= 0 || !arrowEnabled(x)) continue;
+            if (Math.abs(x.r.centerY() - info.r.centerY()) > info.r.height() * 2 + 60) continue;
+            if (x.r.width() > sc[0] * 0.30f || x.r.height() > sc[1] * 0.12f) continue;
+            if (!x.t.isEmpty() && !Rules.isNextArrowText(x.t) && !Rules.isPrevArrowText(x.t)) continue;     // un autre libelle n'est pas une fleche
+            if (!x.t.isEmpty() && (next ? Rules.isPrevArrowText(x.t) : Rules.isNextArrowText(x.t))) continue;
+            if (next) { if (x.r.centerX() > info.r.centerX() && (best == null || x.r.centerX() > best.r.centerX())) best = x; }
+            else if (best == null || x.r.centerX() < best.r.centerX()) best = x;
+        }
+        return best;
+    }
+
+    /**
+     * Rien d'acceptable sur cette page de la liste : « page suivante » (fleche de droite du pied de liste), page apres page, sans fin.
+     * Derniere page (« 81–87 sur 87 ») : retour au debut par la fleche de gauche, puis on recommence. Faux = pas de fleche utilisable (autres moyens).
+     */
     private boolean clickNextPage(Screen s) {
         Item info = null;
         for (Item x : s.items) if (!x.t.isEmpty() && Rules.isPageInfo(x.t)) { info = x; break; }
-        Item best = null, left = null;
-        for (Item x : s.items) {
-            boolean byText = x.t.equals("suivant") || x.t.equals("page suivante") || x.t.equals("next") || x.t.equals(">") || x.t.equals("\u203a")
-                    || x.t.startsWith("page suivante");
-            if (byText) { best = x; break; }
-            if (info != null && x.t.isEmpty() && Math.abs(x.r.centerY() - info.r.centerY()) < info.r.height() * 2 + 60 && x.r.centerX() > info.r.right) {
-                if (best == null || x.r.centerX() > best.r.centerX()) best = x;
-                if (left == null || x.r.centerX() < left.r.centerX()) left = x;
-            }
+        String cur = info != null ? info.t : "";
+        if (pgClicked) { if (!cur.isEmpty() && cur.equals(pgInfoPrev)) pgSame++; else pgSame = 0; }
+        pgClicked = false;
+        int[] nums = info != null ? Rules.pageNumbers(info.t) : null;
+        boolean last = nums != null && nums[1] >= nums[2];
+        boolean first = nums != null && nums[0] <= 1;
+        if (last && !pgWrap && !first) {
+            pgWrap = true;
+            pgSame = 0;
+            pgSearch = 0;
+            log("Dernière page de la liste (" + Rules.clip(info.raw, 18) + ") : retour à la première page puis on recommence");
+            pushEvent("Liste : retour à la 1re page");
         }
+        if (pgWrap) {
+            if (nums == null) {
+                // pied de liste hors de l'ecran : on descend pour le retrouver (8 fois au plus)
+                if (++pgSearch > 8) { pgWrap = false; pgSearch = 0; pgInfoPrev = ""; return false; }
+                int[] sw = screen();
+                swipe(sw[0] * 0.5f, sw[1] * 0.74f, sw[0] * 0.5f, sw[1] * 0.34f);
+                return true;
+            }
+            pgSearch = 0;
+            if (first) { pgWrap = false; pgSame = 0; pgInfoPrev = ""; pgTop = 3; log("Retour à la 1re page : on recommence la recherche"); return true; }
+            Item pv = pagerArrow(s, info, false);
+            if (pv == null || pgSame >= 3) { pgWrap = false; pgSame = 0; pgInfoPrev = ""; log("Retour à la 1re page : flèche de gauche inutilisable, j'utilise un autre onglet"); return false; }
+            pgInfoPrev = cur; pgClicked = true;
+            setStatus("Liste parcourue : retour à la première page (" + Rules.clip(info.raw, 16) + ")");
+            clickWeb(pv);
+            return true;
+        }
+        Item best = pagerArrow(s, info, true);
         if (best == null) return false;
-        Item t = (pageClicks >= 3 && left != null && left != best) ? left : best;
-        pageClicks = (pageClicks + 1) % 6;
-        setStatus("Liste épuisée : page suivante");
+        if (pgSame >= 3) { pgSame = 0; pgInfoPrev = ""; log("« Page suivante » sans effet (3 appuis) : autre moyen"); return false; }
+        pgInfoPrev = cur; pgClicked = true;
+        setStatus("Liste épuisée : page suivante" + (info != null ? " (" + Rules.clip(info.raw, 16) + ")" : ""));
         pushEvent("Liste : page suivante");
-        clickWeb(t);
+        clickWeb(best);
+        pgTop = 3;                      // la nouvelle page commence en haut : on remonte avant de la descendre
         return true;
     }
 
@@ -5422,6 +5568,20 @@ public class TurboBotService extends AccessibilityService {
             log("Bouton « " + Rules.clip(it.t, 24) + " » déplacé ou page zoomée : on relit avant de toucher");
             guardBlocked = true;
             return false;
+        }
+        if (!it.t.isEmpty() && (Rules.isProofAdd(it.t) || Rules.isProofSend(it.t))) {
+            // v1.10.41 : « Ajouter une capture » / « Envoyer pour vérification » sont juste au-dessus de « Annuler la tâche » : on relit l'écran avant d'appuyer
+            // (une page qui a encore bougé ferait tomber l'appui sur « Annuler ») et on refuse tout point qui tombe dans la zone d'« Annuler la tâche » / « Le lien ne marche pas ».
+            if (inDanger(it.r.centerX(), it.r.centerY())) {
+                log("Appui refusé : « " + Rules.clip(it.t, 24) + " » " + it.r.centerX() + "," + it.r.centerY() + " est dans la zone d'« Annuler la tâche » : je relis");
+                guardBlocked = true;
+                return false;
+            }
+            if (!stillThere(it)) {
+                log("Bouton « " + Rules.clip(it.t, 24) + " » déplacé : on relit avant de toucher");
+                guardBlocked = true;
+                return false;
+            }
         }
         String key = it.t + "@" + it.r.centerX() + "," + it.r.centerY();
         if (key.equals(webKey) && now - webAt < 30000) webRepeat++; else { webKey = key; webRepeat = 0; }

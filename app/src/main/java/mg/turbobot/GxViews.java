@@ -16,7 +16,7 @@ import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 import android.view.View;
 
-/** Elements graphiques "gamer" : forme a coins coupes, gros bouton power, bouton parametres. */
+/** Elements graphiques : panneaux arrondis (v1.10.41), gros bouton power, bouton parametres. */
 final class GxViews {
 
     private GxViews() { }
@@ -49,7 +49,7 @@ final class GxViews {
             fillP.setColor(fill);
             strokeP.setStyle(Paint.Style.STROKE);
             strokeP.setStrokeWidth(strokeW);
-            strokeP.setStrokeJoin(Paint.Join.MITER);
+            strokeP.setStrokeJoin(Paint.Join.ROUND);
             strokeP.setColor(stroke);
         }
 
@@ -65,15 +65,9 @@ final class GxViews {
             float t = b.top + h;
             float r = b.right - h;
             float bt = b.bottom - h;
-            float k = Math.max(0f, Math.min(cut, Math.min(r - l, bt - t) / 2f));
+            float k = Math.max(0f, Math.min(cut * 1.15f, Math.min(r - l, bt - t) / 2f));
             path.reset();
-            path.moveTo(l + k, t);
-            path.lineTo(r, t);
-            path.lineTo(r, bt - k);
-            path.lineTo(r - k, bt);
-            path.lineTo(l, bt);
-            path.lineTo(l, t + k);
-            path.close();
+            path.addRoundRect(new RectF(l, t, r, bt), k, k, Path.Direction.CW);       // v1.10.41 : panneaux ROND (plus de coins coupes)
             if (fillEnd != fillColor) {
                 fillP.setShader(new LinearGradient(b.left, 0f, b.right, 0f, fillColor, fillEnd, Shader.TileMode.CLAMP));
             } else {
@@ -108,6 +102,10 @@ final class GxViews {
         }
     }
 
+    private static float lum(int c) {
+        return (0.299f * ((c >> 16) & 0xFF) + 0.587f * ((c >> 8) & 0xFF) + 0.114f * (c & 0xFF)) / 255f;
+    }
+
     private static int shadeC(int color, float f) {
         int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
         if (f >= 0) { r += (int) ((255 - r) * f); g += (int) ((255 - g) * f); b += (int) ((255 - b) * f); }
@@ -132,27 +130,20 @@ final class GxViews {
             this.base = base;
             this.cut = cut;
             this.depth = depth;
+            boolean pale = lum(base) > 0.72f;           // fond clair (mode clair) : epaisseur et contour doux
             shadowP.setStyle(Paint.Style.FILL);
-            shadowP.setColor(shadeC(base, -0.55f));
+            shadowP.setColor(shadeC(base, pale ? -0.17f : -0.55f));
             bodyP.setStyle(Paint.Style.FILL);
             glossP.setStyle(Paint.Style.FILL);
             edgeP.setStyle(Paint.Style.STROKE);
             edgeP.setStrokeWidth(Math.max(1f, depth / 4f));
-            edgeP.setStrokeJoin(Paint.Join.MITER);
-            edgeP.setColor(shadeC(base, 0.42f));
+            edgeP.setStrokeJoin(Paint.Join.ROUND);
+            edgeP.setColor(shadeC(base, pale ? -0.09f : 0.42f));
         }
 
         private void poly(Path p, float l, float t, float r, float b, float big, float small) {
             p.reset();
-            p.moveTo(l + big, t);
-            p.lineTo(r - small, t);
-            p.lineTo(r, t + small);
-            p.lineTo(r, b - big);
-            p.lineTo(r - big, b);
-            p.lineTo(l + small, b);
-            p.lineTo(l, b - small);
-            p.lineTo(l, t + big);
-            p.close();
+            p.addRoundRect(new RectF(l, t, r, b), big, big, Path.Direction.CW);       // v1.10.41 : panneaux ROND
         }
 
         @Override
@@ -160,7 +151,7 @@ final class GxViews {
             float h = edgeP.getStrokeWidth() / 2f;
             float l = b.left + h, t = b.top + h, r = b.right - h, bt = b.bottom - h;
             float bodyB = Math.max(t + 2f, bt - depth);
-            float k = Math.max(0f, Math.min(cut, Math.min(r - l, bodyB - t) / 2.2f));
+            float k = Math.max(0f, Math.min(cut * 1.15f, Math.min(r - l, bodyB - t) / 2f));
             float sm = k * 0.38f;
             poly(shadowPath, l, t + depth, r, bt, k, sm);
             poly(bodyPath, l, t, r, bodyB, k, sm);
