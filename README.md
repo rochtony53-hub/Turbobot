@@ -1,5 +1,13 @@
 # TurboBot
 
+> **v1.10.44 : cases de saisie lisibles (mode clair).**
+> - Les cases où l'on tape (**jeton de licence**, valeurs des Réglages : pauses, délais, limites, commentaires) restaient NOIRES en mode clair avec un texte foncé : chiffres et jeton illisibles. Elles sont maintenant gris très clair (bordure grise) avec le texte foncé ; le mode sombre ne change pas. Les puces du menu ≡ du bloc flottant gardent leurs couleurs d'origine.
+
+> **v1.10.43 : types décochés jamais faits, Ultra Pro plus rapide (demandé, rien d'autre touché).**
+> - **Menu ≡ : un type / réseau décoché (ex. TikTok · Abonnement) n'est plus jamais fait.** PR.SOCIAL : une fenêtre « Commencer » ouverte toute seule (ex. par « Tâche suivante » du site) d'un type ou réseau décoché est maintenant **fermée sans être commencée** (avant, seules les tâches déjà commencées ou inconnues étaient écartées). Dernier garde-fou (PR.SOCIAL et TurboAbonnes) : quand le robot lit le **lien** de la tâche (tiktok.com / instagram.com), si ce réseau ou ce type est décoché la tâche est **annulée** (« Annuler la tâche ») avant d'ouvrir TikTok / Instagram. Une ligne « S'abonner » / « Liker » **sans nom de réseau** déjà annulée pour cette raison n'est pas reprise pendant 2 min. Journal : « Menu : type décoché → tâche annulée ».
+> - **Ultra Pro : ×3.5** (avant ×3.0). Seules les attentes courtes entre deux lectures sont raccourcies ; la lecture de l'écran, la vérification de chaque étape, l'attente entre deux tâches (protection du compte) et le plancher de 450 ms entre deux gestes (anti double-tap de Chrome) ne changent pas. Les autres vitesses ne changent pas.
+> - Non testé sur un vrai téléphone : tests JVM (Rules, Licence) seulement ; le code du service n'est compilé qu'avec des stubs.
+
 > **v1.10.42 : Instagram « Connaissez-vous X ? » et profil restreint.**
 > - **Feuille « Connaissez-vous X ? »** (après « Suivre ») : le robot appuie **« Suivre quand même »** (confirmation de l'abonnement), **jamais « Annuler »**.
 > - **« Profil restreint — Vous devez avoir au moins 20 ans pour voir ce profil »** : tâche laissée tout de suite et retour vers le site (avant : le robot restait bloqué sur la page).

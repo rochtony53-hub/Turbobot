@@ -191,6 +191,8 @@ public class MainActivity extends Activity {
         if (colorRes == R.color.bg) return getColor(R.color.bg_light);
         if (colorRes == R.color.text) return getColor(R.color.text_light);
         if (colorRes == R.color.muted) return getColor(R.color.muted_light);
+        if (colorRes == R.color.field) return 0xFFF1F3FA;       // v1.10.43 : fond des cases de saisie (jeton, valeurs) CLAIR en mode clair (avant : reste noir, texte noir = illisible)
+        if (colorRes == R.color.border) return 0xFFB4BBD2;
         if (colorRes == R.color.green) return 0xFF0B9B5E;
         if (colorRes == R.color.amber) return 0xFFB86E00;
         if (colorRes == R.color.violet) return 0xFF7B3FE0;

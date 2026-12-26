@@ -502,6 +502,7 @@ public class TurboBotService extends AccessibilityService {
         abandonSwipes = 0;
         cancelSearchSteps = 0;
         cancelLogged = false;
+        blockLogged = false;
         proofNoShot = 0;
         ttBack = false;
         ttRelinks = 0;
@@ -1100,6 +1101,21 @@ public class TurboBotService extends AccessibilityService {
                 return abandonTask(s, "tâche non prise en charge");
             }
         }
+        if (pr && s.first(START) != null) {
+            // v1.10.43 : fenetre « Commencer » (tache pas encore commencee, ex. ouverte par « Tâche suivante » du site) d'un reseau / type DECOCHE dans le menu : jamais commencee, fermee
+            Item st0 = prSheetTitleStrict(s);
+            if (st0 != null && prForeignTitle(st0.t)) {
+                String fk0 = prSheetHandle(s);
+                if (!fk0.isEmpty()) skipHandles.add(fk0);
+                log("Tâche d'un type / réseau décoché : jamais commencée, fermeture (« " + Rules.clip(st0.raw, 28) + " »)");
+                pushEvent("Type décoché : tâche ignorée");
+                prefs.statAdd(Prefs.ST_SKIP);
+                resetTask();
+                closeSheet(s);
+                prRefreshPending = true;
+                return 1200;
+            }
+        }
         if (!pr) {
             // v1.10.22 : TurboAbonnes : fenetre d'une tache dont le type / le reseau est decoche (menu ≡ ou Reglages) : jamais commencee (croix X) ; deja en cours : « Annuler la tâche »
             Item tts = turboSheetTitle(s);
@@ -1568,6 +1584,7 @@ public class TurboBotService extends AccessibilityService {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
                 if (Rules.rowKind(x.t) == 3) continue;                            // v1.9.1 : jamais « Commenter » : seulement S'abonner et Liker
                 if (!kindAllows(Rules.rowNet(x.t), Rules.rowKind(x.t))) continue;                    // v1.10.16 : type decoche dans le menu du bloc flottant
+                if (plainBlockUntil > now && Rules.rowKind(x.t) == plainBlockKind && !x.t.contains("instagram") && !x.t.contains("tiktok") && !x.t.contains("facebook")) continue;   // v1.10.43 : ligne sans nom de reseau deja annulee (type decoche)
                 if (ttLikeBlockUntil > SystemClock.uptimeMillis() && Rules.rowKind(x.t) == 2 && "tt".equals(Rules.rowNet(x.t))) continue;   // J'aime TikTok avec capture
                 if (!rowIsInstagram(s, x)) continue;                              // TikTok, YouTube, Max... : jamais touchés
                 if (best == null || x.r.top < best.r.top) best = x;
@@ -2075,6 +2092,32 @@ public class TurboBotService extends AccessibilityService {
         swipe(sc[0] * 0.5f, sc[1] * 0.42f, sc[0] * 0.5f, sc[1] * 0.80f);
     }
 
+    private boolean blockLogged;
+    private int plainBlockKind;
+    private long plainBlockUntil;
+
+    /**
+     * v1.10.43 : le reseau du lien (lu dans son adresse) ou le type de la tache est-il decoche dans le menu / les Reglages ?
+     * null = rien a bloquer (adresse illisible : aucune decision, comme avant).
+     */
+    private String menuBlockReason(Screen s, Item link) {
+        String raw = link == null || link.raw == null ? "" : link.raw.toLowerCase(Locale.ROOT);
+        String ln = raw.contains("tiktok.com") ? "tt" : raw.contains("instagram.com") ? "ig" : "";
+        if (ln.isEmpty()) return null;
+        if (!netAllows(ln)) return "réseau décoché";
+        int k = 0;
+        if (pr) {
+            Item t = prSheetTitleStrict(s);
+            if (t != null && !Rules.isXCommentTitle(t.t)) k = Rules.prRowKind(t.t);
+        } else {
+            Item t = turboSheetTitle(s);
+            if (t != null) k = Rules.rowKind(t.t);
+            if (k == 0) k = curKind;
+        }
+        if ((k == 1 || k == 2) && !kindAllows(ln, k)) return "type décoché";
+        return null;
+    }
+
     private long openLink(Screen s) {
         Item link = s.first(LINK);
         long now = SystemClock.uptimeMillis();
@@ -2110,6 +2153,25 @@ public class TurboBotService extends AccessibilityService {
             return 1000;
         }
         curLinkKey = pr && !taskHandle.isEmpty() ? "@" + taskHandle : link.t;
+        {
+            // v1.10.43 : dernier garde-fou : le lien lu (tiktok.com / instagram.com) est d'un reseau ou d'un type DECOCHE dans le menu : tache annulee, jamais faite
+            String why0 = menuBlockReason(s, link);
+            if (why0 != null) {
+                if (!pr && !blockLogged) {
+                    Item bt = turboSheetTitle(s);
+                    if (bt == null || (!bt.t.contains("instagram") && !bt.t.contains("tiktok") && !bt.t.contains("facebook"))) {
+                        plainBlockKind = curKind;                       // ligne « S'abonner » / « Liker » sans nom de reseau : on ne la reprend pas pendant 2 min
+                        plainBlockUntil = now + 120000L;
+                    }
+                }
+                if (!blockLogged) {
+                    blockLogged = true;
+                    log("Menu : " + why0 + " → tâche annulée (lien " + Rules.clip(link.t, 30) + ")");
+                    pushEvent("Menu : tâche décochée annulée");
+                }
+                return abandonTask(s, why0);
+            }
+        }
         if (badLinks.contains(link.t)) return cancelTask(s, "lien déjà reconnu inutilisable");
         if (linkSeenAt == 0L) { linkSeenAt = now; return 800; }   // laisse la fenetre se stabiliser
         if (now - linkSeenAt < 800) return 400;
@@ -2665,6 +2727,16 @@ public class TurboBotService extends AccessibilityService {
             if (title == null || i.r.top > title.r.top) title = i;
         }
         return recomp == null ? null : title;      // sans « Récompense » a l'ecran, le titre pourrait etre celui d'une ligne de la liste
+    }
+
+    /** v1.10.43 : titre de la fenetre PR.SOCIAL, lecture STRICTE : seulement un titre connu juste au-dessus de « Récompense » (jamais une ligne de la liste derriere). */
+    private Item prSheetTitleStrict(Screen s) {
+        Item recomp = null;
+        for (Item i : s.items) if (i.t.equals("récompense")) { recomp = i; break; }
+        if (recomp == null) return null;
+        Item known = null;
+        for (Item h : prSheetHeadTexts(s, recomp)) if (Rules.isPrRowTitle(h.t) && (known == null || h.r.top < known.r.top)) known = h;
+        return known;
     }
 
     /** Reseau de la tache dans la fenetre PR.SOCIAL (sinon celui memorise a l'ouverture de la ligne). */
