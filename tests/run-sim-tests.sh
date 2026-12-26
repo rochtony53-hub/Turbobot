@@ -14,10 +14,11 @@ SRC=$(find "$HERE/app/src/main/java" -name '*.java')
 if [ -n "$RJ" ] && [ -f "$RJ" ]; then SRC="$SRC $RJ"; fi
 javac --release 17 -nowarn -encoding UTF-8 -cp "$JAR" -d "$OUT/app" $SRC 2>&1 | grep -v "^Picked up\|^Note:" || true
 javac --release 17 -nowarn -encoding UTF-8 -cp "$JAR" -d "$OUT/fakes" $(find "$HERE/tests/sim/fakes" -name '*.java') 2>&1 | grep -v "^Picked up\|^Note:" || true
-javac --release 17 -nowarn -encoding UTF-8 -cp "$OUT/fakes:$OUT/app:$JAR" -d "$OUT/test" "$HERE/tests/sim/FlowSim.java" "$HERE/tests/sim/Phone.java" "$HERE/tests/sim/E2ESim.java" "$HERE/tests/sim/PagerSim.java" "$HERE/tests/sim/IgLikeSim.java" 2>&1 | grep -v "^Picked up\|^Note:" || true
+javac --release 17 -nowarn -encoding UTF-8 -cp "$OUT/fakes:$OUT/app:$JAR" -d "$OUT/test" "$HERE/tests/sim/FlowSim.java" "$HERE/tests/sim/Phone.java" "$HERE/tests/sim/E2ESim.java" "$HERE/tests/sim/PagerSim.java" "$HERE/tests/sim/IgLikeSim.java" "$HERE/tests/sim/IgFollowSim.java" 2>&1 | grep -v "^Picked up\|^Note:" || true
 RC=0
 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$OUT/test:$OUT/fakes:$OUT/app:$JAR" mg.turbobot.FlowSim "${SIM_LABEL:-courant}" 2>&1 | grep -v "^Picked up" || RC=1
 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$OUT/test:$OUT/fakes:$OUT/app:$JAR" mg.turbobot.E2ESim 2>&1 | grep -v "^Picked up" || RC=1
 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$OUT/test:$OUT/fakes:$OUT/app:$JAR" mg.turbobot.PagerSim 2>&1 | grep -v "^Picked up" || RC=1
 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$OUT/test:$OUT/fakes:$OUT/app:$JAR" mg.turbobot.IgLikeSim 2>&1 | grep -v "^Picked up" || RC=1
+java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$OUT/test:$OUT/fakes:$OUT/app:$JAR" mg.turbobot.IgFollowSim 2>&1 | grep -v "^Picked up" || RC=1
 exit $RC

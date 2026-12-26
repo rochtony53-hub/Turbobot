@@ -192,6 +192,19 @@ final class Rules {
                 || t.contains("pret dans quelques secondes") || t.startsWith("respirez") || t.contains("prochaine tâche dans");
     }
     /** Instagram : « Examinez ce compte avant de le suivre » (fenetre avec un gros bouton « Suivre »). */
+    /** v1.10.42 : feuille « Connaissez-vous X ? » : « Suivre quand même » CONFIRME l'abonnement (« Annuler » l'abandonne : jamais touche). */
+    static boolean isFollowAnyway(String t) {
+        return t.equals("suivre quand même") || t.equals("suivre quand meme") || t.equals("follow anyway") || t.equals("s'abonner quand même")
+                || t.equals("s’abonner quand même") || t.equals("seguir de todos modos") || t.equals("seguir mesmo assim");
+    }
+
+    /** v1.10.42 : profil impossible a consulter (age minimum, profil restreint) : tache impossible, on la laisse (jamais « Le lien ne marche pas »). */
+    static boolean isRestricted(String t) {
+        return t.contains("profil restreint") || t.contains("restricted profile")
+                || t.matches(".*vous devez avoir au moins \\d+ ans.*") || t.matches(".*you must be at least \\d+ years.*")
+                || t.matches(".*(au moins|at least) \\d+ ans? pour voir.*");
+    }
+
     static boolean isExamine(String t) { return t.startsWith("examinez ce compte") || t.startsWith("review this account"); }
 
     /** PR.SOCIAL : bouton « Recommencer » d'une tache devenue inactive (« Cette tâche n'est plus active »). */

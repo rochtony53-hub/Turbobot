@@ -1,5 +1,9 @@
 # TurboBot
 
+> **v1.10.42 : Instagram « Connaissez-vous X ? » et profil restreint.**
+> - **Feuille « Connaissez-vous X ? »** (après « Suivre ») : le robot appuie **« Suivre quand même »** (confirmation de l'abonnement), **jamais « Annuler »**.
+> - **« Profil restreint — Vous devez avoir au moins 20 ans pour voir ce profil »** : tâche laissée tout de suite et retour vers le site (avant : le robot restait bloqué sur la page).
+
 > **v1.10.41 : liste sans fin, J'aime des reels, interface claire.**
 > - **Recherche de tâches (PR.SOCIAL et TurboAbonnés, y compris la nouvelle interface « Vues / Tâches »)** : quand la page n'a rien d'acceptable, le robot passe à la **page suivante** (flèche de droite du pied de liste « 1–10 sur 318 », avec ou sans texte), remonte en haut de la nouvelle page, la redescend en cherchant, puis recommence. Dernière page (« 81–87 sur 87 ») : retour à la 1re page par la flèche de gauche, et on repart. Avant, il revenait en arrière toutes les 3 pages et tournait entre les pages 1 à 4.
 > - **J'aime Instagram** : le cœur d'un **reel / d'une vidéo** (colonne de droite) et celui d'une **photo** (barre sous l'image) sont trouvés par leur libellé (« J'aime », « J'aime, 1,2 k »…) ou, sans libellé, par leur position à côté de « Commenter » (un seul appui, jamais deux). Photo dont la barre est sous le bord de l'écran : il descend. Rien de lisible : double appui sur la publication (ne retire jamais un J'aime).

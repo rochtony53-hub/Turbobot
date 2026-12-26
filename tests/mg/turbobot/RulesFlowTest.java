@@ -259,6 +259,9 @@ public class RulesFlowTest {
         ck("« Aucune capture d'écran n'est nécessaire » reconnu", Rules.isNoCaptureNeeded(n("Nous vérifions nous-mêmes. Aucune capture d’écran n’est nécessaire.")));
         ck("Fiche qui EXIGE une capture : pas « sans capture »", !Rules.isNoCaptureNeeded(n("Ajoutez une capture d'écran qui montre que la tâche est faite")) && !Rules.isNoCaptureNeeded(n("Appuie pour changer")) && !Rules.isNoCaptureNeeded(n("Envoyer pour vérification")));
         ck("Pied de liste « 1–10 sur 65 » reconnu (liste PR.SOCIAL sans entête visible)", Rules.isPageInfo(n("1–10 sur 65")) && !Rules.isPageInfo(n("Portefeuille")));
+        ck("« Suivre quand même » reconnu, « Annuler » jamais", Rules.isFollowAnyway(n("Suivre quand même")) && Rules.isFollowAnyway(n("Follow anyway")) && !Rules.isFollowAnyway(n("Annuler")) && !Rules.isFollowAnyway(n("Suivre")));
+        ck("Profil restreint (20 ans) reconnu", Rules.isRestricted(n("Profil restreint")) && Rules.isRestricted(n("Vous devez avoir au moins 20 ans pour voir ce profil")) && Rules.isRestricted(n("You must be at least 18 years old to view this profile")));
+        ck("Profil normal : pas « restreint »", !Rules.isRestricted(n("817 publications 218 K followers")) && !Rules.isRestricted(n("Suivre")) && !Rules.isRestricted(n("Restreindre")));
         System.out.println("RulesFlow : " + total + " verifications, " + fails + " echec(s)");
         if (fails > 0) System.exit(1);
     }

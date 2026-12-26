@@ -3843,8 +3843,31 @@ public class TurboBotService extends AccessibilityService {
             log("Profil/publication indisponible : tâche annulée (jamais « Le lien ne marche pas »)");
             return goBack();
         }
+        // v1.10.42 : profil restreint (« Vous devez avoir au moins 20 ans pour voir ce profil ») : tache impossible, retour tout de suite (avant : 30 s d'attente puis blocage)
+        if (s.has(RESTRICTED)) {
+            if (!curLinkKey.isEmpty()) badLinks.add(curLinkKey);
+            abortTask = true;
+            log("Profil restreint (âge minimum / accès limité) : tâche laissée, retour (jamais « Le lien ne marche pas »)");
+            pushEvent("Profil restreint : tâche laissée");
+            return goBack();
+        }
         if (curKind == 2) return stepInstagramLike(s);
         if (curKind == 3) return stepInstagramComment(s);
+
+        // v1.10.42 : feuille « Connaissez-vous X ? » (apres « Suivre ») : on CONFIRME avec « Suivre quand même », JAMAIS « Annuler »
+        for (Item x : s.items) {
+            if (x.t.isEmpty() || x.r.top <= 0 || !Rules.isFollowAnyway(x.t)) continue;
+            if (nowIg - lastExamineAt > 1200L) {
+                lastExamineAt = nowIg;
+                log("« Connaissez-vous… ? » : Suivre quand même");
+                click(x);
+                followClicked = true;
+                igClickAt = nowIg;
+                setStatus("Instagram : Suivre quand même (confirmation)");
+                return 700;
+            }
+            return 350;
+        }
 
         // v1.10.32 : page / fenetre d'ABONNEMENT PAYANT ouverte par erreur (« S'abonner ») : OK, retour au profil, puis « Suivre »
         long subWait = igSubscribeRecovery(s, nowIg);
@@ -5337,6 +5360,7 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred LIKES_HIDDEN = new Pred() { public boolean ok(String t) { return Rules.isLikesHidden(t); } };
     private static final Pred VERIFY = new Pred() { public boolean ok(String t) { return Rules.isVerify(t); } };
     private static final Pred WAITBTN = new Pred() { public boolean ok(String t) { return Rules.isWaitBtn(t); } };
+    private static final Pred RESTRICTED = new Pred() { public boolean ok(String t) { return Rules.isRestricted(t); } };
     private static final Pred EXAMINE = new Pred() { public boolean ok(String t) { return Rules.isExamine(t); } };
     private static final Pred START = new Pred() { public boolean ok(String t) { return Rules.isStart(t); } };
     private static final Pred COPY = new Pred() { public boolean ok(String t) { return Rules.isCopy(t); } };
