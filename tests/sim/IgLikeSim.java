@@ -19,6 +19,7 @@ public class IgLikeSim {
     static boolean liked, scrolled;
     static int heartTaps, doubleTaps, swipes, otherTaps;
     static String mode;
+    static boolean dropTap;     // le 1er appui sur le coeur n'est pas pris en compte (reseau lent...)
     static final int W = 1080, H = 2400;
 
     static final int[] HEART_PHOTO = {40, 1650, 160, 1760};
@@ -57,6 +58,19 @@ public class IgLikeSim {
                 l.add(btn("Commenter", new int[]{930, 1250, 1050, 1370}, false));
                 l.add(btn("Partager", new int[]{930, 1500, 1050, 1620}, false));
                 break;
+            case "reelStatic":       // v1.10.43 : le libelle du coeur NE CHANGE PAS apres le J'aime (« J'aime, 53 » reste) ; seul le compteur passe de 53 a 54
+                l.add(txt("Reel de vigile_lux", 0, 300, W, 2200));
+                l.add(btn("J'aime", HEART_REEL, true));
+                l.add(txt(liked ? "54" : "53", 930, 1125, 1050, 1180));
+                l.add(btn("Commenter", new int[]{930, 1250, 1050, 1370}, false));
+                l.add(btn("Partager", new int[]{930, 1500, 1050, 1620}, false));
+                break;
+            case "reelStaticNoCount": // libelle fixe et AUCUN compteur lisible : etat du coeur illisible
+                l.add(txt("Reel de vigile_lux", 0, 300, W, 2200));
+                l.add(btn("J'aime", HEART_REEL, true));
+                l.add(btn("Commenter", new int[]{930, 1250, 1050, 1370}, false));
+                l.add(btn("Partager", new int[]{930, 1500, 1050, 1620}, false));
+                break;
             case "reelNoLabel":      // coeur SANS libelle (icone) au-dessus de « Commenter »
                 l.add(txt("Reel de vigile_lux", 0, 300, W, 2200));
                 l.add(btn("", HEART_REEL, true));
@@ -82,7 +96,7 @@ public class IgLikeSim {
     }
 
     static void setup(String m) throws Exception {
-        mode = m; liked = false; scrolled = false; heartTaps = 0; doubleTaps = 0; swipes = 0; otherTaps = 0;
+        mode = m; dropTap = false; liked = false; scrolled = false; heartTaps = 0; doubleTaps = 0; swipes = 0; otherTaps = 0;
         FlowSim.fresh();
         FlowSim.set("handler", new Handler());
         FlowSim.set("speedF", 1f);
@@ -102,7 +116,7 @@ public class IgLikeSim {
                 int[] hr = mode.startsWith("reel") ? HEART_REEL : HEART_PHOTO;
                 boolean onHeart = x >= hr[0] && x <= hr[2] && y >= hr[1] && y <= hr[3];
                 if (mode.equals("photoBelow")) onHeart = scrolled && x >= 40 && x <= 160 && y >= 1780 - 10 && y <= 1890 + 10;
-                if (onHeart) { heartTaps++; liked = !liked; } else otherTaps++;
+                if (onHeart) { heartTaps++; if (dropTap) dropTap = false; else liked = !liked; } else otherTaps++;
             }
             public void onGlobal(int a) { }
             public void onActivity(android.content.Intent i) { }
@@ -128,9 +142,10 @@ public class IgLikeSim {
     static boolean done() throws Exception { return Boolean.TRUE.equals(FlowSim.get("followDone")); }
     static boolean aborted() throws Exception { return Boolean.TRUE.equals(FlowSim.get("abortTask")); }
 
-    static Object btn(String t, int[] r, boolean heart) throws Exception { return btnImpl(t, r); }
-    static Object btnImpl(String t, int[] r) throws Exception {
+    static Object btn(String t, int[] r, boolean heart) throws Exception { return btnImpl(t, r, heart); }
+    static Object btnImpl(String t, int[] r, boolean heart) throws Exception {
         AccessibilityNodeInfo n = FlowSim.node(t, r[0], r[1], r[2], r[3], true, false);
+        if (heart) n.onClick = new Runnable() { public void run() { heartTaps++; if (dropTap) dropTap = false; else liked = !liked; } };   // appui « par le noeud » (2e appui sur le meme bouton)
         return FlowSim.it(t, r[0], r[1], r[2], r[3], n, null);
     }
 
@@ -173,6 +188,30 @@ public class IgLikeSim {
         setup("videoBlank");
         run();
         ck("[videoBlank] double appui en dernier recours", doubleTaps == 1 && liked && done() && !aborted());
+        // v1.10.43 : libelle fixe (le coeur rouge s'appelle toujours « J'aime ») : UN SEUL appui, jamais de 2e qui retirerait le J'aime (video de l'utilisateur)
+        setup("reelStatic");
+        run();
+        ck("[reelStatic] libelle fixe + compteur 53 -> 54 : un seul appui (" + heartTaps + "), J'aime actif, fait", heartTaps == 1 && liked && done() && !aborted());
+        setup("reelStaticNoCount");
+        run();
+        ck("[reelStaticNoCount] libelle fixe sans compteur : un seul appui (" + heartTaps + "), J'aime actif, fait sans annuler", heartTaps == 1 && liked && done() && !aborted());
+        // le 1er appui ne prend pas (compteur inchange) : UN nouvel appui, puis fait
+        setup("reelStatic");
+        dropTap = true;
+        run();
+        if (System.getenv("DBG") != null) { System.out.println(Sim.actions); for (String l : FlowSim.logLines()) System.out.println("LOG " + l); }
+        ck("[reelStatic appui perdu] compteur inchange -> 2e appui (" + heartTaps + "), J'aime actif, fait", heartTaps == 2 && liked && done() && !aborted());
+        // 2e visite du meme lien (la verification du site a echoue) : le coeur est DEJA actif mais s'appelle toujours « J'aime » -> aucun appui (sinon on le retire)
+        setup("reelStaticNoCount");
+        liked = true;
+        FlowSim.set("likeTapped", true);
+        run();
+        ck("[reelStaticNoCount 2e visite] aucun appui (" + heartTaps + "), J'aime toujours actif, fait", heartTaps == 0 && liked && done());
+        setup("reelStatic");
+        liked = true;
+        FlowSim.set("likeTapped", true);
+        run();
+        ck("[reelStatic 2e visite] aucun appui (" + heartTaps + "), J'aime toujours actif, fait", heartTaps == 0 && liked && done());
         // deja aime : jamais de 2e appui
         setup("reel");
         liked = true;
@@ -180,6 +219,24 @@ public class IgLikeSim {
         if (System.getenv("DBG") != null) { System.out.println(Sim.actions); for (String l : FlowSim.logLines()) System.out.println("LOG " + l); }
         ck("[reel deja aime] aucun appui (coeur " + heartTaps + ", autres " + otherTaps + ", fait " + done() + ", annule " + aborted() + ")", heartTaps == 0 && otherTaps == 0 && done());
 
+        // v1.10.43 : reseau / type DECOCHE dans le menu HUD : une tache de ce reseau deja ouverte est abandonnee (aucune action)
+        setup("reel");
+        Prefs pf = (Prefs) FlowSim.get("prefs");
+        String TT = "com.zhiliaoapp.musically", IG = "com.instagram.android";
+        FlowSim.set("curKind", 1);
+        pf.setNetTt(true); pf.setKind("tt", 1, true);
+        ck("[décoché] TikTok + abonnement coches : pas bloque", FlowSim.call("appNetBlocked", TT) == null);
+        pf.setKind("tt", 1, false);
+        ck("[décoché] TikTok « abonnement » décoché (réseau coché) : bloque", "tt".equals(FlowSim.call("appNetBlocked", TT)));
+        FlowSim.set("curKind", 2);
+        ck("[décoché] TikTok « abonnement » décoché mais tâche J'aime : pas bloque", FlowSim.call("appNetBlocked", TT) == null);
+        pf.setNetTt(false);
+        ck("[décoché] réseau TikTok décoché : bloque quel que soit le type", "tt".equals(FlowSim.call("appNetBlocked", TT)));
+        FlowSim.set("curKind", 0);
+        ck("[décoché] réseau TikTok décoché, type inconnu : bloque", "tt".equals(FlowSim.call("appNetBlocked", TT)));
+        ck("[décoché] Instagram non touché par la décoche de TikTok", FlowSim.call("appNetBlocked", IG) == null);
+        ck("[décoché] appli non sociale : jamais bloquée", FlowSim.call("appNetBlocked", "com.android.chrome") == null);
+        pf.setNetTt(true); pf.setKind("tt", 1, true);
         // regles de texte
         String[] yes = {"J'aime", "J'aime, 1,2 k", "Aimer la vidéo", "J'aime ce reel", "Like reel", "Like", "J'aime la publication", "Me gusta"};
         for (String t : yes) ck("[regle] coeur reconnu : " + t, Rules.isLikeBtn(Rules.norm(t)));

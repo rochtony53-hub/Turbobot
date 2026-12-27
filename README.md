@@ -1,5 +1,10 @@
 # TurboBot
 
+> **v1.10.45 : J'aime Instagram sans « décoche » (un seul appui sur le cœur).**
+> - Le cœur de certains reels garde le même libellé après le J'aime (il reste « J'aime ») : le robot croyait que le J'aime n'avait pas pris et **appuyait une 2e fois (ce qui retire le J'aime)**, en boucle. Maintenant : **un seul appui**, puis lecture de l'état par la **couleur rouge** du cœur (Android 11+) et par le **compteur** (53 → 54). Un 2e appui n'est fait que si le cœur est **vraiment resté blanc** / le compteur exact n'a pas bougé ; si l'état est illisible, **aucun 2e appui** : retour à PR.SOCIAL / TurboAbonnés pour **Vérifier**. Si on rouvre le lien d'une tâche déjà aimée, le robot **ne retouche pas** le cœur.
+> - Garde-fou en plus de la v1.10.43 : si une tâche d'un réseau / type **décoché** est quand même ouverte dans l'appli (TikTok, X, Facebook, Instagram), elle est **abandonnée sans rien faire** ; la liste TurboAbonnés ignore aussi les réseaux décochés.
+> - Testé sur téléphone **simulé** (IgLikeSim : libellé fixe, compteur, appui perdu, 2e visite, décoche) : ce n'est pas un vrai téléphone.
+
 > **v1.10.44 : cases de saisie lisibles (mode clair).**
 > - Les cases où l'on tape (**jeton de licence**, valeurs des Réglages : pauses, délais, limites, commentaires) restaient NOIRES en mode clair avec un texte foncé : chiffres et jeton illisibles. Elles sont maintenant gris très clair (bordure grise) avec le texte foncé ; le mode sombre ne change pas. Les puces du menu ≡ du bloc flottant gardent leurs couleurs d'origine.
 

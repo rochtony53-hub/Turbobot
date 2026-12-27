@@ -509,6 +509,7 @@ public class TurboBotService extends AccessibilityService {
         ttClickAt = 0L;
         igClickAt = 0L;
         ttFollowRetry = 0;
+        likeTapped = false;
         ttMsgSince = 0L;
         fbFavTries = 0;
         fbSheetBacks = 0;
@@ -554,7 +555,7 @@ public class TurboBotService extends AccessibilityService {
         sheetStuck = 0;
         abortTask = false;
         igSince = 0L;
-        igFindScrolls = 0; igDoubleTapped = false; heartGuess = false; igFindAt = 0L;
+        igFindScrolls = 0; igDoubleTapped = false; heartGuess = false; igFindAt = 0L; igHeartReset();
     }
 
     /** Note qu'une action vient d'etre faite : on n'agit plus tant que l'ecran n'a pas change (ou delai depasse). */
@@ -891,6 +892,15 @@ public class TurboBotService extends AccessibilityService {
                 }
             }
             if (stableCount < 2) return 250;      // l'ecran bouge encore (animation) : on attend qu'il soit stable
+            // v1.10.43 : reseau / type DECOCHE dans le menu (≡) alors qu'une tache de ce reseau est ouverte (choisie avant la decoche, reprise, fenetre sans titre lisible...) : on ne fait RIEN, on abandonne la tache
+            if (!abortTask && !followDone) {
+                String blockedNet = appNetBlocked(pkg);
+                if (blockedNet != null) {
+                    abortTask = true;
+                    log("Réseau / type décoché dans le menu (" + blockedNet + (curKind != 0 ? ", type " + curKind : "") + ") : tâche abandonnée, aucune action");
+                    pushEvent("Décoché : tâche abandonnée");
+                }
+            }
             if (Rules.isTt(pkg)) return stepTikTok(s);
             if (Rules.isX(pkg)) return stepX(s);
             if (Rules.isFb(pkg)) return stepFacebook(s);
@@ -1190,7 +1200,7 @@ public class TurboBotService extends AccessibilityService {
                 intentBroken = false;
                 intentLaunchedAt = 0L;
                 igSince = 0L;
-                igFindScrolls = 0; igDoubleTapped = false; heartGuess = false; igFindAt = 0L;
+                igFindScrolls = 0; igDoubleTapped = false; heartGuess = false; igFindAt = 0L; igHeartReset();
                 igTicks = 0;
                 linkTries = 0;
                 linkWait = 0;
@@ -1583,7 +1593,7 @@ public class TurboBotService extends AccessibilityService {
             for (Item x : s.items) {
                 if (!Rules.isTurboRow(x.t) || x.r.top <= 0) continue;
                 if (Rules.rowKind(x.t) == 3) continue;                            // v1.9.1 : jamais « Commenter » : seulement S'abonner et Liker
-                if (!kindAllows(Rules.rowNet(x.t), Rules.rowKind(x.t))) continue;                    // v1.10.16 : type decoche dans le menu du bloc flottant
+                if (!netAllows(Rules.rowNet(x.t)) || !kindAllows(Rules.rowNet(x.t), Rules.rowKind(x.t))) continue;                    // v1.10.16 : type decoche dans le menu du bloc flottant (v1.10.45 : et reseau decoche)
                 if (plainBlockUntil > now && Rules.rowKind(x.t) == plainBlockKind && !x.t.contains("instagram") && !x.t.contains("tiktok") && !x.t.contains("facebook")) continue;   // v1.10.43 : ligne sans nom de reseau deja annulee (type decoche)
                 if (ttLikeBlockUntil > SystemClock.uptimeMillis() && Rules.rowKind(x.t) == 2 && "tt".equals(Rules.rowNet(x.t))) continue;   // J'aime TikTok avec capture
                 if (!rowIsInstagram(s, x)) continue;                              // TikTok, YouTube, Max... : jamais touchés
@@ -1949,7 +1959,7 @@ public class TurboBotService extends AccessibilityService {
         linkSeenAt = 0L;
         linkUnstable = 0;
         igSince = 0L;
-        igFindScrolls = 0; igDoubleTapped = false; heartGuess = false; igFindAt = 0L;
+        igFindScrolls = 0; igDoubleTapped = false; heartGuess = false; igFindAt = 0L; igHeartReset();
         intent = 0;
         setPhase(1);
     }
@@ -2638,6 +2648,13 @@ public class TurboBotService extends AccessibilityService {
         return true;
     }
 
+    /** v1.10.43 : reseau de l'appli au premier plan (« tt », « x », « fb », « ig ») si lui ou le type de la tache en cours est DECOCHE dans le menu ; sinon null. */
+    private String appNetBlocked(String pkg) {
+        if (!(Rules.isTt(pkg) || Rules.isX(pkg) || Rules.isFb(pkg) || Rules.isIg(pkg))) return null;
+        String net = Rules.isTt(pkg) ? "tt" : Rules.isX(pkg) ? "x" : Rules.isFb(pkg) ? "fb" : "ig";
+        return (!netAllows(net) || (curKind != 0 && !kindAllows(net, curKind))) ? net : null;
+    }
+
     private void setNetPref(String net, boolean v) {
         if ("tt".equals(net)) prefs.setNetTt(v); else if ("x".equals(net)) prefs.setNetX(v); else if ("fb".equals(net)) prefs.setNetFb(v); else prefs.setNetIg(v);
     }
@@ -2877,7 +2894,7 @@ public class TurboBotService extends AccessibilityService {
                             ttSampleState = st;
                             ttSampleAt = SystemClock.uptimeMillis();
                             ttShotFails = 0;
-                            log("TikTok : couleur du cœur : rouge " + Math.round(rr2 * 100) + " % · blanc " + Math.round(ww * 100) + " % -> " + (st == 2 ? "ROUGE (aimé)" : st == 1 ? "BLANC (pas aimé)" : "indécis"));
+                            log("Cœur : couleur : rouge " + Math.round(rr2 * 100) + " % · blanc " + Math.round(ww * 100) + " % -> " + (st == 2 ? "ROUGE (aimé)" : st == 1 ? "BLANC (pas aimé)" : "indécis"));
                         }
                     } catch (Throwable t) {
                         log("TikTok : lecture de la couleur impossible : " + t.getClass().getSimpleName());
@@ -4131,7 +4148,41 @@ public class TurboBotService extends AccessibilityService {
     }
 
     /** Publication Instagram : appuie sur le coeur (une seule fois) puis retourne. */
+    private boolean igRetryTap;          // 2e appui autorise : le 1er n'a pas pris (cœur blanc lu / compteur inchangé)
+    private boolean likeTapped;          // v1.10.43 : le coeur a deja ete touche pour CETTE tache (reste vrai si on rouvre le lien apres une verification ratee)
+    private int igCountBefore = -1;      // compteur de J'aime lu AVANT l'appui
+    private long igHeartSeenAt;          // premiere fois que le coeur est vu pendant cette visite
+
+    private void igHeartReset() { igCountBefore = -1; igHeartSeenAt = 0L; igRetryTap = false; }
+
+    /** Dernier nombre d'un texte normalise : « j'aime, 53 » -> 53, « 3 653 » -> 3653 ; -1 si aucun ou arrondi (« 1,2 k »). */
+    static int parseCountText(String t) {
+        if (t == null) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d[\\d\\s.,\u202f\u00a0]*)\\s*([km])?\\s*$").matcher(t);
+        if (!m.find()) return -1;
+        String num = m.group(1).replaceAll("[\\s\u202f\u00a0]", "");
+        try {
+            if (m.group(2) != null) return -1;                      // « 12,3 k » : arrondi, un J'aime de plus ne se voit pas
+            return Integer.parseInt(num.replaceAll("[.,]", ""));
+        } catch (Exception e) { return -1; }
+    }
+
+    /** Compteur de J'aime du coeur : dans son libelle (« J'aime, 53 ») ou le texte-nombre juste dessous (reel). -1 = illisible. */
+    private int heartCount(Screen s, Item h) {
+        int c = parseCountText(h.t);
+        if (c >= 0) return c;
+        Item best = null;
+        for (Item x : s.items) {
+            if (x == h || x.r.top <= 0 || !Rules.isCountText(x.t)) continue;
+            int dy = x.r.centerY() - h.r.centerY(), dx = Math.abs(x.r.centerX() - h.r.centerX());
+            if (dx > 110 || dy <= 0 || dy > 200) continue;
+            if (best == null || dy < best.r.centerY() - h.r.centerY()) best = x;
+        }
+        return best == null ? -1 : parseCountText(best.t);
+    }
+
     private long stepInstagramLike(Screen s) {
+        long nowL = SystemClock.uptimeMillis();
         Item h = postHeart(s, false);       // coeur du post pas encore aime
         Item likedItem = postHeart(s, true); // coeur du post deja aime
         boolean liked = likedItem != null || (h == null && s.has(LIKED));
@@ -4140,26 +4191,58 @@ public class TurboBotService extends AccessibilityService {
             setStatus("Like effectué, retour à TurboAbonnes…");
             return 300 + rnd.nextInt(300);
         }
+        // v1.10.43 : le libelle du coeur ne change pas toujours apres le J'aime (« J'aime » reste) -> on lit AUSSI la couleur (rouge) et le compteur (+1) ;
+        // un 2e appui n'est donne que si le coeur est POSITIVEMENT reste blanc / le compteur n'a pas bouge, jamais sur un etat illisible (il RETIRERAIT le J'aime)
+        int cnt = -1, st = 0;
+        if (h != null) {
+            if (igHeartSeenAt == 0L) igHeartSeenAt = nowL;
+            cnt = heartCount(s, h);
+            if (!followClicked && cnt >= 0) igCountBefore = cnt;
+            ttRequest(h.r, nowL);
+            if (ttSampleAt > Math.max(igHeartSeenAt, igClickAt)) st = ttSampleState;
+        }
+        boolean likedNow = st == 2 || (followClicked && igCountBefore >= 0 && cnt > igCountBefore);
         if (h != null && !followClicked) {
-            if ((SystemClock.uptimeMillis() - igSince) < 1500L || !igStable(h)) { setStatus("Instagram : j'attends que la publication arrête de bouger…"); return 250; }
+            if (st == 2) {
+                followDone = true;
+                log("J'aime : cœur déjà rouge, aucun appui : retour à " + prefs.siteName() + " pour vérifier");
+                return 300;
+            }
+            if ((nowL - igSince) < 1500L || !igStable(h)) { setStatus("Instagram : j'attends que la publication arrête de bouger…"); return 250; }
+            if (st == 0 && ttColorSupported() && nowL - igHeartSeenAt < (likeTapped ? 3500L : 2000L)) { setStatus("Instagram : lecture de la couleur du cœur…"); return 250; }
+            if (likeTapped && st != 1 && !igRetryTap) {
+                // deja touche pour cette tache et le coeur n'est pas positivement blanc : un appui le retirerait peut-etre
+                followDone = true;
+                log("J'aime : cœur déjà touché pour cette tâche (état illisible), aucun nouvel appui : retour à " + prefs.siteName() + " pour vérifier");
+                return 300;
+            }
             click(h);
             followClicked = true;
+            likeTapped = true;
+            igRetryTap = false;
             igClickAt = SystemClock.uptimeMillis();
             setStatus("Instagram : J'aime");
             return 700 + rnd.nextInt(400);
         }
-        if (h != null && followClicked && heartGuess) {
-            // coeur deviné par sa position : son etat n'est pas lisible, un 2e appui pourrait RETIRER le J'aime -> un seul appui, puis retour (PR.SOCIAL verifie)
-            if (SystemClock.uptimeMillis() - igClickAt < 2500L) { setStatus("Instagram : J'aime…"); return 400; }
-            followDone = true;
-            log("J'aime : coeur sans libellé touché une fois, retour à " + prefs.siteName() + " pour vérifier");
-            return 300;
-        }
         if (h != null && followClicked) {
-            // v1.10.31 : on laisse 4,5 s au coeur pour se remplir ; JAMAIS de « Vérifier » si le coeur est toujours vide
-            if (SystemClock.uptimeMillis() - igClickAt < 4500L) { setStatus("Instagram : j'attends que le J'aime s'affiche…"); return 400; }
+            long el = nowL - igClickAt;
+            if (likedNow) {
+                followDone = true;
+                log("J'aime : confirmé (" + (st == 2 ? "cœur rouge" : "compteur " + igCountBefore + " → " + cnt) + "), retour à " + prefs.siteName() + " pour vérifier");
+                return 300;
+            }
+            if (el < 2500L) { setStatus("Instagram : j'attends que le J'aime s'affiche…"); return 400; }
+            boolean notMoved = st == 1 || (st == 0 && igCountBefore >= 0 && cnt == igCountBefore);   // blanc lu, ou compteur identique : le J'aime n'a pas pris
+            if (!notMoved) {
+                // etat illisible (libelle fixe, pas de compteur, pas de couleur) : UN SEUL appui, la verification du site decide
+                if (el < ((heartGuess || !ttColorSupported()) ? 2500L : 4500L)) { setStatus("Instagram : j'attends que le J'aime s'affiche…"); return 400; }
+                followDone = true;
+                log("J'aime : état du cœur illisible, un seul appui fait : retour à " + prefs.siteName() + " pour vérifier");
+                return 300;
+            }
+            if (el < 4500L) { setStatus("Instagram : j'attends que le J'aime s'affiche…"); return 400; }
             followRetries++;
-            if (followRetries < 2) { followClicked = false; log("J'aime : sans effet après 4,5 s, nouvel appui"); }
+            if (followRetries < 2) { followClicked = false; igRetryTap = true; log("J'aime : sans effet après 4,5 s (" + (st == 1 ? "cœur blanc" : "compteur inchangé") + "), nouvel appui"); }
             else {
                 abortTask = true;
                 log("J'aime : sans effet après 2 essais : tâche annulée (pas de vérification)");
