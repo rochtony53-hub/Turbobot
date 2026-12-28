@@ -662,6 +662,7 @@ public class MainActivity extends Activity {
         // ----- Protection du compte -----
         LinearLayout prot = card();
         prot.addView(sectionTitle("Protection du compte Instagram", R.color.violet));
+        addField(prot, "max_hour", "Limite de tâches par heure (0 = illimité) : pause puis reprise automatique", String.valueOf(prefs.maxPerHour()), false);
         addField(prot, "max_day", "Limite de tâches par jour (0 = illimité)", String.valueOf(prefs.maxPerDay()), false);
         addField(prot, "min_gap", "Attente minimale entre deux tâches (s)", String.valueOf(prefs.minGapS()), false);
         addField(prot, "max_gap", "Attente maximale entre deux tâches (s)", String.valueOf(prefs.maxGapS()), false);
@@ -811,6 +812,12 @@ public class MainActivity extends Activity {
             }
         });
         app.addView(btnWebToggle);
+        // v1.10.47 : navigateurs integres (jusqu'a 4 comptes, arriere-plan, comme TurboPR PC)
+        app.addView(outlineButton("Navigateurs intégrés (jusqu'à 4 comptes, arrière-plan)", R.color.violet, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(MainActivity.this, WebBotsActivity.class)); } catch (Throwable t) { toast("Ouverture impossible"); }
+            }
+        }));
         root.addView(app);
 
         // ----- Outils -----
@@ -1529,7 +1536,8 @@ public class MainActivity extends Activity {
         }
         capDone.setText("tâches · session");
         capTime.setText("durée");
-        tvCounters.setText("Total cumulé : " + prefs.total() + " tâches validées");
+        int capH = prefs.maxPerHour();
+        tvCounters.setText("Total cumulé : " + prefs.total() + " tâches validées" + (capH > 0 ? "\nDernière heure : " + prefs.doneLastHour() + "/" + capH : ""));
         if (statsTv != null) statsTv.setText(prefs.statsText());
 
         updateLicenseCard();
@@ -1794,12 +1802,14 @@ public class MainActivity extends Activity {
     }
 
     private boolean saveSettings() {
+        double maxHour = num("max_hour");
         double maxDay = num("max_day");
         double minGap = num("min_gap");
         double maxGap = num("max_gap");
         double pauseEvery = num("pause_every");
         double pauseMin = num("pause_min");
         double pauseMax = num("pause_max");
+        if (bad("Limite par heure", maxHour, 0, 10000)) return false;
         if (bad("Limite par jour", maxDay, 0, 100000)) return false;
         if (bad("Attente minimale", minGap, 1, 3600)) return false;
         if (bad("Attente maximale", maxGap, 1, 7200)) return false;
@@ -1814,6 +1824,7 @@ public class MainActivity extends Activity {
             toast("La pause maximale doit être supérieure ou égale à la minimale");
             return false;
         }
+        prefs.setMaxPerHour((int) Math.round(maxHour));
         prefs.save((int) Math.round(maxDay), (int) Math.round(minGap), (int) Math.round(maxGap),
                 (int) Math.round(pauseEvery), (int) Math.round(pauseMin), (int) Math.round(pauseMax));
         return true;
@@ -1823,6 +1834,8 @@ public class MainActivity extends Activity {
     private void saveSettingsQuiet() {
         try {
             double a = num("max_day"), b = num("min_gap"), cc = num("max_gap"), d = num("pause_every"), e = num("pause_min"), f = num("pause_max");
+            double h = num("max_hour");
+            if (!Double.isNaN(h) && h >= 0 && h <= 10000) prefs.setMaxPerHour((int) Math.round(h));
             if (Double.isNaN(a) || Double.isNaN(b) || Double.isNaN(cc) || Double.isNaN(d) || Double.isNaN(e) || Double.isNaN(f)) return;
             if (a < 0 || a > 100000 || b < 1 || b > 3600 || cc < b || cc > 7200 || d < 0 || d > 10000 || e < 1 || e > 3600 || f < e || f > 7200) return;
             prefs.save((int) Math.round(a), (int) Math.round(b), (int) Math.round(cc), (int) Math.round(d), (int) Math.round(e), (int) Math.round(f));
@@ -1831,6 +1844,7 @@ public class MainActivity extends Activity {
 
     private void resetSettings() {
         prefs.resetDefaults();
+        fields.get("max_hour").setText(String.valueOf(Prefs.DEF_MAX_PER_HOUR));
         fields.get("max_day").setText(String.valueOf(Prefs.DEF_MAX_PER_DAY));
         fields.get("min_gap").setText(String.valueOf(Prefs.DEF_MIN_GAP_S));
         fields.get("max_gap").setText(String.valueOf(Prefs.DEF_MAX_GAP_S));

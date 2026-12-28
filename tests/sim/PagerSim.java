@@ -158,6 +158,72 @@ public class PagerSim {
         Object ok9b = FlowSim.call("clickWeb", sendIt);
         ck("[9] « Envoyer » dans la zone d'« Annuler la tâche » : refusé", !Boolean.TRUE.equals(ok9b) && xs().isEmpty());
 
+        // 10. v1.10.46 : page « Portefeuille » de TurboAbonnes : jamais prise pour la liste des taches : on touche l'onglet « Tâches » (pas de defilement)
+        {
+            fresh();
+            FlowSim.set("pr", false);
+            List<Object> w = new ArrayList<Object>();
+            w.add(FlowSim.it("Retirer 0,10 € maintenant", 120, 300, 900, 380));
+            w.add(FlowSim.it("Disponible maintenant", 60, 500, 300, 560));
+            w.add(FlowSim.it("13 tâches", 400, 600, 600, 640));
+            w.add(FlowSim.it("Adresse de retrait", 120, 800, 700, 860));
+            w.add(FlowSim.it("Comment se passe un retrait", 120, 1200, 900, 1260));
+            w.add(FlowSim.it("Vues", 20, 2250, 200, 2300));
+            AccessibilityNodeInfo tabN = FlowSim.node("Tâches", 230, 2230, 400, 2310, true, false);
+            w.add(FlowSim.it("Tâches", 230, 2250, 400, 2300, tabN, null));
+            w.add(FlowSim.it("Mes tâches", 440, 2250, 640, 2300));
+            w.add(FlowSim.it("Portefeuille", 660, 2250, 880, 2300));
+            Object ws = FlowSim.newScreen(w.toArray());
+            ck("[10] Rules.isWalletText : Adresse de retrait / Comment se passe un retrait / Retirer … maintenant", Rules.isWalletText(Rules.norm("Adresse de retrait")) && Rules.isWalletText(Rules.norm("Comment se passe un retrait")) && Rules.isWalletText(Rules.norm("Retirer 0,10 € maintenant")));
+            ck("[10] la liste des tâches n'est PAS une page Portefeuille", !Rules.isWalletText(Rules.norm("Tous les réseaux · 14 tâches")) && !Rules.isWalletText(Rules.norm("Disponible maintenant")) && !Rules.isWalletText(Rules.norm("S'abonner sur Instagram")));
+            clearActs();
+            int swipes0 = Sim.swipeCount;
+            for (int k = 0; k < 6; k++) { FlowSim.call("stepSite", ws); SystemClock.now += 4000; }
+            boolean tapTab = false;
+            for (float x : xs()) if (x > 230 && x < 400) tapTab = true;
+            ck("[10] Portefeuille : l'onglet « Tâches » est touché", tapTab);
+            ck("[10] Portefeuille : aucun défilement de recherche", Sim.swipeCount == swipes0);
+            ck("[10] Portefeuille : pas de passage par un autre onglet", !FlowSim.logHas("passage par l'onglet"));
+            FlowSim.clearLog();
+            // 6 essais sans succes (le site ne change pas) : on ne « parcourt » toujours PAS la page Portefeuille
+            for (int k = 0; k < 14; k++) { FlowSim.call("stepSite", ws); SystemClock.now += 4000; }
+            ck("[10] Portefeuille : jamais de balayage (même après 20 essais)", Sim.swipeCount == swipes0 && !FlowSim.logHas("je la parcours quand même"));
+        }
+
+        // 11. v1.10.46 : limite de taches PAR HEURE (fenetre glissante de 60 min)
+        {
+            long T = 10_000_000_000L, M = 60000L;
+            long[] st = {T - 50 * M, T - 40 * M, T - 10 * M};
+            ck("[11] 3 validations / 3 par heure : attente jusqu'à la sortie de la plus ancienne (10 min)", Rules.hourWaitMs(st, 3, T) == 10 * M);
+            ck("[11] 3 validations / 4 par heure : pas d'attente", Rules.hourWaitMs(st, 4, T) == 0L);
+            ck("[11] limite 0 = illimité", Rules.hourWaitMs(st, 0, T) == 0L);
+            ck("[11] 3 validations / 2 par heure : on attend que 2 sortent (20 min)", Rules.hourWaitMs(st, 2, T) == 20 * M);
+            ck("[11] les validations de plus d'une heure ne comptent plus", Rules.hourCount(new long[]{T - 61 * M, T - 59 * M, T}, T) == 2 && Rules.hourWaitMs(new long[]{T - 61 * M, T - 62 * M}, 2, T) == 0L);
+            ck("[11] dates futures (horloge changée) ignorées", Rules.hourCount(new long[]{T + 10 * 3600000L}, T) == 0);
+            ck("[11] horloge « 12 min 05 s »", Rules.clock(725000L).equals("12 min 05 s") && Rules.clock(45000L).equals("45 s"));
+            fresh();
+            FlowSim.set("pr", false);
+            Prefs pf = (Prefs) FlowSim.get("prefs");
+            pf.setMaxPerHour(2);
+            pf.addDone(); pf.addDone();
+            ck("[11] Prefs : 2 validations comptées sur l'heure", pf.doneLastHour() == 2 && pf.hourWaitMs() > 3000000L);
+            List<Object> lst = new ArrayList<Object>();
+            lst.add(FlowSim.it("Tous les réseaux", 60, 300, 500, 360));
+            lst.add(FlowSim.it("Tâches", 230, 2250, 400, 2300));
+            Object ls = FlowSim.newScreen(lst.toArray());
+            clearActs();
+            long sw0 = Sim.swipeCount;
+            Object d = FlowSim.call("stepSite", ls);
+            ck("[11] limite atteinte : pause, aucun appui ni défilement", xs().isEmpty() && Sim.swipeCount == sw0 && ((Number) d).longValue() <= 2000L && ((Number) d).longValue() > 0L);
+            ck("[11] limite atteinte : journal + statut", FlowSim.logHas("Limite par heure atteinte (2/2)") && FlowSim.str("status").contains("Limite 2 tâches/heure"));
+            pf.setMaxPerHour(0);
+            FlowSim.call("stepSite", ls);
+            ck("[11] limite à 0 : reprise immédiate (journal)", FlowSim.logHas("une place s'est libérée"));
+            // un reglage plus haut libere aussi
+            pf.setMaxPerHour(3);
+            ck("[11] limite relevée à 3 : plus d'attente", pf.hourWaitMs() == 0L);
+        }
+
         System.out.println("PagerSim : " + total + " verifications, " + fails + " echec(s)");
         System.exit(fails == 0 ? 0 : 1);
     }

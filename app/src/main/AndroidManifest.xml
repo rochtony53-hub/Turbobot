@@ -8,6 +8,12 @@
     <!-- Ne pas deranger pendant le robot (evite les bannieres de notification dans les captures) : accorde par l'utilisateur -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
+    <!-- v1.10.47 Navigateurs integres : fenetre flottante 1 px qui garde les WebView actives en arriere-plan + service au premier plan + verrou d'eveil -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Android 11+ : permet de trouver/lancer le navigateur -->
     <queries>
         <intent>
@@ -54,6 +60,84 @@
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|smallestScreenSize|screenLayout"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".WebBotsActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait" />
+
+        <!-- Navigateur integre 1 : processus separe (:wb1) = cookies / sessions separes -->
+        <service
+            android:name=".WebBot1"
+            android:process=":wb1"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Navigateur integre qui execute en arriere-plan les taches de l'utilisateur sur son propre compte" />
+        </service>
+        <activity
+            android:name=".WebBrowser1"
+            android:process=":wb1"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Navigateur integre 2 : processus separe (:wb2) = cookies / sessions separes -->
+        <service
+            android:name=".WebBot2"
+            android:process=":wb2"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Navigateur integre qui execute en arriere-plan les taches de l'utilisateur sur son propre compte" />
+        </service>
+        <activity
+            android:name=".WebBrowser2"
+            android:process=":wb2"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Navigateur integre 3 : processus separe (:wb3) = cookies / sessions separes -->
+        <service
+            android:name=".WebBot3"
+            android:process=":wb3"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Navigateur integre qui execute en arriere-plan les taches de l'utilisateur sur son propre compte" />
+        </service>
+        <activity
+            android:name=".WebBrowser3"
+            android:process=":wb3"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Navigateur integre 4 : processus separe (:wb4) = cookies / sessions separes -->
+        <service
+            android:name=".WebBot4"
+            android:process=":wb4"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Navigateur integre qui execute en arriere-plan les taches de l'utilisateur sur son propre compte" />
+        </service>
+        <activity
+            android:name=".WebBrowser4"
+            android:process=":wb4"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize" />
 
         <service

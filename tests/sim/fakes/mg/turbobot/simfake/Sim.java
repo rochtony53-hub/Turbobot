@@ -23,6 +23,7 @@ public class Sim {
     public static final ClipboardManager clipboard = new ClipboardManager();
     public static final List<String> actions = new ArrayList<String>();      // journal des actions recues
     public static final List<float[]> taps = new ArrayList<float[]>();       // points touches
+    public static int swipeCount;                                           // gestes de defilement (trace > 30 px)
     public static final List<Integer> globals = new ArrayList<Integer>();
     public static final List<String> intents = new ArrayList<String>();
 
@@ -32,7 +33,7 @@ public class Sim {
     public static Hook hook;
 
     public static void reset() {
-        MEM.m.clear(); actions.clear(); taps.clear(); globals.clear(); intents.clear(); ClipboardManager.clip = null;
+        MEM.m.clear(); swipeCount = 0; actions.clear(); taps.clear(); globals.clear(); intents.clear(); ClipboardManager.clip = null;
         android.os.Handler.QUEUE.clear(); hook = null; root = null; windows = new java.util.ArrayList<AccessibilityNodeInfo>(); PackageManager.MISSING = new String[0];
     }
     public static SharedPreferences prefs() { return MEM; }
@@ -56,6 +57,7 @@ public class Sim {
     }
     public static boolean gesture(GestureDescription g, AccessibilityService.GestureResultCallback cb) {
         for (GestureDescription.StrokeDescription s : g.strokes) {
+            if (Math.hypot(s.path.x1 - s.path.x0, s.path.y1 - s.path.y0) > 30) swipeCount++;
             taps.add(new float[]{s.path.x0, s.path.y0});
             actions.add("tap:" + Math.round(s.path.x0) + "," + Math.round(s.path.y0));
             if (hook != null) hook.onTap(s.path.x0, s.path.y0);

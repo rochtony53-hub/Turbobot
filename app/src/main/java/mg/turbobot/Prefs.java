@@ -12,6 +12,7 @@ import java.util.Locale;
 /** Reglages et compteurs persistants (valeurs lues toujours bornees). */
 final class Prefs {
     private static final String FILE = "turbobot";
+    static final int DEF_MAX_PER_HOUR = 0;     // 0 = illimite (v1.10.46)
     static final int DEF_MAX_PER_DAY = 0;      // 0 = illimite (v1.8.0)
     static final int DEF_MIN_GAP_S = 3;
     static final int DEF_MAX_GAP_S = 6;
@@ -67,6 +68,22 @@ final class Prefs {
 
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
+    int maxPerHour() { return clamp(sp.getInt("max_hour", DEF_MAX_PER_HOUR), 0, 10000); }
+    void setMaxPerHour(int v) { sp.edit().putInt("max_hour", clamp(v, 0, 10000)).apply(); }
+    /** Dates (ms, horloge murale) des dernieres validations, sur 60 min au plus. */
+    synchronized long[] hourStamps(long now) {
+        String raw = sp.getString("hour_log", "");
+        java.util.ArrayList<Long> l = new java.util.ArrayList<Long>();
+        if (raw != null && !raw.isEmpty()) for (String x : raw.split(",")) {
+            try { long t = Long.parseLong(x.trim()); if (t > now - Rules.HOUR_MS && t <= now + 60000L) l.add(t); } catch (NumberFormatException ignored) { }
+        }
+        long[] r = new long[l.size()];
+        for (int i = 0; i < r.length; i++) r[i] = l.get(i);
+        return r;
+    }
+    int doneLastHour() { return Rules.hourCount(hourStamps(System.currentTimeMillis()), System.currentTimeMillis()); }
+    /** 0 = on peut commencer une tache ; sinon ms a attendre (limite par heure atteinte). */
+    long hourWaitMs() { long now = System.currentTimeMillis(); return Rules.hourWaitMs(hourStamps(now), maxPerHour(), now); }
     int maxPerDay() { return clamp(sp.getInt("max_day", DEF_MAX_PER_DAY), 0, 100000); }
     int minGapS() { return clamp(sp.getInt("min_gap", DEF_MIN_GAP_S), 1, 3600); }
     int maxGapS() { return Math.max(minGapS(), clamp(sp.getInt("max_gap", DEF_MAX_GAP_S), 1, 7200)); }
@@ -194,6 +211,7 @@ final class Prefs {
     }
 
     void resetDefaults() {
+        setMaxPerHour(DEF_MAX_PER_HOUR);
         save(DEF_MAX_PER_DAY, DEF_MIN_GAP_S, DEF_MAX_GAP_S, DEF_PAUSE_EVERY, DEF_PAUSE_MIN_S, DEF_PAUSE_MAX_S);
     }
 
@@ -258,6 +276,10 @@ final class Prefs {
     int doneToday() { return today().equals(sp.getString("day", "")) ? sp.getInt("day_count", 0) : 0; }
     long total() { return sp.getLong("total", 0L); }
     void addDone() {
-        sp.edit().putString("day", today()).putInt("day_count", doneToday() + 1).putLong("total", total() + 1).apply();
+        long now = System.currentTimeMillis();
+        StringBuilder sb = new StringBuilder();
+        for (long t : hourStamps(now)) sb.append(t).append(',');
+        sb.append(now);
+        sp.edit().putString("day", today()).putInt("day_count", doneToday() + 1).putLong("total", total() + 1).putString("hour_log", sb.toString()).apply();
     }
 }

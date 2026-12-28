@@ -446,6 +446,33 @@ final class Rules {
                 || t.equals("toutes les tâches") || t.equals("depuis le début");
     }
 
+    // ---- v1.10.46 : limite de taches PAR HEURE (fenetre glissante de 60 min) ----
+    static final long HOUR_MS = 3600000L;
+
+    /** Nombre de validations dans les 60 dernieres minutes (les dates futures / trop vieilles sont ignorees). */
+    static int hourCount(long[] stamps, long now) {
+        int n = 0;
+        if (stamps != null) for (long t : stamps) if (t > now - HOUR_MS && t <= now + 60000L) n++;
+        return n;
+    }
+
+    /** 0 = pas d'attente ; sinon millisecondes avant qu'une place se libere dans la fenetre de 60 min (cap <= 0 : illimite). */
+    static long hourWaitMs(long[] stamps, int cap, long now) {
+        if (cap <= 0 || stamps == null) return 0L;
+        long[] v = new long[stamps.length];
+        int n = 0;
+        for (long t : stamps) if (t > now - HOUR_MS && t <= now + 60000L) v[n++] = t;
+        if (n < cap) return 0L;
+        java.util.Arrays.sort(v, 0, n);
+        return Math.max(1L, v[n - cap] + HOUR_MS - now);
+    }
+
+    /** « 12 min 05 s » / « 45 s ». */
+    static String clock(long ms) {
+        long sec = (ms + 999L) / 1000L;
+        return sec >= 60 ? (sec / 60) + " min " + String.format(java.util.Locale.US, "%02d", sec % 60) + " s" : sec + " s";
+    }
+
     static boolean isTasksTab(String t) { return t.equals("tâches") || t.equals("taches"); }
     /** « Le lien ne marche pas » (TurboAbonnes) / « Le lien ne fonctionne pas » (PR.SOCIAL) : INTERDIT, jamais touche. */
     static boolean isBrokenLink(String t) { return t.startsWith("le lien ne marche pas") || t.startsWith("le lien ne fonctionne pas"); }
@@ -576,6 +603,16 @@ final class Rules {
         return isNext(t) || isVerify(t) || isStart(t) || isCancelTask(t) || isConfirmCancel(t) || isConfirmReport(t) || isKeep(t)
                 || isProofText(t) || isNoTasks(t) || isPrRunningBanner(t) || t.equals("portefeuille") || t.equals("mes tâches") || t.equals("mes taches")
                 || t.equals("récompense") || t.equals("places restantes") || t.startsWith("tous les réseaux") || isContinue(t);
+    }
+
+    /**
+     * v1.10.46 : page « Portefeuille » de TurboAbonnes (Adresse de retrait, Comment se passe un retrait, Retirer 0,10 € maintenant, Retraits...).
+     * Elle contient « Disponible maintenant » et « 13 tâches » comme la page Taches : sans ce test le robot la prenait pour la liste et la faisait defiler sans fin.
+     */
+    static boolean isWalletText(String t) {
+        return t.startsWith("adresse de retrait") || t.startsWith("comment se passe un retrait") || t.equals("file de retraits")
+                || t.startsWith("délai de sécurité") || t.startsWith("delai de securite") || t.startsWith("chaque ligne de ton solde")
+                || t.startsWith("tes retraits et où") || (t.startsWith("retirer ") && t.endsWith("maintenant"));
     }
 
     static boolean isTurboListHead(String t) {

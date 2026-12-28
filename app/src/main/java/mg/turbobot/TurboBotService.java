@@ -975,6 +975,12 @@ public class TurboBotService extends AccessibilityService {
         long now = SystemClock.uptimeMillis();
         if (pr) trackOwnHandle(s);
 
+        // v1.10.46 : limite par heure atteinte -> aucune NOUVELLE tache : pause, reprise automatique quand une place se libere (fenetre glissante de 60 min)
+        {
+            long hw = hourGate(s, now);
+            if (hw > 0L) return hw;
+        }
+
         // 0. Fenetres de confirmation (\"Oui, l'annuler\" / \"Oui, le signaler\" / \"Garder la tache\")
         //    Le robot est le seul a toucher « Annuler la tache » : si la fenetre « Annuler cette tache ? » est la, on confirme TOUJOURS
         //    « Oui, l'annuler ». On ne remet rien a zero tant que la fenetre est visible (un tap rate est simplement refait).
@@ -1695,8 +1701,9 @@ public class TurboBotService extends AccessibilityService {
         // 4b. PR.SOCIAL : pas sur la page « Tâches » (Accueil, Mes tâches, Portefeuille...) : onglet « Tâches » de la barre du bas
         // v1.10.33 : la page est la liste des taches meme si « Tous les réseaux » n'est pas lisible (bandeau « Limite horaire », cartes 10 / 200, « ouvertes »...)
         // v1.10.34 : PR.SOCIAL : l'entete (« Instagram 65 tâches · », Type / Tri) peut etre defilee hors de l'ecran : « 1–10 sur 65 » (pied de la liste) prouve que c'est la liste
-        boolean headOk = s.has(pr ? PR_HEAD : T_HEAD) || (pr ? s.has(PR_PAGEINFO) : (s.has(T_LISTX) || s.has(PR_PAGEINFO) || (s.has(T_OPEN) && s.has(T_TODAY))));
-        if (!headOk && (tabTries >= 6 || noTabTicks >= 12) && now >= tabGiveUpUntil) {
+        boolean wallet = !pr && s.has(WALLET);      // v1.10.46 : page Portefeuille = PAS la liste des taches
+        boolean headOk = !wallet && (s.has(pr ? PR_HEAD : T_HEAD) || (pr ? s.has(PR_PAGEINFO) : (s.has(T_LISTX) || s.has(PR_PAGEINFO) || (s.has(T_OPEN) && s.has(T_TODAY)))));
+        if (!headOk && !wallet && (tabTries >= 6 || noTabTicks >= 12) && now >= tabGiveUpUntil) {
             // 6 essais d'onglet / de rechargement sans reconnaitre la liste : on ne boucle plus sur l'onglet, on DEFILE la page pour y chercher des taches
             tabGiveUpUntil = now + 90000L;
             tabTries = 0;
@@ -1704,6 +1711,7 @@ public class TurboBotService extends AccessibilityService {
             log("Onglet Tâches : 6 essais sans reconnaître la liste : je la parcours quand même (défilement)");
             pushEvent("Liste non reconnue : défilement");
         }
+        if (wallet) tabGiveUpUntil = 0L;
         if (!headOk && now >= tabGiveUpUntil) {
             if (webReady() && tabTries < 4) {
                 // v1.10.0 : en WebView on revient a la page Tâches par son adresse (plus fiable que l'onglet du bas)
@@ -1817,6 +1825,7 @@ public class TurboBotService extends AccessibilityService {
      * Retourne le delai (ms) si l'onglet a ete touche, sinon -1.
      */
     private long tabHop(Screen s, long now) {
+        if (true) return -1L;      // v1.10.46 : on ne quitte JAMAIS la page « Tâches » (plus de passage par Portefeuille...) : page suivante, remontee, attente
         if (followDone || taskStarted || needProof || s.has(PR_BANNER) || now - lastHopAt < 15000L) return -1L;
         int[] sc = screen();
         String[] order = {"portefeuille", "accueil", "vues", "profil", "mes tâches", "mes taches"};
@@ -1995,6 +2004,27 @@ public class TurboBotService extends AccessibilityService {
             if (best == null || x.r.top > best.r.top) best = x;
         }
         return best;
+    }
+
+    private boolean hourPaused;
+
+    /** Limite « N taches par heure » : retourne le delai (ms) si on doit attendre, 0 sinon. Ne bloque jamais une tache deja commencee. */
+    private long hourGate(Screen s, long now) {
+        long w = prefs.hourWaitMs();
+        if (w <= 0L) {
+            if (hourPaused) { hourPaused = false; log("Limite par heure : une place s'est libérée, reprise"); pushEvent("Limite horaire : reprise"); }
+            return 0L;
+        }
+        if (followDone || taskStarted || needProof || s.has(PR_BANNER) || taskLooksRunning(s)) return 0L;
+        int cap = prefs.maxPerHour();
+        if (!hourPaused) {
+            hourPaused = true;
+            log("Limite par heure atteinte (" + prefs.doneLastHour() + "/" + cap + ") : pause, reprise dans " + Rules.clock(w));
+            pushEvent("Limite " + cap + "/h : pause " + Rules.clock(w));
+        }
+        setStatus("Limite " + cap + " tâches/heure atteinte : reprise dans " + Rules.clock(w));
+        lastProgressAt = now;
+        return Math.min(w, 2000L);
     }
 
     private boolean taskLooksRunning(Screen s) {
@@ -5536,6 +5566,7 @@ public class TurboBotService extends AccessibilityService {
     private static final Pred LOGOUT = new Pred() { public boolean ok(String t) { return Rules.isLogout(t); } };
     private static final Pred T_HEAD = new Pred() { public boolean ok(String t) { return Rules.isTurboListHead(t); } };
     private static final Pred T_LISTX = new Pred() { public boolean ok(String t) { return Rules.isTurboListExtra(t); } };
+    private static final Pred WALLET = new Pred() { public boolean ok(String t) { return Rules.isWalletText(t); } };
     private static final Pred T_OPEN = new Pred() { public boolean ok(String t) { return t.length() <= 24 && t.endsWith("ouvertes"); } };
     private static final Pred T_TODAY = new Pred() { public boolean ok(String t) { return t.length() <= 32 && t.endsWith("aujourd'hui"); } };
     private static final Pred PR_SHEET = new Pred() { public boolean ok(String t) { return Rules.isPrSheetText(t); } };
