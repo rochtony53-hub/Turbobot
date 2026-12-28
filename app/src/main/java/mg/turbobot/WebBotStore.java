@@ -23,7 +23,7 @@ final class WebBotStore {
         JSONObject o = new JSONObject();
         try {
             JSONObject saved = new JSONObject(sp.getString("cfg" + idx, "{}"));
-            o.put("site", "turbo".equals(saved.optString("site", idx % 2 == 0 ? "turbo" : "pr")) ? "turbo" : "pr");
+            o.put("site", "turbo".equals(saved.optString("site", "pr")) ? "turbo" : "pr");
             o.put("speed", clamp(saved.optInt("speed", 3), 1, 5));
             o.put("netIg", true);
             o.put("kindFollow", saved.optBoolean("kindFollow", true));
@@ -43,6 +43,11 @@ final class WebBotStore {
             o.put("preview", false);
         } catch (Throwable ignored) { }
         return o;
+    }
+
+    /** Site de CE navigateur (comme TurboPR PC : chaque navigateur a son choix PR.SOCIAL / TurboAbonnés). */
+    void setSite(int idx, String site) {
+        try { JSONObject o = settings(idx); o.put("site", "turbo".equals(site) ? "turbo" : "pr"); save(idx, o); } catch (Throwable ignored) { }
     }
 
     void save(int idx, JSONObject o) { sp.edit().putString("cfg" + idx, o.toString()).apply(); }

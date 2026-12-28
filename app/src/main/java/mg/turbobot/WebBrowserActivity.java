@@ -35,7 +35,7 @@ public abstract class WebBrowserActivity extends Activity {
     private WebHost host;
     private FrameLayout box;
     private TextView urlTv;
-    private Button tabPr, tabIg;
+    private Button tabPr, tabTa, tabIg;
     private String tab = "pr", site = "pr";
     private boolean attached;
 
@@ -57,14 +57,15 @@ public abstract class WebBrowserActivity extends Activity {
         root.setPadding(dp(6), dp(6), dp(6), dp(4));
 
         TextView title = new TextView(this);
-        title.setText("Navigateur " + idx() + " — connexion (e-mail + mot de passe)");
+        title.setText("Navigateur " + idx() + " — connexion (e-mail + mot de passe) : PR.SOCIAL, TurboAbonnés, Instagram");
         title.setTextColor(tx); title.setTextSize(15); title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
         LinearLayout tabs = row();
-        tabPr = btn("turbo".equals(site) ? "TurboAbonnés" : "PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { select("pr"); } });
+        tabPr = btn("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { site = "pr"; select("pr"); } });
+        tabTa = btn("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { site = "turbo"; select("pr"); } });
         tabIg = btn("Instagram", new View.OnClickListener() { @Override public void onClick(View v) { select("ig"); } });
-        tabs.addView(tabPr, lp()); tabs.addView(tabIg, lp());
+        tabs.addView(tabPr, lp()); tabs.addView(tabTa, lp()); tabs.addView(tabIg, lp());
         root.addView(tabs);
 
         LinearLayout nav = row();
@@ -122,9 +123,17 @@ public abstract class WebBrowserActivity extends Activity {
     private void select(String t) {
         tab = t;
         if (host == null) return;
+        host.setHomes(prHome(), "https://www.instagram.com/");
         host.showTabInActivity(t);
-        host.loadHomeIfBlank(t);
-        tabPr.setAlpha("pr".equals(t) ? 1f : 0.55f);
+        if ("pr".equals(t)) {
+            // un seul onglet « site » pour les deux sites : on ouvre l'autre site seulement si on n'y est pas déjà (les cookies des deux restent dans ce navigateur)
+            String cur = host.currentUrl("pr"), want = "turbo".equals(site) ? "turboabonnes.com" : "pr.social";
+            WebView w = host.webPr();
+            if (w != null && !cur.contains(want)) w.loadUrl(prHome());
+        } else host.loadHomeIfBlank(t);
+        boolean pr = "pr".equals(t);
+        tabPr.setAlpha(pr && !"turbo".equals(site) ? 1f : 0.55f);
+        tabTa.setAlpha(pr && "turbo".equals(site) ? 1f : 0.55f);
         tabIg.setAlpha("ig".equals(t) ? 1f : 0.55f);
     }
 

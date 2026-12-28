@@ -1,5 +1,8 @@
 # TurboBot
 
+> **v1.10.48 : navigateurs intégrés — le site se choisit PAR navigateur (comme TurboPR PC).**
+> - Chaque carte a deux boutons **PR.SOCIAL / TurboAbonnés** (modifiables quand le navigateur est arrêté ; par défaut PR.SOCIAL). La fenêtre « Connexion » a trois onglets : **PR.SOCIAL, TurboAbonnés, Instagram** : on peut se connecter aux deux sites dans le même navigateur (cookies séparés des autres navigateurs).
+
 > **v1.10.47 : NAVIGATEURS INTÉGRÉS (jusqu'à 4 comptes, en arrière-plan, comme TurboPR PC).**
 > - Accueil → **« Navigateurs intégrés »**. Chaque navigateur = un **processus Android séparé** (`:wb1`..`:wb4`) + un **service au premier plan** (`WebBot1..4`) → cookies / sessions **séparés** (un compte par navigateur). PR.SOCIAL ou TurboAbonnés au choix, Instagram dedans. Connexion **e-mail + mot de passe** (bouton « Connexion » : la connexion Google est refusée par Android dans un navigateur intégré), Cloudflare / codes : à faire à la main.
 > - Le « cerveau » est le **vrai moteur de TurboPR PC** (`assets/webbrain/` = copie de `core/` du dépôt PC : rules, pagescript, bot, chrome-adapter, prefs ; à garder identiques) dans une WebView invisible ; `WebHost` pilote les pages (lecture, appuis tactiles réels avec repli JavaScript automatique, popups, retour).

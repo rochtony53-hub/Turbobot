@@ -52,7 +52,7 @@ public class WebBotsActivity extends Activity {
 
     private static final class Card {
         int idx; LinearLayout root; TextView title, status, counts, log;
-        Button start, pause, settings, login, logBtn, copy;
+        Button start, pause, settings, login, logBtn, copy, sitePr, siteTa;
         JSONObject last; long lastAt, licSent; boolean ended, logOpen; String endText = ""; long mb;
         boolean alive() { return last != null && !ended && System.currentTimeMillis() - lastAt < 9000; }
     }
@@ -143,7 +143,13 @@ public class WebBotsActivity extends Activity {
         k.title = tv("", 15, R.color.text); k.title.setTypeface(Typeface.DEFAULT_BOLD);
         k.status = tv("", 13, R.color.muted);
         k.counts = tv("", 12, R.color.muted);
-        c.addView(k.title); c.addView(k.status); c.addView(k.counts);
+        c.addView(k.title);
+        LinearLayout rs = new LinearLayout(this); rs.setOrientation(LinearLayout.HORIZONTAL);
+        k.sitePr = small("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "pr"); } });
+        k.siteTa = small("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "turbo"); } });
+        rs.addView(k.sitePr, w1()); rs.addView(k.siteTa, w1());
+        c.addView(rs);
+        c.addView(k.status); c.addView(k.counts);
         LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL);
         k.start = small("Démarrer", new View.OnClickListener() { @Override public void onClick(View v) { if (k.alive()) stop(k); else start(k); } });
         k.pause = small("Pause", new View.OnClickListener() { @Override public void onClick(View v) { togglePause(k); } });
@@ -181,6 +187,8 @@ public class WebBotsActivity extends Activity {
             k.counts.setText("Session " + o.optInt("session") + " · aujourd'hui " + o.optInt("today") + (md > 0 ? "/" + md : "") + " · dernière heure " + o.optInt("hour") + (mh > 0 ? "/" + mh : "")
                     + " · annulées " + o.optInt("cancelled") + " · erreurs " + o.optInt("errors") + (k.mb > 0 ? " · RAM " + k.mb + " Mo" : "") + (o.optString("mode").isEmpty() ? "" : " · appui " + o.optString("mode")));
         } else k.counts.setText(alive && k.mb > 0 ? "RAM " + k.mb + " Mo" : "");
+        k.sitePr.setAlpha(turbo ? 0.45f : 1f); k.siteTa.setAlpha(turbo ? 1f : 0.45f);
+        k.sitePr.setEnabled(!alive); k.siteTa.setEnabled(!alive);
         k.start.setText(alive ? "Arrêter" : "Démarrer");
         k.pause.setEnabled(alive);
         k.pause.setText(alive && k.last.optBoolean("paused") ? "Reprendre" : "Pause");
@@ -243,6 +251,12 @@ public class WebBotsActivity extends Activity {
         paint(k);
     }
 
+    private void pickSite(Card k, String site) {
+        if (k.alive()) { toast("Arrêtez le navigateur " + k.idx + " avant de changer de site"); return; }
+        store.setSite(k.idx, site);
+        paint(k);
+    }
+
     private void stop(Card k) {
         try { startService(new Intent(this, serviceClass(k.idx)).setAction(WebBotService.ACTION_STOP)); } catch (Throwable ignored) { }
         try { if (k.last != null) k.last.put("status", "Arrêt en cours…"); } catch (Throwable ignored) { }
@@ -276,8 +290,6 @@ public class WebBotsActivity extends Activity {
         final JSONObject s = store.settings(k.idx);
         final boolean alive = k.alive();
         LinearLayout f = new LinearLayout(this); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(18), dp(8), dp(18), dp(4));
-        final Spinner site = spinner(new String[]{"PR.SOCIAL", "TurboAbonnés"}, "turbo".equals(s.optString("site")) ? 1 : 0);
-        f.addView(tv(alive ? "Site (arrêtez le navigateur pour le changer)" : "Site", 12, R.color.muted)); f.addView(site); site.setEnabled(!alive);
         final Spinner speed = spinner(new String[]{"1 · Prudent", "2 · Normal", "3 · Rapide", "4 · Pro", "5 · Ultra Pro"}, s.optInt("speed", 3) - 1);
         f.addView(tv("Vitesse", 12, R.color.muted)); f.addView(speed);
         final CheckBox fol = check("Abonnement (Instagram)", s.optBoolean("kindFollow")), lik = check("J'aime (Instagram)", s.optBoolean("kindLike"));
@@ -305,7 +317,7 @@ public class WebBotsActivity extends Activity {
                     @Override public void onClick(DialogInterface d, int w) {
                         try {
                             JSONObject o = new JSONObject();
-                            o.put("site", site.getSelectedItemPosition() == 1 ? "turbo" : "pr");
+                            o.put("site", store.settings(k.idx).optString("site", "pr"));
                             o.put("speed", speed.getSelectedItemPosition() + 1);
                             o.put("kindFollow", fol.isChecked()); o.put("kindLike", lik.isChecked());
                             o.put("maxPerHour", val(hour)); o.put("maxPerDay", val(day));
