@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
 import android.os.Build;
@@ -18,6 +19,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.net.wifi.WifiManager;
 
 import org.json.JSONObject;
 
@@ -41,6 +43,11 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     private final Handler h = new Handler(Looper.getMainLooper());
     private WebHost host;
     private PowerManager.WakeLock wake;
+    private WifiManager.WifiLock wifi;
+    private volatile long lastEventAt;
+    private long lastTickAt;
+    private int wdResets;
+    private boolean wdNudged;
     private long wakeAt;
     private boolean stopping, shut, rxOn;
     private String lastSettings = "{}", click = "auto", site = "pr", lastText = "Démarrage…";
@@ -67,20 +74,64 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         }
     }
 
+    /** État du robot de CE processus, gardé sur disque : si Android tue le processus (mémoire, batterie), le service redémarre (START_STICKY) et reprend tout seul. */
+    private SharedPreferences rp() { return getSharedPreferences("wbrun" + idx(), MODE_PRIVATE); }
+
+    private void saveRun() {
+        try {
+            rp().edit().putBoolean("want", true).putString("settings", lastSettings).putString("click", click).putString("display", display)
+                    .putBoolean("keepOn", keepOn).putLong("licUntil", licUntil).apply();
+        } catch (Throwable ignored) { }
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String a = intent == null ? null : intent.getAction();
+        if (intent == null) return restoreAfterKill(startId);
         if (ACTION_START.equals(a)) {
             goForeground("Navigateur " + idx() + " : démarrage…");
-            if (running) { applyUpdate(intent); return START_NOT_STICKY; }
+            if (running) { applyUpdate(intent); return START_STICKY; }
+            try { rp().edit().putInt("restN", 0).putLong("restT0", 0L).apply(); } catch (Throwable ignored) { }      // départ voulu par l'utilisateur : on remet le compteur de reprises à zéro
             begin(intent);
-            return START_NOT_STICKY;
+            return START_STICKY;
         }
         if (!running) { stopSelf(startId); return START_NOT_STICKY; }          // ordre reçu alors que rien ne tourne : on ne montre aucune notification
         if (ACTION_STOP.equals(a)) requestStop();
         else if (ACTION_PAUSE.equals(a) && host != null) host.callBrain("Brain.pause()");
         else if (ACTION_RESUME.equals(a) && host != null) host.callBrain("Brain.resume()");
         else if (ACTION_UPDATE.equals(a)) applyUpdate(intent);
-        return START_NOT_STICKY;
+        return START_STICKY;
+    }
+
+    /** Intent nul = Android a tué le processus puis relance le service. On reprend seulement si le robot tournait et n'avait pas été arrêté par l'utilisateur. */
+    private int restoreAfterKill(int startId) {
+        SharedPreferences p = rp();
+        long lu = p.getLong("licUntil", 0L), now = System.currentTimeMillis();
+        if (running) return START_STICKY;
+        long t0 = p.getLong("restT0", 0L);
+        int n = Resilience.windowCount(t0, now, p.getInt("restN", 0));
+        int verdict = Resilience.restoreVerdict(p.getBoolean("want", false), lu, now, n);
+        if (verdict == Resilience.NO) { stopSelf(startId); return START_NOT_STICKY; }
+        t0 = Resilience.windowStart(t0, now);
+        n++;
+        p.edit().putLong("restT0", t0).putInt("restN", n).apply();
+        if (verdict == Resilience.TOO_OFTEN) {
+            p.edit().putBoolean("want", false).apply();
+            endNotice("Android a arrêté le navigateur " + idx() + " trop souvent (mémoire ou batterie) : relancez-le à la main.");
+            stopSelf(startId); return START_NOT_STICKY;
+        }
+        try {
+            if (!WebHost.canOverlay(this)) throw new IllegalStateException("overlay");
+            goForeground("Navigateur " + idx() + " : reprise après un arrêt d'Android…");
+            Intent r = new Intent().putExtra("settings", p.getString("settings", "{}")).putExtra("click", p.getString("click", "auto"))
+                    .putExtra("display", p.getString("display", "ghost")).putExtra("keepOn", p.getBoolean("keepOn", false)).putExtra("licUntil", lu);
+            begin(r);
+            send("{\"t\":\"error\",\"id\":" + idx() + ",\"msg\":\"Android avait arrêté ce navigateur (mémoire / batterie) : reprise automatique " + n + "\"}");
+            return START_STICKY;
+        } catch (Throwable t) {
+            endNotice("Android a arrêté le navigateur " + idx() + " et n'autorise pas la reprise automatique : touchez pour le relancer.");
+            shutdown();                                                    // remet aussi « want » à faux et arrête le service
+            return START_NOT_STICKY;
+        }
     }
 
     // ------------------------------------------------------------------ démarrage
@@ -92,6 +143,8 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         keepOn = in.getBooleanExtra("keepOn", false);
         licUntil = in.getLongExtra("licUntil", 0L);
         try { site = new JSONObject(lastSettings).optString("site", "pr"); } catch (Throwable ignored) { site = "pr"; }
+        saveRun();
+        lastEventAt = SystemClock.elapsedRealtime(); lastTickAt = 0; wdResets = 0; wdNudged = false;
         acquireWake();
         if (!rxOn) {
             IntentFilter f = new IntentFilter(PING_ACTION);
@@ -104,6 +157,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         host.ensureViews();
         String err = host.showOverlay(display, keepOn);
         if (err != null) { fail(err); return; }
+        host.nudge();
         launchBrain();
         h.postDelayed(tick, 3000);
     }
@@ -126,6 +180,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         hh.whenBrainReady(new Runnable() {
             @Override public void run() {
                 if (!running || stopping || host != hh) return;
+                lastEventAt = SystemClock.elapsedRealtime();
                 hh.callBrain("Brain.init(" + cfgJson() + ");Brain.start();");
             }
         }, new Runnable() { @Override public void run() { fail("Le cerveau du navigateur ne s'est pas chargé"); } }, 80);
@@ -140,6 +195,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
             licUntil = in.getLongExtra("licUntil", 0L);
             if (host != null) host.callBrain("Brain.setLicense(" + licUntil + ")");
         }
+        if (running) saveRun();
     }
 
     private void requestStop() {
@@ -158,6 +214,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
 
     // ------------------------------------------------------------------ WebHost.Listener (appelé depuis n'importe quel thread)
     @Override public void onBrainEvent(final String json) {
+        lastEventAt = SystemClock.elapsedRealtime();
         send(json);
         String t = "", status = "";
         int today = 0, hour = 0;
@@ -210,10 +267,28 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         @Override public void run() {
             if (shut) return;
             heartbeat();
-            if (SystemClock.elapsedRealtime() - wakeAt > 10 * 60 * 1000L) acquireWake();
+            long nowT = SystemClock.elapsedRealtime();
+            if (lastTickAt != 0 && nowT - lastTickAt > 15000L) lastEventAt = nowT;      // le téléphone dormait (Doze) : on laisse au cerveau le temps de se réveiller
+            lastTickAt = nowT;
+            if (nowT - wakeAt > 10 * 60 * 1000L) acquireWake();
+            watchdog(nowT);
             h.postDelayed(this, 3000);
         }
     };
+
+    /** Le cerveau envoie un état toutes les 2 s tant que le robot tourne. Silence = timers gelés (écran éteint, économie d'énergie) ou moteur mort : on réveille, puis en dernier recours on refait les WebView. */
+    private void watchdog(long now) {
+        if (!running || stopping || shut || host == null || !host.brainReady()) return;
+        long quiet = now - lastEventAt;
+        int act = Resilience.watchdogAction(quiet, wdNudged);
+        if (quiet < Resilience.NUDGE_AFTER_MS) wdNudged = false;
+        if (act == Resilience.NONE) return;
+        if (act == Resilience.NUDGE) { wdNudged = true; host.nudge(); onHostError("Le robot est silencieux depuis " + (quiet / 1000) + " s : je réveille le navigateur"); return; }
+        if (++wdResets > 6) { fail("Le robot ne répond plus après plusieurs relances : arrêt (relancez-le ; si cela revient, autorisez la batterie « sans restriction » et gardez l'écran allumé)"); return; }
+        lastEventAt = now; wdNudged = false;
+        onHostError("Le robot ne répond plus depuis " + (quiet / 1000) + " s : je refais le navigateur (" + wdResets + "/6)");
+        host.forceReset();
+    }
 
     // ------------------------------------------------------------------ premier plan, notifications, verrou d'éveil
     private void goForeground(String text) {
@@ -224,7 +299,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
 
     private Notification buildRun(String text) {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_RUN) : new Notification.Builder(this);
-        b.setSmallIcon(R.drawable.ic_hud_play).setContentTitle("Navigateur " + idx() + " · " + ("turbo".equals(site) ? "TurboAbonnés" : "PR.SOCIAL")).setContentText(text)
+        b.setSmallIcon(R.drawable.ic_hud_play).setContentTitle("Navigateur " + idx() + " (" + Wx.accentName(idx()).toLowerCase(java.util.Locale.ROOT) + ") · " + ("turbo".equals(site) ? "TurboAbonnés" : "PR.SOCIAL")).setContentText(text).setColor(Wx.accent(idx()))
                 .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false);
         Intent open = new Intent(this, WebBotsActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         b.setContentIntent(PendingIntent.getActivity(this, idx(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
@@ -254,12 +329,20 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
             wake.acquire(20 * 60 * 1000L);
             wakeAt = SystemClock.elapsedRealtime();
         } catch (Throwable ignored) { }
+        try {
+            if (wifi == null) {
+                wifi = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(Build.VERSION.SDK_INT >= 29 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "turbobot:wbwifi" + idx());
+                wifi.setReferenceCounted(false);
+            }
+            if (!wifi.isHeld()) wifi.acquire();
+        } catch (Throwable ignored) { }
     }
 
     // ------------------------------------------------------------------ fin
     private void shutdown() {
         if (shut) return;
         shut = true; running = false;
+        try { rp().edit().putBoolean("want", false).apply(); } catch (Throwable ignored) { }
         h.removeCallbacksAndMessages(null);
         try {
             if (host != null) {
@@ -270,6 +353,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         } catch (Throwable ignored) { }
         host = null;
         try { if (wake != null && wake.isHeld()) wake.release(); } catch (Throwable ignored) { }
+        try { if (wifi != null && wifi.isHeld()) wifi.release(); } catch (Throwable ignored) { }
         if (rxOn) { try { unregisterReceiver(pingRx); } catch (Throwable ignored) { } rxOn = false; }
         try { stopForeground(true); } catch (Throwable ignored) { }
         stopSelf();

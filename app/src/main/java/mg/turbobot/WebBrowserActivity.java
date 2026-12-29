@@ -64,26 +64,31 @@ public abstract class WebBrowserActivity extends Activity {
         root.setPadding(dp(5), dp(4), dp(5), dp(3));
         frame.addView(root, new FrameLayout.LayoutParams(Wx.MATCH, Wx.MATCH));
 
-        // v1.10.51 : barre du haut COMPACTE (2 lignes d'environ 30 dp) pour laisser la place à la page
+        // v1.10.51 : barre du haut COMPACTE (2 lignes d'environ 30 dp) ; v1.10.52 : couleur du navigateur + icônes vectorielles (SVG), aucun emoji
+        final int ac = Wx.accent(idx());
+        android.graphics.drawable.GradientDrawable edge = new android.graphics.drawable.GradientDrawable();
+        edge.setColor(0); edge.setStroke(dp(3), ac);
+        frame.setForeground(edge);
         LinearLayout tabs = row();
-        TextView title = wx.text("N" + idx(), 12, R.color.text, true);
-        wx.gold(title);
-        title.setPadding(dp(4), 0, dp(6), 0);
-        tabs.addView(title, new LinearLayout.LayoutParams(Wx.WRAP, Wx.WRAP));
+        TextView badge = wx.badge(idx());
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Wx.WRAP, Wx.WRAP);
+        blp.rightMargin = dp(5);
+        tabs.addView(badge, blp);
         tabPr = wx.small(wx.ghost("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { site = "pr"; select("pr"); } }));
         tabTa = wx.small(wx.ghost("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { site = "turbo"; select("pr"); } }));
         tabIg = wx.small(wx.ghost("Instagram", new View.OnClickListener() { @Override public void onClick(View v) { select("ig"); } }));
         tabs.addView(tabPr, lp(0, 3)); tabs.addView(tabTa, lp(0, 3)); tabs.addView(tabIg, lp(0, 3));
-        tabs.addView(wx.small(wx.outline("✕", R.color.red, new View.OnClickListener() { @Override public void onClick(View v) { finish(); } })), new LinearLayout.LayoutParams(dp(34), Wx.WRAP));
+        tabs.addView(wx.icon(R.drawable.ic_wx_trash, Wx.GOLD, "Effacer les données", new View.OnClickListener() { @Override public void onClick(View v) { confirmClear(); } }), ic());
+        tabs.addView(wx.icon(R.drawable.ic_wx_close, Wx.RED, "Fermer", new View.OnClickListener() { @Override public void onClick(View v) { finish(); } }), ic());
         root.addView(tabs);
 
-        // ligne 2 : ◀ ⟳ ⌂ 🗑 + barre d'adresse modifiable (adresse, domaine ou mots à chercher) + OK
+        // ligne 2 : retour, recharger, accueil, coller un lien + barre d'adresse modifiable (adresse, domaine ou mots à chercher) + aller
         LinearLayout ub = row();
         ub.setPadding(0, dp(3), 0, dp(3));
-        ub.addView(wx.small(wx.ghost("◀", new View.OnClickListener() { @Override public void onClick(View v) { goBack(); } })), new LinearLayout.LayoutParams(dp(30), Wx.WRAP));
-        ub.addView(wx.small(wx.ghost("⟳", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.reload(); } })), sq());
-        ub.addView(wx.small(wx.ghost("⌂", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.loadUrl("ig".equals(tab) ? "https://www.instagram.com/" : prHome()); } })), sq());
-        ub.addView(wx.small(wx.ghost("🗑", new View.OnClickListener() { @Override public void onClick(View v) { confirmClear(); } })), sq());
+        ub.addView(wx.icon(R.drawable.ic_wx_back, Wx.GOLD, "Retour", new View.OnClickListener() { @Override public void onClick(View v) { goBack(); } }), ic0());
+        ub.addView(wx.icon(R.drawable.ic_wx_reload, Wx.GOLD, "Recharger", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.reload(); } }), ic());
+        ub.addView(wx.icon(R.drawable.ic_wx_home, Wx.GOLD, "Accueil", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.loadUrl("ig".equals(tab) ? "https://www.instagram.com/" : prHome()); } }), ic());
+        ub.addView(wx.icon(R.drawable.ic_wx_paste, Wx.GOLD, "Coller le lien copié et l'ouvrir", new View.OnClickListener() { @Override public void onClick(View v) { pasteGo(); } }), ic());
         urlEt = new android.widget.EditText(this);
         urlEt.setSingleLine(true);
         urlEt.setTextSize(12);
@@ -93,7 +98,7 @@ public abstract class WebBrowserActivity extends Activity {
         urlEt.setSelectAllOnFocus(true);
         urlEt.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         urlEt.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
-        urlEt.setBackground(wx.clay(0xFF1A1A1A, 0xFF0C0C0C, 8, 0xAAFFC83D, 1));
+        urlEt.setBackground(wx.clay(0xFF1A1A1A, 0xFF0C0C0C, 8, wx.alpha(ac, 0xCC), 1));
         urlEt.setPadding(dp(8), dp(5), dp(8), dp(5));
         urlEt.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         urlEt.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
@@ -106,10 +111,9 @@ public abstract class WebBrowserActivity extends Activity {
         LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(0, Wx.WRAP, 1f);
         ulp.leftMargin = dp(2);
         ub.addView(urlEt, ulp);
-        Button go = wx.small(wx.primary("OK", R.color.cyan, new View.OnClickListener() { @Override public void onClick(View v) { goUrl(); } }));
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(40), Wx.WRAP);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(34), dp(30));
         glp.leftMargin = dp(4);
-        ub.addView(go, glp);
+        ub.addView(wx.icon(R.drawable.ic_wx_go, Wx.GREEN, "Ouvrir", new View.OnClickListener() { @Override public void onClick(View v) { goUrl(); } }), glp);
         root.addView(ub);
 
         box = new FrameLayout(this);
@@ -142,6 +146,19 @@ public abstract class WebBrowserActivity extends Activity {
         w.loadUrl(url);
         urlEt.clearFocus();
         try { ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(urlEt.getWindowToken(), 0); } catch (Throwable ignored) { }
+    }
+
+    /** Lien copié (par ex. depuis l'application e-mail) : on le colle dans la barre d'adresse et on l'ouvre. */
+    private void pasteGo() {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            android.content.ClipData cd = cm == null ? null : cm.getPrimaryClip();
+            CharSequence t = cd != null && cd.getItemCount() > 0 ? cd.getItemAt(0).coerceToText(this) : null;
+            String u = t == null ? "" : t.toString().trim();
+            if (u.isEmpty()) { Toast.makeText(this, "Rien de copié : copiez d'abord le lien", Toast.LENGTH_SHORT).show(); return; }
+            urlEt.setText(u);
+            goUrl();
+        } catch (Throwable e) { Toast.makeText(this, "Lecture du presse-papiers impossible", Toast.LENGTH_SHORT).show(); }
     }
 
     private String prHome() { return "turbo".equals(site) ? "https://app.turboabonnes.com/tasks" : "https://pr.social/tasks"; }
@@ -225,6 +242,8 @@ public abstract class WebBrowserActivity extends Activity {
     }
 
     private LinearLayout row() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.HORIZONTAL); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
+    private LinearLayout.LayoutParams ic() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(32), dp(30)); p.leftMargin = dp(3); return p; }
+    private LinearLayout.LayoutParams ic0() { return new LinearLayout.LayoutParams(dp(32), dp(30)); }
     private LinearLayout.LayoutParams sq() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(30), Wx.WRAP); p.leftMargin = dp(3); return p; }
     private LinearLayout.LayoutParams lp(int l, int r) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); p.leftMargin = dp(l); p.rightMargin = dp(r); return p; }
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }

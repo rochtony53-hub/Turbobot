@@ -196,7 +196,8 @@ final class WebHost {
         if ("http".equals(sc) || "https".equals(sc) || "about".equals(sc)) return false;
         if (activity != null) {
             String fb = UrlTools.intentFallback(url);
-            if (fb != null) { v.loadUrl(fb); }
+            if (fb != null) v.loadUrl(fb);
+            else if (sc != null && !"javascript".equals(sc)) try { Toast.makeText(activity, "Lien d'application bloqué (" + sc + ":). Copiez l'adresse web du lien et collez-la avec le bouton « coller ».", Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { }
         }
         return true;
     }
@@ -242,18 +243,24 @@ final class WebHost {
             LinearLayout bar = new LinearLayout(act);
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setGravity(Gravity.CENTER_VERTICAL);
-            bar.setPadding(dp(8), dp(4), dp(6), dp(4));
+            bar.setPadding(dp(8), dp(3), dp(6), dp(3));
             bar.setBackgroundColor(0xFF2A2A2A);
+            View stripe = new View(act);
+            stripe.setBackgroundColor(Wx.accent(idx));
+            col.addView(stripe, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
             TextView t = new TextView(act);
-            t.setText("Fenêtre ouverte par la page");
-            t.setTextColor(0xFFFFC83D); t.setTextSize(12); t.setSingleLine(true);
+            t.setText("Navigateur " + idx + " · fenêtre ouverte par la page");
+            t.setTextColor(Wx.accent(idx)); t.setTextSize(12); t.setSingleLine(true);
             bar.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            Button x = new Button(act);
-            x.setText("✕ Fermer"); x.setAllCaps(false); x.setTextSize(11); x.setTextColor(0xFFFFFFFF);
-            x.setMinHeight(0); x.setMinimumHeight(0); x.setMinWidth(0); x.setMinimumWidth(0); x.setPadding(dp(10), dp(4), dp(10), dp(4));
+            android.widget.ImageView x = new android.widget.ImageView(act);
+            x.setImageResource(R.drawable.ic_wx_close);
+            x.setColorFilter(0xFFFFFFFF);
+            x.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+            x.setPadding(dp(8), dp(5), dp(8), dp(5));
             x.setBackgroundColor(0xFF8A1626);
+            x.setContentDescription("Fermer");
             x.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Dialog dd = dlg[0]; if (dd != null) try { dd.dismiss(); } catch (Throwable ignored) { } } });
-            bar.addView(x, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
+            bar.addView(x, new LinearLayout.LayoutParams(dp(40), dp(30)));
             col.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             col.addView(pw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             d.setContentView(col);
@@ -492,6 +499,23 @@ final class WebHost {
     }
 
     boolean overlayOn() { return overlayShown; }
+
+    /** Réveille les trois WebView (timers, rendu) : appelé au démarrage et par le chien de garde du service quand le robot ne donne plus signe de vie. */
+    void nudge() {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    WebView[] all = {brain, pr, ig};
+                    for (WebView v : all) if (v != null) { try { v.onResume(); } catch (Throwable ignored) { } }
+                    WebView any = pr != null ? pr : brain;
+                    if (any != null) any.resumeTimers();
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    /** Dernier recours du chien de garde : on refait les trois WebView (comme après un plantage du moteur) ; le service relance alors le cerveau. */
+    void forceReset() { ui.post(new Runnable() { @Override public void run() { engineGone(); } }); }
 
     // ------------------------------------------------------------------ activité de connexion manuelle
     /** pr / ig passent dans la fenêtre normale (taille réelle) pour que l'utilisateur se connecte à la main. */

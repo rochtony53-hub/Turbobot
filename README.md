@@ -1,5 +1,14 @@
 # TurboBot
 
+> **v1.10.52 : navigateurs intégrés — reprise après arrêt d'Android, couleur par navigateur, icônes vectorielles (SVG).**
+> - **Le robot ne s'arrête plus en silence** : service `START_STICKY` + état gardé sur disque → si Android tue le processus (mémoire / batterie), le navigateur **reprend tout seul** (max 6 fois par heure, sinon notification « relancez-le »). L'arrêt voulu par l'utilisateur, un jeton expiré ou « objectif atteint » ne sont jamais relancés.
+> - **Chien de garde** : le cerveau envoie un état toutes les 2 s ; sans nouvelles pendant 90 s → réveil des WebView (`onResume` / `resumeTimers`), 240 s → les trois WebView sont refaites (6 fois max, puis arrêt avec message). Le sommeil du téléphone (Doze) est détecté pour ne pas relancer à tort.
+> - **Wi-Fi maintenu** (WifiLock) en plus du verrou d'éveil. Bouton **Batterie** : demande directe « sans restriction » (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS), vert quand c'est accordé, conseil affiché au démarrage sinon.
+> - **Couleur par navigateur** : 1 orange, 2 bleu, 3 vert, 4 rose (carte, titre, notification, cadre + pastille N# de la fenêtre Connexion, barre des fenêtres ouvertes par une page).
+> - **Aucun emoji / symbole** dans les écrans Navigateurs : icônes vectorielles Android (SVG) `ic_wx_*` (retour, recharger, accueil, coller, effacer, fermer, aller, +, −). Nouveau bouton **coller** : ouvre le lien copié (ex. lien de confirmation copié depuis l'application e-mail).
+> - Lien d'application bloqué (ex. `monappli://…`) : message qui explique quoi faire.
+> - Limite connue : écran éteint, Android peut ralentir fortement les WebView ; pour un fonctionnement fiable sur de longues périodes : batterie « sans restriction » + option « Écran allumé » + chargeur.
+
 > **v1.10.51 : navigateurs intégrés — barre du haut compacte, fenêtres des pages (Facebook, liens d'e-mail) et envoi de photo.**
 > - Fenêtre « Connexion » : barre du haut sur 2 lignes (~30 dp) : onglets PR.SOCIAL / TurboAbonnés / Instagram + ✕, puis ◀ ⟳ ⌂ 🗑 + adresse + OK. Cartes de l'écran Navigateurs et boutons plus petits.
 > - **Fenêtres ouvertes par la page** (`window.open` / `target=_blank` : « Continuer avec Facebook », bouton « Vérifier mon compte » d'un e-mail) : avant, elles étaient jetées ; maintenant elles s'ouvrent plein écran au-dessus de la connexion (✕ Fermer / retour ; se ferment seules quand la page le demande). Seulement quand la fenêtre « Connexion » est ouverte : le robot seul ne change pas.

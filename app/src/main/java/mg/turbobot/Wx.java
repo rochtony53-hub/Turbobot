@@ -115,9 +115,9 @@ final class Wx {
     }
 
     /** Panneau en argile : ombre portée, corps charbon, liseré or, reflet clair (clayPanel du HUD). */
-    private Drawable panel() {
+    private Drawable panel(int rim) {
         GradientDrawable shadow = clay(0xFF000000, 0xFF000000, 16, 0, 0);
-        GradientDrawable body = clay(0xF52A2A2A, 0xF5000000, 16, RIM, 2);
+        GradientDrawable body = clay(0xF52A2A2A, 0xF5000000, 16, rim, 2);
         GradientDrawable shine = new GradientDrawable();
         shine.setColor(0);
         shine.setCornerRadius(dp(14));
@@ -129,10 +129,40 @@ final class Wx {
         return ld;
     }
 
-    LinearLayout card() {
+    LinearLayout card() { return card(RIM); }
+
+    /** Couleur propre à chaque navigateur (1 orange, 2 bleu, 3 vert, 4 rose) pour les reconnaître d'un coup d'œil. */
+    static int accent(int idx) { return idx == 2 ? 0xFF4FC3F7 : idx == 3 ? 0xFF5BE38F : idx == 4 ? 0xFFE05CC8 : 0xFFFF9A3D; }
+    static String accentName(int idx) { return idx == 2 ? "BLEU" : idx == 3 ? "VERT" : idx == 4 ? "ROSE" : "ORANGE"; }
+
+    /** Pastille « N1 » aux couleurs du navigateur. */
+    TextView badge(int idx) {
+        TextView t = text("N" + idx, 12, R.color.text, true);
+        int a = accent(idx);
+        t.setTextColor(0xFF1A1000);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(8), dp(3), dp(8), dp(3));
+        t.setBackground(clay(shade(a, 0.15f), shade(a, -0.2f), 8, 0, 0));
+        return t;
+    }
+
+    /** Bouton-icône (vecteur Android / SVG, jamais d'emoji) : argile sombre, liseré et icône de la couleur donnée. */
+    ImageView icon(int res, int tint, String desc, View.OnClickListener l) {
+        ImageView v = new ImageView(ctx);
+        v.setImageResource(res);
+        v.setColorFilter(tint);
+        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        v.setPadding(dp(6), dp(5), dp(6), dp(5));
+        v.setBackground(ripple(clay(0xFF343434, 0xFF121212, 8, alpha(tint, 0xAA), 1), 8));
+        v.setContentDescription(desc);
+        v.setOnClickListener(l);
+        return v;
+    }
+
+    LinearLayout card(int rim) {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(panel());
+        card.setBackground(panel(rim));
         card.setPadding(dp(11), dp(10), dp(11), dp(10) + dp(5));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
         lp.bottomMargin = dp(10);

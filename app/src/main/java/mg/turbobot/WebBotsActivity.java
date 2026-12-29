@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
@@ -134,30 +135,23 @@ public class WebBotsActivity extends Activity {
         head.removeAllViews(); list.removeAllViews();
         LinearLayout nr = new LinearLayout(this); nr.setOrientation(LinearLayout.HORIZONTAL); nr.setGravity(Gravity.CENTER_VERTICAL); nr.setPadding(0, dp(10), 0, dp(4));
         nr.addView(wx.text("NOMBRE DE NAVIGATEURS", 11, R.color.muted, true), new LinearLayout.LayoutParams(0, Wx.WRAP, 1f));
-        nr.addView(sq("−", new View.OnClickListener() { @Override public void onClick(View v) { changeCount(-1); } }));
+        nr.addView(wx.icon(R.drawable.ic_wx_minus, Wx.GOLD, "Moins", new View.OnClickListener() { @Override public void onClick(View v) { changeCount(-1); } }), new LinearLayout.LayoutParams(dp(44), dp(36)));
         TextView nl = wx.text(String.valueOf(store.count()), 20, R.color.cyan, true);
         nl.setGravity(Gravity.CENTER);
         nr.addView(nl, new LinearLayout.LayoutParams(dp(40), Wx.WRAP));
-        nr.addView(sq("+", new View.OnClickListener() { @Override public void onClick(View v) { changeCount(1); } }));
+        nr.addView(wx.icon(R.drawable.ic_wx_plus, Wx.GOLD, "Plus", new View.OnClickListener() { @Override public void onClick(View v) { changeCount(1); } }), new LinearLayout.LayoutParams(dp(44), dp(36)));
         head.addView(nr);
         if (!WebHost.canOverlay(this)) {
             head.addView(wide(wx.primary("Autoriser « Afficher par-dessus les autres applis »", R.color.amber, new View.OnClickListener() {
                 @Override public void onClick(View v) { askOverlay(); }
             })));
         }
-        head.addView(wide(wx.ghost("Batterie : TurboPR « Sans restriction » (recommandé)", new View.OnClickListener() {
-            @Override public void onClick(View v) { try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Throwable t) { toast("Ouverture impossible"); } }
-        })));
+        batBtn = wx.small(wx.ghost("", new View.OnClickListener() { @Override public void onClick(View v) { askBattery(); } }));
+        head.addView(wide(batBtn));
+        updateBattery();
         for (int i = 1; i <= WebBotStore.MAX; i++) cards[i] = null;
         for (int i = 1; i <= store.count(); i++) { Card k = new Card(); k.idx = i; cards[i] = k; build(k); list.addView(k.root); paint(k); }
         refreshInfo();
-    }
-
-    private Button sq(String t, View.OnClickListener l) {
-        Button b = wx.outline(t, R.color.cyan, l);
-        b.setTextSize(18);
-        b.setLayoutParams(new LinearLayout.LayoutParams(dp(44), Wx.WRAP));
-        return b;
     }
 
     private Button wide(Button b) {
@@ -177,12 +171,12 @@ public class WebBotsActivity extends Activity {
     }
 
     private void build(final Card k) {
-        LinearLayout c = wx.card();
+        LinearLayout c = wx.card(Wx.accent(k.idx));
         LinearLayout.LayoutParams lp0 = (LinearLayout.LayoutParams) c.getLayoutParams();
         lp0.topMargin = dp(2);
         // titre + pastille d'état
         LinearLayout tr = new LinearLayout(this); tr.setOrientation(LinearLayout.HORIZONTAL); tr.setGravity(Gravity.CENTER_VERTICAL);
-        k.title = wx.text("", 16, R.color.text, true); k.title.setLetterSpacing(0.08f); wx.gold(k.title);
+        k.title = wx.text("", 16, R.color.text, true); k.title.setLetterSpacing(0.08f); k.title.setTextColor(Wx.accent(k.idx)); wx.glowText(k.title, dp(4), wx.alpha(Wx.accent(k.idx), 0x99));
         tr.addView(k.title, new LinearLayout.LayoutParams(0, Wx.WRAP, 1f));
         k.chip = wx.text("", 11, R.color.muted, true);
         k.chip.setPadding(dp(10), dp(4), dp(10), dp(4) + dp(2));
@@ -263,8 +257,8 @@ public class WebBotsActivity extends Activity {
         JSONObject s = store.settings(k.idx);
         boolean turbo = "turbo".equals(s.optString("site"));
         boolean alive = k.alive();
-        k.title.setText("NAVIGATEUR " + k.idx);
-        k.chip.setText(alive ? "● EN MARCHE" : "○ ARRÊTÉ");
+        k.title.setText("NAVIGATEUR " + k.idx + " · " + Wx.accentName(k.idx));
+        k.chip.setText(alive ? "EN MARCHE" : "ARRÊTÉ");
         int ac = alive ? R.color.green : R.color.orange;
         k.chip.setTextColor(wx.c(ac));
         k.chip.setBackground(wx.clay(0xFF2E2E2E, 0xFF111111, 8, wx.alpha(wx.c(ac), 0xCC), 1));
@@ -273,7 +267,7 @@ public class WebBotsActivity extends Activity {
         k.sitePr.setEnabled(!alive); k.siteTa.setEnabled(!alive);
         k.sitePr.setAlpha(alive && turbo ? 0.5f : 1f); k.siteTa.setAlpha(alive && !turbo ? 0.5f : 1f);
         String st;
-        if (alive) { st = k.last.optString("status", ""); if (k.last.optBoolean("paused")) st = "⏸ " + st; if (k.last.optBoolean("manual")) st = "(connexion manuelle) " + st; }
+        if (alive) { st = k.last.optString("status", ""); if (k.last.optBoolean("paused")) st = "En pause : " + st; if (k.last.optBoolean("manual")) st = "(connexion manuelle) " + st; }
         else st = k.endText.isEmpty() ? "Arrêté" : k.endText;
         k.status.setText(st);
         JSONObject o = k.last, inf = o == null ? null : o.optJSONObject("info"), cnt = inf == null ? null : inf.optJSONObject("counts"), bal = inf == null ? null : inf.optJSONObject("balance");
@@ -329,7 +323,7 @@ public class WebBotsActivity extends Activity {
             ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
             long gb10 = Math.round(mi.totalMem / 1e8);
             sb.append("Mémoire du téléphone : ").append(gb10 / 10).append('.').append(gb10 % 10).append(" Go · chaque navigateur utilise environ 250 à 400 Mo");
-            if (mi.totalMem < 3_500_000_000L && store.count() >= 3) sb.append("\n⚠ Avec ").append(store.count()).append(" navigateurs, ce téléphone peut manquer de mémoire : essayez 2 d'abord.");
+            if (mi.totalMem < 3_500_000_000L && store.count() >= 3) sb.append("\nAttention : avec ").append(store.count()).append(" navigateurs, ce téléphone peut manquer de mémoire : essayez 2 d'abord.");
         } catch (Throwable ignored) { }
         info.setText(sb.toString());
     }
@@ -345,6 +339,7 @@ public class WebBotsActivity extends Activity {
         JSONObject s = store.settings(k.idx);
         if (!s.optBoolean("kindFollow") && !s.optBoolean("kindLike")) { toast("Cochez « Abonnement » ou « J'aime » dans les réglages"); return; }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 78);
+        if (!batteryIgnored()) toast("Conseil : autorisez TurboPR « sans restriction » (bouton Batterie en haut), sinon Android peut arrêter le robot quand l'écran est éteint.");
         Intent i = new Intent(this, serviceClass(k.idx)).setAction(WebBotService.ACTION_START)
                 .putExtra("settings", s.toString()).putExtra("click", store.clickMode(k.idx)).putExtra("display", store.display(k.idx))
                 .putExtra("keepOn", store.keepOn(k.idx)).putExtra("licUntil", lic.expiresAt());
@@ -486,6 +481,7 @@ public class WebBotsActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(rx, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(rx, f);
             rxOn = true;
         }
+        updateBattery();
         sendBroadcast(new Intent(WebBotService.PING_ACTION).setPackage(getPackageName()));         // les navigateurs déjà en marche répondent
         refreshInfo();
         h.post(tick);
@@ -502,6 +498,29 @@ public class WebBotsActivity extends Activity {
     private TextView tv(String t, int sp, int colorRes) { return wx.text(t, sp, colorRes, false); }
 
     private int col(int res) { return getResources().getColor(res, getTheme()); }
+    private Button batBtn;
+
+    /** Vrai si Android laisse TurboPR tourner sans restriction de batterie (sinon il peut arrêter le robot écran éteint). */
+    private boolean batteryIgnored() {
+        try { return Build.VERSION.SDK_INT < 23 || ((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()); }
+        catch (Throwable t) { return true; }
+    }
+
+    private void updateBattery() {
+        if (batBtn == null) return;
+        boolean ok = batteryIgnored();
+        batBtn.setText(ok ? "Batterie : TurboPR est autorisé en arrière-plan (OK)" : "Batterie : AUTORISER TurboPR en arrière-plan (important)");
+        batBtn.setTextColor(ok ? Wx.GREEN : Wx.GOLD);
+    }
+
+    private void askBattery() {
+        if (batteryIgnored()) { toast("Déjà autorisé. Si le robot s'arrête encore : verrouillez TurboPR dans les applis récentes et autorisez le démarrage automatique (réglages du téléphone)."); return; }
+        try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+        catch (Throwable t) {
+            try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Throwable t2) { toast("Ouverture impossible"); }
+        }
+    }
+
     private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_LONG).show(); }
 
 
