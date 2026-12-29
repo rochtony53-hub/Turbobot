@@ -66,7 +66,7 @@ public abstract class WebBrowserActivity extends Activity {
 
         TextView title = wx.text("NAVIGATEUR " + idx() + " · CONNEXION", 15, R.color.text, true);
         title.setLetterSpacing(0.1f);
-        wx.glowText(title, dp(8), wx.c(R.color.cyan));
+        wx.gold(title);
         title.setPadding(dp(4), 0, 0, dp(4));
         root.addView(title);
 
@@ -98,8 +98,8 @@ public abstract class WebBrowserActivity extends Activity {
         urlEt.setSelectAllOnFocus(true);
         urlEt.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         urlEt.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
-        urlEt.setBackground(wx.clayCut(wx.c(R.color.field), 9, 3));
-        urlEt.setPadding(dp(12), dp(8), dp(12), dp(8) + dp(3));
+        urlEt.setBackground(wx.clay(0xFF1A1A1A, 0xFF0C0C0C, 8, 0xAAFFC83D, 1));
+        urlEt.setPadding(dp(12), dp(8), dp(12), dp(8));
         urlEt.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         urlEt.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
             @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent e) {

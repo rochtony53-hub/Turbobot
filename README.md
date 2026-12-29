@@ -1,5 +1,9 @@
 # TurboBot
 
+> **v1.10.50 : écrans Navigateurs intégrés aux couleurs du HUD (argile noir, liseré or, texte or).**
+> - Accueil multi-compte, cartes, fenêtre « Connexion » et barre d'adresse reprennent la palette du HUD flottant (fond charbon, or, orange, vert « en cours », rouge « ARRÊT »). Changement d'aspect uniquement : le moteur n'est pas modifié.
+> - TikTok / X / Facebook : pas encore dans les navigateurs intégrés (le moteur web ne gère qu'Instagram) ; ils restent gérés par le mode HUD / accessibilité.
+
 > **v1.10.49 : écrans Navigateurs intégrés en style « argile 3D » (comme l'accueil), compteurs par navigateur, barre d'adresse modifiable, bouton flottant multi-compte, Ultra Pro ×5, nouveau numéro WhatsApp.**
 > - Chaque carte affiche : session / aujourd'hui / dernière heure, **annulées**, **acceptées (payées)**, **en vérification**, **rejetées**, **solde** (lus sur les pages du site : « Mes tâches » › Statut, et le montant « Solde » / en-tête ; « — » tant que la page ne les a pas montrés ; le solde baisse tout seul après un retrait).
 > - Bouton flottant **multi-compte** (icône seule, 4 petites fenêtres) en bas à droite, en face de l'engrenage ; fenêtre « Connexion » : barre d'adresse modifiable (adresse, domaine ou recherche ; file:/javascript:/intent: refusés).

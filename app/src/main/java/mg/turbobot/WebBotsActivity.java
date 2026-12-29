@@ -108,8 +108,8 @@ public class WebBotsActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         TextView title = wx.text("NAVIGATEURS", 26, R.color.text, true);
         title.setLetterSpacing(0.14f);
-        wx.glowText(title, dp(12), wx.c(R.color.cyan));
-        TextView sub = wx.text("MULTI-COMPTE · ARRIÈRE-PLAN · PR.SOCIAL & TURBOABONNÉS", 10, R.color.cyan, true);
+        wx.gold(title);
+        TextView sub = wx.text("MULTI-COMPTE · ARRIÈRE-PLAN · PR.SOCIAL & TURBOABONNÉS", 10, R.color.orange, true);
         sub.setLetterSpacing(0.10f);
         col.addView(title); col.addView(sub);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, Wx.WRAP, 1f);
@@ -182,7 +182,7 @@ public class WebBotsActivity extends Activity {
         lp0.topMargin = dp(2);
         // titre + pastille d'état
         LinearLayout tr = new LinearLayout(this); tr.setOrientation(LinearLayout.HORIZONTAL); tr.setGravity(Gravity.CENTER_VERTICAL);
-        k.title = wx.text("", 16, R.color.text, true); k.title.setLetterSpacing(0.08f);
+        k.title = wx.text("", 16, R.color.text, true); k.title.setLetterSpacing(0.08f); wx.gold(k.title);
         tr.addView(k.title, new LinearLayout.LayoutParams(0, Wx.WRAP, 1f));
         k.chip = wx.text("", 11, R.color.muted, true);
         k.chip.setPadding(dp(10), dp(4), dp(10), dp(4) + dp(2));
@@ -265,9 +265,9 @@ public class WebBotsActivity extends Activity {
         boolean alive = k.alive();
         k.title.setText("NAVIGATEUR " + k.idx);
         k.chip.setText(alive ? "● EN MARCHE" : "○ ARRÊTÉ");
-        int ac = alive ? R.color.green : R.color.muted;
-        k.chip.setTextColor(wx.tintFg(wx.c(ac)));
-        k.chip.setBackground(wx.clayCut(wx.tintBg(wx.c(ac), -0.62f), 8, 3));
+        int ac = alive ? R.color.green : R.color.orange;
+        k.chip.setTextColor(wx.c(ac));
+        k.chip.setBackground(wx.clay(0xFF2E2E2E, 0xFF111111, 8, wx.alpha(wx.c(ac), 0xCC), 1));
         wx.styleChip(k.sitePr, !turbo, R.color.orange);
         wx.styleChip(k.siteTa, turbo, R.color.cyan);
         k.sitePr.setEnabled(!alive); k.siteTa.setEnabled(!alive);
@@ -293,8 +293,8 @@ public class WebBotsActivity extends Activity {
         k.age.setText(a);
         k.counts.setText(alive ? ((o.optInt("errors") > 0 ? "erreurs " + o.optInt("errors") + " · " : "") + (k.mb > 0 ? "RAM " + k.mb + " Mo · " : "") + (o.optString("mode").isEmpty() ? "" : "appui " + o.optString("mode"))) : "");
         k.start.setText(alive ? "Arrêter" : "Démarrer");
-        k.start.setBackground(wx.ripple(wx.clayCut(wx.c(alive ? R.color.red : R.color.green), 10, 4), 10));
-        k.start.setPadding(dp(10), dp(10), dp(10), dp(10) + dp(4));
+        k.start.setTextColor(alive ? 0xFFFFFFFF : 0xFF04260F);
+        { int a0 = wx.c(alive ? R.color.red : R.color.green); k.start.setBackground(wx.ripple(wx.clay(Wx.shade(a0, 0.05f), Wx.shade(a0, alive ? -0.55f : -0.42f), 8, alive ? Wx.GOLD : Wx.shade(a0, 0.65f), alive ? 2 : 1), 8)); }
         k.pause.setEnabled(alive);
         k.pause.setAlpha(alive ? 1f : 0.45f);
         k.pause.setText(alive && k.last.optBoolean("paused") ? "Reprendre" : "Pause");
