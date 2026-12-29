@@ -24,13 +24,13 @@ final class WebBotStore {
         try {
             JSONObject saved = new JSONObject(sp.getString("cfg" + idx, "{}"));
             o.put("site", "turbo".equals(saved.optString("site", "pr")) ? "turbo" : "pr");
-            o.put("speed", clamp(saved.optInt("speed", 3), 1, 5));
+            o.put("speed", clamp(saved.optInt("speed", 5), 1, 5));
             o.put("netIg", true);
             o.put("kindFollow", saved.optBoolean("kindFollow", true));
             o.put("kindLike", saved.optBoolean("kindLike", true));
-            int minGap = clamp(saved.optInt("minGap", 3), 1, 3600);
+            int minGap = clamp(saved.optInt("minGap", 0), 0, 3600);
             o.put("minGap", minGap);
-            o.put("maxGap", Math.max(minGap, clamp(saved.optInt("maxGap", 6), 1, 7200)));
+            o.put("maxGap", Math.max(minGap, clamp(saved.optInt("maxGap", 2), 0, 7200)));
             o.put("pauseEvery", clamp(saved.optInt("pauseEvery", 40), 0, 10000));
             int pMin = clamp(saved.optInt("pauseMin", 60), 1, 3600);
             o.put("pauseMin", pMin);

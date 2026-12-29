@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   var Pf = root.PRPrefs, B = root.PRBot, CA = root.ChromeAdapter, AIO = root.AndroidIO;
-  var cfg = null, bot = null, io = null, adapter = null, stats = null, running = false, manual = false, wasRunning = false, lastEmit = 0, timer = null, lc = { c: 0, s: 0 }, tail = [];
+  var siteSaved = null, cfg = null, bot = null, io = null, adapter = null, stats = null, running = false, manual = false, wasRunning = false, lastEmit = 0, timer = null, lc = { c: 0, s: 0 }, tail = [];
   function ev(o) { try { root.Native.event(JSON.stringify(o)); } catch (e) { /* ignore */ } }
   function note(msg) { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; tail.push(p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + '  ' + msg); if (tail.length > 60) tail.shift(); }
   function snapshot() {
@@ -11,7 +11,7 @@
     return { t: 'state', id: cfg ? cfg.id : 0, running: !!(st && st.running), paused: !!(st && st.paused), manual: manual, status: st ? st.status : 'Prêt', phase: st ? st.phase : 0, stage: st ? st.stage : 'pr',
       site: p.site, session: st ? st.sessionDone : 0, today: n, hour: root.PRRules.hourCount(stats ? stats.hourStamps() : [], Date.now()), maxHour: p.maxPerHour, maxDay: p.maxPerDay,
       cancelled: st ? st.stats.cancelled : 0, skipped: st ? st.stats.skipped : 0, errors: st ? st.stats.errors : 0, cool: st ? st.cool : 0, cf: st ? st.cf : '',
-      log: (st ? st.journal.slice(-25) : []).concat(tail.slice(-8)).slice(-30), io: io ? io.stats : null, mode: io ? io.mode : '' };
+      info: (st && st.site) || siteSaved, log: (st ? st.journal.slice(-25) : []).concat(tail.slice(-8)).slice(-30), io: io ? io.stats : null, mode: io ? io.mode : '' };
   }
   function emit(force) {
     var now = Date.now();
@@ -27,7 +27,11 @@
   }
   var Brain = {
     /** cfg : { id, settings: {…réglages PC…}, licUntil: ms (0 = pas de limite), clock: 1 (tests : > 1) } */
-    init: function (c) { cfg = c || {}; ev({ t: 'ready', id: cfg.id }); emit(true); return 'ok'; },
+    init: function (c) {
+      cfg = c || {};
+      try { siteSaved = JSON.parse(root.localStorage.getItem('wb' + cfg.id + '-site') || 'null'); } catch (e) { siteSaved = null; }      // dernier solde / statuts connus (avant la 1re lecture)
+      ev({ t: 'ready', id: cfg.id }); emit(true); return 'ok';
+    },
     start: async function () {
       if (running) return 'déjà en marche';
       var p = Pf.normalize(cfg.settings || {});
@@ -38,7 +42,7 @@
         io = new AIO({ clickMode: cfg.clickMode || 'auto', log: note });
         adapter = new CA(io, { cursor: false, wheel: false, scale: cfg.clock || 1, rnd: Math.random });
         var o = Pf.botOptions(p, stats.doneToday()); o.hourSeed = stats.hourStamps();
-        bot = new B.Bot(adapter, Object.assign(o, { testMode: p.testMode, onUpdate: onUpdate, onTaskDone: function (t) { stats.done(t && t.kind); emit(true); } }, cfg.botExtra || {}));
+        bot = new B.Bot(adapter, Object.assign(o, { testMode: p.testMode, onUpdate: onUpdate, onSite: function (si) { try { root.localStorage.setItem('wb' + cfg.id + '-site', JSON.stringify(si)); } catch (e) { /* plein */ } emit(true); }, onTaskDone: function (t) { stats.done(t && t.kind); emit(true); } }, cfg.botExtra || {}));
         clearInterval(timer);
         timer = setInterval(function () {
           if (cfg.licUntil > 0 && Date.now() > cfg.licUntil && bot && bot.running) bot.stop('Jeton expiré : activez un nouveau jeton');

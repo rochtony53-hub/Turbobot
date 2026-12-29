@@ -25,6 +25,9 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -51,7 +54,8 @@ public class WebBotsActivity extends Activity {
     private boolean rxOn;
 
     private static final class Card {
-        int idx; LinearLayout root; TextView title, status, counts, log;
+        int idx; LinearLayout root; TextView title, chip, status, counts, log, age;
+        final TextView[] tSes = new TextView[2], tDay = new TextView[2], tHour = new TextView[2], tCan = new TextView[2], tPaid = new TextView[2], tVer = new TextView[2], tRej = new TextView[2], tBal = new TextView[2];
         Button start, pause, settings, login, logBtn, copy, sitePr, siteTa;
         JSONObject last; long lastAt, licSent; boolean ended, logOpen; String endText = ""; long mb;
         boolean alive() { return last != null && !ended && System.currentTimeMillis() - lastAt < 9000; }
@@ -75,52 +79,92 @@ public class WebBotsActivity extends Activity {
         }
     };
 
+    private Wx wx;
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        wx = new Wx(this);
         store = new WebBotStore(this);
         lic = new LicenseManager(this);
+        FrameLayout frame = new FrameLayout(this);
+        wx.background(frame);
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(col(R.color.bg));
+        sv.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(14), dp(14), dp(24));
+        root.setPadding(dp(14), dp(18), dp(14), dp(28));
         sv.addView(root);
-        TextView title = tv("Navigateurs intégrés", 20, R.color.text); title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
-        TextView sub = tv("Jusqu'à 4 comptes en même temps, en arrière-plan (comme TurboPR PC). Chaque navigateur a ses propres cookies : connectez-le une fois (e-mail + mot de passe), puis démarrez.", 12, R.color.muted);
-        sub.setPadding(0, dp(4), 0, dp(8));
-        root.addView(sub);
-        info = tv("", 12, R.color.muted);
-        root.addView(info);
+        frame.addView(sv, new FrameLayout.LayoutParams(Wx.MATCH, Wx.MATCH));
+
+        LinearLayout hd = new LinearLayout(this);
+        hd.setOrientation(LinearLayout.HORIZONTAL);
+        hd.setGravity(Gravity.CENTER_VERTICAL);
+        hd.setPadding(0, 0, 0, dp(12));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.robot_logo);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        hd.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView title = wx.text("NAVIGATEURS", 26, R.color.text, true);
+        title.setLetterSpacing(0.14f);
+        wx.glowText(title, dp(12), wx.c(R.color.cyan));
+        TextView sub = wx.text("MULTI-COMPTE · ARRIÈRE-PLAN · PR.SOCIAL & TURBOABONNÉS", 10, R.color.cyan, true);
+        sub.setLetterSpacing(0.10f);
+        col.addView(title); col.addView(sub);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, Wx.WRAP, 1f);
+        clp.leftMargin = dp(12);
+        hd.addView(col, clp);
+        root.addView(hd);
+
+        LinearLayout top = wx.card();
+        info = wx.text("", 12, R.color.muted, false);
+        top.addView(info);
         head = new LinearLayout(this); head.setOrientation(LinearLayout.VERTICAL);
-        root.addView(head);
+        top.addView(head);
+        root.addView(top);
         list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
-        setContentView(sv);
+        setContentView(frame);
         rebuild();
     }
 
     // ------------------------------------------------------------------ construction de l'écran
     private void rebuild() {
         head.removeAllViews(); list.removeAllViews();
-        // nombre de navigateurs
-        LinearLayout nr = new LinearLayout(this); nr.setOrientation(LinearLayout.HORIZONTAL); nr.setPadding(0, dp(8), 0, dp(4));
-        TextView nl = tv("Nombre de navigateurs : " + store.count(), 14, R.color.text);
-        nr.addView(nl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        nr.addView(small("−", new View.OnClickListener() { @Override public void onClick(View v) { changeCount(-1); } }));
-        nr.addView(small("+", new View.OnClickListener() { @Override public void onClick(View v) { changeCount(1); } }));
+        LinearLayout nr = new LinearLayout(this); nr.setOrientation(LinearLayout.HORIZONTAL); nr.setGravity(Gravity.CENTER_VERTICAL); nr.setPadding(0, dp(10), 0, dp(4));
+        nr.addView(wx.text("NOMBRE DE NAVIGATEURS", 11, R.color.muted, true), new LinearLayout.LayoutParams(0, Wx.WRAP, 1f));
+        nr.addView(sq("−", new View.OnClickListener() { @Override public void onClick(View v) { changeCount(-1); } }));
+        TextView nl = wx.text(String.valueOf(store.count()), 20, R.color.cyan, true);
+        nl.setGravity(Gravity.CENTER);
+        nr.addView(nl, new LinearLayout.LayoutParams(dp(40), Wx.WRAP));
+        nr.addView(sq("+", new View.OnClickListener() { @Override public void onClick(View v) { changeCount(1); } }));
         head.addView(nr);
         if (!WebHost.canOverlay(this)) {
-            head.addView(wide("Autoriser « Afficher par-dessus les autres applis » (obligatoire)", new View.OnClickListener() {
+            head.addView(wide(wx.primary("Autoriser « Afficher par-dessus les autres applis »", R.color.amber, new View.OnClickListener() {
                 @Override public void onClick(View v) { askOverlay(); }
-            }));
+            })));
         }
-        head.addView(wide("Batterie : mettre TurboPR « Sans restriction » (recommandé)", new View.OnClickListener() {
+        head.addView(wide(wx.ghost("Batterie : TurboPR « Sans restriction » (recommandé)", new View.OnClickListener() {
             @Override public void onClick(View v) { try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Throwable t) { toast("Ouverture impossible"); } }
-        }));
+        })));
         for (int i = 1; i <= WebBotStore.MAX; i++) cards[i] = null;
         for (int i = 1; i <= store.count(); i++) { Card k = new Card(); k.idx = i; cards[i] = k; build(k); list.addView(k.root); paint(k); }
         refreshInfo();
+    }
+
+    private Button sq(String t, View.OnClickListener l) {
+        Button b = wx.outline(t, R.color.cyan, l);
+        b.setTextSize(18);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(44), Wx.WRAP));
+        return b;
+    }
+
+    private Button wide(Button b) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Wx.MATCH, Wx.WRAP);
+        lp.topMargin = dp(6);
+        b.setLayoutParams(lp);
+        return b;
     }
 
     private void changeCount(int d) {
@@ -133,64 +177,126 @@ public class WebBotsActivity extends Activity {
     }
 
     private void build(final Card k) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackgroundColor(col(R.color.card));
-        c.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(10);
-        c.setLayoutParams(lp);
-        k.title = tv("", 15, R.color.text); k.title.setTypeface(Typeface.DEFAULT_BOLD);
-        k.status = tv("", 13, R.color.muted);
-        k.counts = tv("", 12, R.color.muted);
-        c.addView(k.title);
-        LinearLayout rs = new LinearLayout(this); rs.setOrientation(LinearLayout.HORIZONTAL);
-        k.sitePr = small("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "pr"); } });
-        k.siteTa = small("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "turbo"); } });
-        rs.addView(k.sitePr, w1()); rs.addView(k.siteTa, w1());
+        LinearLayout c = wx.card();
+        LinearLayout.LayoutParams lp0 = (LinearLayout.LayoutParams) c.getLayoutParams();
+        lp0.topMargin = dp(2);
+        // titre + pastille d'état
+        LinearLayout tr = new LinearLayout(this); tr.setOrientation(LinearLayout.HORIZONTAL); tr.setGravity(Gravity.CENTER_VERTICAL);
+        k.title = wx.text("", 16, R.color.text, true); k.title.setLetterSpacing(0.08f);
+        tr.addView(k.title, new LinearLayout.LayoutParams(0, Wx.WRAP, 1f));
+        k.chip = wx.text("", 11, R.color.muted, true);
+        k.chip.setPadding(dp(10), dp(4), dp(10), dp(4) + dp(2));
+        tr.addView(k.chip);
+        c.addView(tr);
+        // site : PR.SOCIAL / TurboAbonnés (au choix, comme sur PC)
+        LinearLayout rs = new LinearLayout(this); rs.setOrientation(LinearLayout.HORIZONTAL); rs.setPadding(0, dp(8), 0, dp(2));
+        k.sitePr = wx.ghost("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "pr"); } });
+        k.siteTa = wx.ghost("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "turbo"); } });
+        LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, Wx.WRAP, 1f); a1.rightMargin = dp(5);
+        LinearLayout.LayoutParams a2 = new LinearLayout.LayoutParams(0, Wx.WRAP, 1f); a2.leftMargin = dp(5);
+        rs.addView(k.sitePr, a1); rs.addView(k.siteTa, a2);
         c.addView(rs);
-        c.addView(k.status); c.addView(k.counts);
-        LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL);
-        k.start = small("Démarrer", new View.OnClickListener() { @Override public void onClick(View v) { if (k.alive()) stop(k); else start(k); } });
-        k.pause = small("Pause", new View.OnClickListener() { @Override public void onClick(View v) { togglePause(k); } });
-        r1.addView(k.start, w1()); r1.addView(k.pause, w1());
+        k.status = wx.text("", 13, R.color.text, false);
+        k.status.setPadding(0, dp(8), 0, dp(6));
+        c.addView(k.status);
+        // compteurs : ligne 1 (cadence)
+        c.addView(tiles(new LinearLayout[]{
+                wx.tile(R.color.pink, "session", k.tSes), wx.tile(R.color.cyan, "aujourd'hui", k.tDay), wx.tile(R.color.violet, "dernière heure", k.tHour)}));
+        // compteurs : ligne 2 (résultats lus sur le site)
+        c.addView(tiles(new LinearLayout[]{
+                wx.tile(R.color.amber, "annulées", k.tCan), wx.tile(R.color.green, "acceptées", k.tPaid), wx.tile(R.color.orange, "en vérif.", k.tVer), wx.tile(R.color.red, "rejetées", k.tRej)}));
+        // solde du site
+        LinearLayout bal = wx.tile(R.color.green, "solde du compte", k.tBal);
+        k.tBal[0].setTextSize(24);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Wx.MATCH, Wx.WRAP); bl.topMargin = dp(6);
+        c.addView(bal, bl);
+        k.age = wx.text("", 10, R.color.muted, false);
+        k.age.setPadding(0, dp(4), 0, dp(4));
+        c.addView(k.age);
+        k.counts = wx.text("", 11, R.color.muted, false);
+        c.addView(k.counts);
+        // boutons
+        LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL); r1.setPadding(0, dp(8), 0, 0);
+        k.start = wx.primary("Démarrer", R.color.green, new View.OnClickListener() { @Override public void onClick(View v) { if (k.alive()) stop(k); else start(k); } });
+        k.pause = wx.outline("Pause", R.color.amber, new View.OnClickListener() { @Override public void onClick(View v) { togglePause(k); } });
+        r1.addView(k.start, gap(0, 5)); r1.addView(k.pause, gap(5, 0));
         c.addView(r1);
-        LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL);
-        k.login = small("Connexion", new View.OnClickListener() { @Override public void onClick(View v) { openLogin(k); } });
-        k.settings = small("Réglages", new View.OnClickListener() { @Override public void onClick(View v) { settingsDialog(k); } });
-        k.logBtn = small("Journal", new View.OnClickListener() { @Override public void onClick(View v) { k.logOpen = !k.logOpen; paint(k); } });
-        r2.addView(k.login, w1()); r2.addView(k.settings, w1()); r2.addView(k.logBtn, w1());
+        LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL); r2.setPadding(0, dp(6), 0, 0);
+        k.login = wx.outline("Connexion", R.color.cyan, new View.OnClickListener() { @Override public void onClick(View v) { openLogin(k); } });
+        k.settings = wx.ghost("Réglages", new View.OnClickListener() { @Override public void onClick(View v) { settingsDialog(k); } });
+        k.logBtn = wx.ghost("Journal", new View.OnClickListener() { @Override public void onClick(View v) { k.logOpen = !k.logOpen; paint(k); } });
+        r2.addView(k.login, gap(0, 4)); r2.addView(k.settings, gap(4, 4)); r2.addView(k.logBtn, gap(4, 0));
         c.addView(r2);
-        k.log = tv("", 10, R.color.muted); k.log.setTypeface(Typeface.MONOSPACE); k.log.setVisibility(View.GONE);
+        k.log = wx.text("", 10, R.color.muted, false); k.log.setTypeface(Typeface.MONOSPACE); k.log.setVisibility(View.GONE);
+        k.log.setPadding(0, dp(8), 0, 0);
         c.addView(k.log);
-        k.copy = small("Copier le journal", new View.OnClickListener() { @Override public void onClick(View v) { copyLog(k); } });
+        k.copy = wx.ghost("Copier le journal", new View.OnClickListener() { @Override public void onClick(View v) { copyLog(k); } });
         k.copy.setVisibility(View.GONE);
-        c.addView(k.copy);
+        c.addView(wide(k.copy));
         k.root = c;
     }
 
+    private LinearLayout tiles(LinearLayout[] ts) {
+        LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL); r.setPadding(0, dp(6), 0, 0);
+        for (int i = 0; i < ts.length; i++) r.addView(ts[i], gap(i == 0 ? 0 : 4, i == ts.length - 1 ? 0 : 4));
+        return r;
+    }
+
+    private LinearLayout.LayoutParams gap(int l, int r) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Wx.WRAP, 1f);
+        p.leftMargin = dp(l); p.rightMargin = dp(r);
+        return p;
+    }
+
     private LinearLayout.LayoutParams w1() { return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); }
+
+    private static String n(JSONObject o, String k, String d) { return o != null && o.has(k) ? String.valueOf(o.optInt(k)) : d; }
+
+    private static String ago(long at) {
+        if (at <= 0) return "";
+        long s = Math.max(0, (System.currentTimeMillis() - at) / 1000);
+        return s < 90 ? "à l'instant" : s < 5400 ? "il y a " + (s / 60) + " min" : "il y a " + (s / 3600) + " h";
+    }
 
     private void paint(Card k) {
         if (k == null || k.title == null) return;
         JSONObject s = store.settings(k.idx);
         boolean turbo = "turbo".equals(s.optString("site"));
         boolean alive = k.alive();
-        k.title.setText("Navigateur " + k.idx + " · " + (turbo ? "TurboAbonnés" : "PR.SOCIAL") + (alive ? "  ●  en marche" : "  ○  arrêté"));
+        k.title.setText("NAVIGATEUR " + k.idx);
+        k.chip.setText(alive ? "● EN MARCHE" : "○ ARRÊTÉ");
+        int ac = alive ? R.color.green : R.color.muted;
+        k.chip.setTextColor(wx.tintFg(wx.c(ac)));
+        k.chip.setBackground(wx.clayCut(wx.tintBg(wx.c(ac), -0.62f), 8, 3));
+        wx.styleChip(k.sitePr, !turbo, R.color.orange);
+        wx.styleChip(k.siteTa, turbo, R.color.cyan);
+        k.sitePr.setEnabled(!alive); k.siteTa.setEnabled(!alive);
+        k.sitePr.setAlpha(alive && turbo ? 0.5f : 1f); k.siteTa.setAlpha(alive && !turbo ? 0.5f : 1f);
         String st;
         if (alive) { st = k.last.optString("status", ""); if (k.last.optBoolean("paused")) st = "⏸ " + st; if (k.last.optBoolean("manual")) st = "(connexion manuelle) " + st; }
         else st = k.endText.isEmpty() ? "Arrêté" : k.endText;
         k.status.setText(st);
-        if (alive && k.last.has("today")) {
-            JSONObject o = k.last;
-            int mh = o.optInt("maxHour"), md = o.optInt("maxDay");
-            k.counts.setText("Session " + o.optInt("session") + " · aujourd'hui " + o.optInt("today") + (md > 0 ? "/" + md : "") + " · dernière heure " + o.optInt("hour") + (mh > 0 ? "/" + mh : "")
-                    + " · annulées " + o.optInt("cancelled") + " · erreurs " + o.optInt("errors") + (k.mb > 0 ? " · RAM " + k.mb + " Mo" : "") + (o.optString("mode").isEmpty() ? "" : " · appui " + o.optString("mode")));
-        } else k.counts.setText(alive && k.mb > 0 ? "RAM " + k.mb + " Mo" : "");
-        k.sitePr.setAlpha(turbo ? 0.45f : 1f); k.siteTa.setAlpha(turbo ? 1f : 0.45f);
-        k.sitePr.setEnabled(!alive); k.siteTa.setEnabled(!alive);
+        JSONObject o = k.last, inf = o == null ? null : o.optJSONObject("info"), cnt = inf == null ? null : inf.optJSONObject("counts"), bal = inf == null ? null : inf.optJSONObject("balance");
+        int mh = o == null ? 0 : o.optInt("maxHour"), md = o == null ? 0 : o.optInt("maxDay");
+        k.tSes[0].setText(n(o, "session", "0"));
+        k.tDay[0].setText(n(o, "today", "0") + (md > 0 ? "/" + md : ""));
+        k.tHour[0].setText(n(o, "hour", "0") + (mh > 0 ? "/" + mh : ""));
+        k.tCan[0].setText(n(o, "cancelled", "0"));
+        k.tPaid[0].setText(n(cnt, "paid", "—"));
+        k.tVer[0].setText(n(cnt, "ver", "—"));
+        k.tRej[0].setText(n(cnt, "rej", "—"));
+        k.tBal[0].setText(bal != null ? bal.optString("text", "—") : "—");
+        long cAt = inf == null ? 0 : inf.optLong("countsAt"), bAt = inf == null ? 0 : inf.optLong("balanceAt");
+        String a = "";
+        if (cnt != null) a += "statuts " + ago(cAt); else a += "statuts : s'affichent après un passage sur « Mes tâches »";
+        a += "  ·  " + (bal != null ? "solde " + ago(bAt) : "solde : lu dès que la page l'affiche");
+        k.age.setText(a);
+        k.counts.setText(alive ? ((o.optInt("errors") > 0 ? "erreurs " + o.optInt("errors") + " · " : "") + (k.mb > 0 ? "RAM " + k.mb + " Mo · " : "") + (o.optString("mode").isEmpty() ? "" : "appui " + o.optString("mode"))) : "");
         k.start.setText(alive ? "Arrêter" : "Démarrer");
+        k.start.setBackground(wx.ripple(wx.clayCut(wx.c(alive ? R.color.red : R.color.green), 10, 4), 10));
+        k.start.setPadding(dp(10), dp(10), dp(10), dp(10) + dp(4));
         k.pause.setEnabled(alive);
+        k.pause.setAlpha(alive ? 1f : 0.45f);
         k.pause.setText(alive && k.last.optBoolean("paused") ? "Reprendre" : "Pause");
         k.log.setVisibility(k.logOpen ? View.VISIBLE : View.GONE);
         k.copy.setVisibility(k.logOpen ? View.VISIBLE : View.GONE);
@@ -289,8 +395,8 @@ public class WebBotsActivity extends Activity {
     private void settingsDialog(final Card k) {
         final JSONObject s = store.settings(k.idx);
         final boolean alive = k.alive();
-        LinearLayout f = new LinearLayout(this); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(18), dp(8), dp(18), dp(4));
-        final Spinner speed = spinner(new String[]{"1 · Prudent", "2 · Normal", "3 · Rapide", "4 · Pro", "5 · Ultra Pro"}, s.optInt("speed", 3) - 1);
+        LinearLayout f = new LinearLayout(this); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(18), dp(8), dp(18), dp(4)); f.setBackgroundColor(wx.cCard());
+        final Spinner speed = spinner(new String[]{"1 · Prudent", "2 · Normal", "3 · Rapide", "4 · Turbo", "5 · Ultra Pro (maximum)"}, s.optInt("speed", 5) - 1);
         f.addView(tv("Vitesse", 12, R.color.muted)); f.addView(speed);
         final CheckBox fol = check("Abonnement (Instagram)", s.optBoolean("kindFollow")), lik = check("J'aime (Instagram)", s.optBoolean("kindLike"));
         f.addView(fol); f.addView(lik);
@@ -321,7 +427,7 @@ public class WebBotsActivity extends Activity {
                             o.put("speed", speed.getSelectedItemPosition() + 1);
                             o.put("kindFollow", fol.isChecked()); o.put("kindLike", lik.isChecked());
                             o.put("maxPerHour", val(hour)); o.put("maxPerDay", val(day));
-                            o.put("minGap", Math.max(1, val(g1))); o.put("maxGap", Math.max(Math.max(1, val(g1)), val(g2)));
+                            o.put("minGap", Math.max(0, val(g1))); o.put("maxGap", Math.max(Math.max(0, val(g1)), val(g2)));
                             o.put("pauseEvery", val(pe)); o.put("pauseMin", Math.max(1, val(p1))); o.put("pauseMax", Math.max(Math.max(1, val(p1)), val(p2)));
                             o.put("testMode", test.isChecked());
                             store.save(k.idx, o);
@@ -341,12 +447,12 @@ public class WebBotsActivity extends Activity {
 
     private EditText num(LinearLayout parent, String label, int v) {
         parent.addView(tv(label, 12, R.color.muted));
-        EditText e = new EditText(this); e.setInputType(InputType.TYPE_CLASS_NUMBER); e.setText(String.valueOf(v)); e.setSingleLine(true);
+        EditText e = new EditText(this); e.setTextColor(wx.c(R.color.text)); e.setInputType(InputType.TYPE_CLASS_NUMBER); e.setText(String.valueOf(v)); e.setSingleLine(true);
         parent.addView(e);
         return e;
     }
 
-    private CheckBox check(String t, boolean on) { CheckBox c = new CheckBox(this); c.setText(t); c.setChecked(on); return c; }
+    private CheckBox check(String t, boolean on) { CheckBox c = new CheckBox(this); c.setText(t); c.setTextColor(wx.c(R.color.text)); c.setChecked(on); return c; }
 
     private Spinner spinner(String[] items, int sel) {
         Spinner s = new Spinner(this);
@@ -393,12 +499,11 @@ public class WebBotsActivity extends Activity {
 
     // ------------------------------------------------------------------ petits outils
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    private TextView tv(String t, int sp, int colorRes) { return wx.text(t, sp, colorRes, false); }
+
     private int col(int res) { return getResources().getColor(res, getTheme()); }
     private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_LONG).show(); }
 
-    private TextView tv(String t, int sp, int colorRes) { TextView v = new TextView(this); v.setText(t); v.setTextSize(sp); v.setTextColor(col(colorRes)); return v; }
 
-    private Button small(String t, View.OnClickListener l) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setTextSize(12); b.setOnClickListener(l); return b; }
 
-    private Button wide(String t, View.OnClickListener l) { Button b = small(t, l); b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); return b; }
 }

@@ -1,5 +1,11 @@
 # TurboBot
 
+> **v1.10.49 : écrans Navigateurs intégrés en style « argile 3D » (comme l'accueil), compteurs par navigateur, barre d'adresse modifiable, bouton flottant multi-compte, Ultra Pro ×5, nouveau numéro WhatsApp.**
+> - Chaque carte affiche : session / aujourd'hui / dernière heure, **annulées**, **acceptées (payées)**, **en vérification**, **rejetées**, **solde** (lus sur les pages du site : « Mes tâches » › Statut, et le montant « Solde » / en-tête ; « — » tant que la page ne les a pas montrés ; le solde baisse tout seul après un retrait).
+> - Bouton flottant **multi-compte** (icône seule, 4 petites fenêtres) en bas à droite, en face de l'engrenage ; fenêtre « Connexion » : barre d'adresse modifiable (adresse, domaine ou recherche ; file:/javascript:/intent: refusés).
+> - Ultra Pro : APK ×3.5 → ×5, moteur ×3 → ×5 ; navigateurs : vitesse 5 et écart entre tâches 0–2 s par défaut. Les temps d'attente imposés (lecture / vérification) ne changent pas. `assets/webbrain/{rules,bot,prefs,brain}.js` ont changé : le dépôt PC (core/) n'a PAS encore ces changements.
+> - WhatsApp admin : +261 38 66 103 09.
+
 > **v1.10.48 : navigateurs intégrés — le site se choisit PAR navigateur (comme TurboPR PC).**
 > - Chaque carte a deux boutons **PR.SOCIAL / TurboAbonnés** (modifiables quand le navigateur est arrêté ; par défaut PR.SOCIAL). La fenêtre « Connexion » a trois onglets : **PR.SOCIAL, TurboAbonnés, Instagram** : on peut se connecter aux deux sites dans le même navigateur (cookies séparés des autres navigateurs).
 

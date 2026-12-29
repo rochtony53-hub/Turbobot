@@ -18,6 +18,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 /**
  * v1.10.47 — Fenêtre de connexion manuelle d'un navigateur intégré (WebBrowser1..4, même processus que WebBot1..4).
@@ -34,60 +35,118 @@ public abstract class WebBrowserActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private WebHost host;
     private FrameLayout box;
-    private TextView urlTv;
-    private Button tabPr, tabTa, tabIg;
+        private Button tabPr, tabTa, tabIg;
     private String tab = "pr", site = "pr";
     private boolean attached;
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
-            if (host != null && attached) urlTv.setText(host.currentUrl(tab));
+            if (host != null && attached && urlEt != null && !urlEt.hasFocus()) {
+                String u = host.currentUrl(tab);
+                if (!u.equals(urlEt.getText().toString())) urlEt.setText(u);
+            }
             h.postDelayed(this, 700);
         }
     };
+
+    private Wx wx;
+    private android.widget.EditText urlEt;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         site = "turbo".equals(getIntent().getStringExtra("site")) ? "turbo" : "pr";
-        int bg = getResources().getColor(R.color.bg, getTheme()), tx = getResources().getColor(R.color.text, getTheme()), mu = getResources().getColor(R.color.muted, getTheme());
+        wx = new Wx(this);
+        FrameLayout frame = new FrameLayout(this);
+        wx.background(frame);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(bg);
-        root.setPadding(dp(6), dp(6), dp(6), dp(4));
+        root.setPadding(dp(8), dp(8), dp(8), dp(6));
+        frame.addView(root, new FrameLayout.LayoutParams(Wx.MATCH, Wx.MATCH));
 
-        TextView title = new TextView(this);
-        title.setText("Navigateur " + idx() + " — connexion (e-mail + mot de passe) : PR.SOCIAL, TurboAbonnés, Instagram");
-        title.setTextColor(tx); title.setTextSize(15); title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView title = wx.text("NAVIGATEUR " + idx() + " · CONNEXION", 15, R.color.text, true);
+        title.setLetterSpacing(0.1f);
+        wx.glowText(title, dp(8), wx.c(R.color.cyan));
+        title.setPadding(dp(4), 0, 0, dp(4));
         root.addView(title);
 
         LinearLayout tabs = row();
-        tabPr = btn("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { site = "pr"; select("pr"); } });
-        tabTa = btn("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { site = "turbo"; select("pr"); } });
-        tabIg = btn("Instagram", new View.OnClickListener() { @Override public void onClick(View v) { select("ig"); } });
-        tabs.addView(tabPr, lp()); tabs.addView(tabTa, lp()); tabs.addView(tabIg, lp());
+        tabPr = wx.ghost("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { site = "pr"; select("pr"); } });
+        tabTa = wx.ghost("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { site = "turbo"; select("pr"); } });
+        tabIg = wx.ghost("Instagram", new View.OnClickListener() { @Override public void onClick(View v) { select("ig"); } });
+        tabs.addView(tabPr, lp(0, 3)); tabs.addView(tabTa, lp(3, 3)); tabs.addView(tabIg, lp(3, 0));
         root.addView(tabs);
 
         LinearLayout nav = row();
-        nav.addView(btn("◀", new View.OnClickListener() { @Override public void onClick(View v) { goBack(); } }), lp());
-        nav.addView(btn("⟳", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.reload(); } }), lp());
-        nav.addView(btn("Accueil", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.loadUrl("ig".equals(tab) ? "https://www.instagram.com/" : prHome()); } }), lp());
-        nav.addView(btn("Effacer", new View.OnClickListener() { @Override public void onClick(View v) { confirmClear(); } }), lp());
-        nav.addView(btn("Fermer", new View.OnClickListener() { @Override public void onClick(View v) { finish(); } }), lp());
+        nav.setPadding(0, dp(5), 0, 0);
+        nav.addView(wx.ghost("◀", new View.OnClickListener() { @Override public void onClick(View v) { goBack(); } }), lp(0, 3));
+        nav.addView(wx.ghost("⟳", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.reload(); } }), lp(3, 3));
+        nav.addView(wx.ghost("Accueil", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.loadUrl("ig".equals(tab) ? "https://www.instagram.com/" : prHome()); } }), lp(3, 3));
+        nav.addView(wx.ghost("Effacer", new View.OnClickListener() { @Override public void onClick(View v) { confirmClear(); } }), lp(3, 3));
+        nav.addView(wx.outline("Fermer", R.color.red, new View.OnClickListener() { @Override public void onClick(View v) { finish(); } }), lp(3, 0));
         root.addView(nav);
 
-        urlTv = new TextView(this);
-        urlTv.setTextColor(mu); urlTv.setTextSize(11); urlTv.setSingleLine(true); urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        root.addView(urlTv);
+        // barre d'adresse modifiable, comme un navigateur : on tape / colle une adresse (ou des mots a chercher) puis « OK » ou la touche Entrée du clavier
+        LinearLayout ub = row();
+        ub.setPadding(0, dp(5), 0, dp(5));
+        urlEt = new android.widget.EditText(this);
+        urlEt.setSingleLine(true);
+        urlEt.setTextSize(13);
+        urlEt.setTextColor(wx.c(R.color.text));
+        urlEt.setHintTextColor(wx.c(R.color.muted));
+        urlEt.setHint("Adresse ou recherche");
+        urlEt.setSelectAllOnFocus(true);
+        urlEt.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        urlEt.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        urlEt.setBackground(wx.clayCut(wx.c(R.color.field), 9, 3));
+        urlEt.setPadding(dp(12), dp(8), dp(12), dp(8) + dp(3));
+        urlEt.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        urlEt.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent e) {
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                        || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER && e.getAction() == KeyEvent.ACTION_DOWN)) { goUrl(); return true; }
+                return false;
+            }
+        });
+        ub.addView(urlEt, new LinearLayout.LayoutParams(0, Wx.WRAP, 1f));
+        Button go = wx.primary("OK", R.color.cyan, new View.OnClickListener() { @Override public void onClick(View v) { goUrl(); } });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(64), Wx.WRAP);
+        glp.leftMargin = dp(6);
+        ub.addView(go, glp);
+        root.addView(ub);
 
         box = new FrameLayout(this);
-        root.addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        box.setBackgroundColor(0xFFFFFFFF);
+        root.addView(box, new LinearLayout.LayoutParams(Wx.MATCH, 0, 1f));
 
-        TextView hint = new TextView(this);
-        hint.setText("Connexion Google refusée par Android dans un navigateur intégré : utilisez e-mail + mot de passe. Cloudflare / codes de sécurité : à faire à la main ici. Le robot de ce navigateur est en pause tant que cette fenêtre est ouverte.");
-        hint.setTextColor(mu); hint.setTextSize(10);
+        TextView hint = wx.text("Connexion Google refusée par Android dans un navigateur intégré : utilisez e-mail + mot de passe. Cloudflare / codes de sécurité : à faire à la main ici. Le robot de ce navigateur est en pause tant que cette fenêtre est ouverte.", 10, R.color.muted, false);
+        hint.setPadding(dp(4), dp(4), dp(4), 0);
         root.addView(hint);
-        setContentView(root);
+        setContentView(frame);
+    }
+
+    /** Adresse tapée : « https://… » tel quel ; « exemple.com/page » → https:// ajouté ; des mots → recherche web ; null = refusée (file:, javascript:, intent:…). */
+    static String resolveUrl(String raw) {
+        if (raw == null) return null;
+        raw = raw.trim();
+        if (raw.isEmpty()) return null;
+        String low = raw.toLowerCase(java.util.Locale.ROOT);
+        if (low.startsWith("http://") || low.startsWith("https://")) return raw;
+        if (low.matches("^[a-z][a-z0-9+.-]*:.*") && !low.matches("^[a-z0-9.-]+:[0-9]+(/.*)?$")) return null;
+        if (raw.indexOf(' ') < 0 && (raw.indexOf('.') > 0 || low.startsWith("localhost"))) return "https://" + raw;
+        try { return "https://www.google.com/search?q=" + java.net.URLEncoder.encode(raw, "UTF-8").replace("+", "%20"); } catch (Exception e) { return null; }
+    }
+
+    private void goUrl() {
+        WebView w = cur();
+        if (w == null) return;
+        String raw = urlEt.getText().toString().trim();
+        if (raw.isEmpty()) return;
+        String url = resolveUrl(raw);
+        if (url == null) { Toast.makeText(this, "Adresse non autorisée (seulement http / https)", Toast.LENGTH_SHORT).show(); return; }
+        w.loadUrl(url);
+        urlEt.clearFocus();
+        try { ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(urlEt.getWindowToken(), 0); } catch (Throwable ignored) { }
     }
 
     private String prHome() { return "turbo".equals(site) ? "https://app.turboabonnes.com/tasks" : "https://pr.social/tasks"; }
@@ -132,9 +191,9 @@ public abstract class WebBrowserActivity extends Activity {
             if (w != null && !cur.contains(want)) w.loadUrl(prHome());
         } else host.loadHomeIfBlank(t);
         boolean pr = "pr".equals(t);
-        tabPr.setAlpha(pr && !"turbo".equals(site) ? 1f : 0.55f);
-        tabTa.setAlpha(pr && "turbo".equals(site) ? 1f : 0.55f);
-        tabIg.setAlpha("ig".equals(t) ? 1f : 0.55f);
+        wx.styleChip(tabPr, pr && !"turbo".equals(site), R.color.orange);
+        wx.styleChip(tabTa, pr && "turbo".equals(site), R.color.cyan);
+        wx.styleChip(tabIg, "ig".equals(t), R.color.pink);
     }
 
     private void goBack() { WebView w = cur(); if (w != null && w.canGoBack()) w.goBack(); }
@@ -162,7 +221,6 @@ public abstract class WebBrowserActivity extends Activity {
     }
 
     private LinearLayout row() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.HORIZONTAL); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
-    private LinearLayout.LayoutParams lp() { return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); }
-    private Button btn(String t, View.OnClickListener l) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setTextSize(12); b.setMinHeight(0); b.setMinimumHeight(dp(36)); b.setOnClickListener(l); return b; }
+    private LinearLayout.LayoutParams lp(int l, int r) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); p.leftMargin = dp(l); p.rightMargin = dp(r); return p; }
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 }

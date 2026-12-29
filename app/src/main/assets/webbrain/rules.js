@@ -83,6 +83,60 @@
     for (var i = 0; i < texts.length; i++) { var t = texts[i]; if (isHistoryMarker(t) && !seen[t]) { seen[t] = 1; n++; } }
     return n;
   }
+
+  // ---- v1.10.49 : releves « solde » et « Mes tâches » (statut) lus sur les pages du site, pour l'affichage par navigateur ----
+  function moneyOf(t) {
+    var m = /([$\u20ac\u00a3])\s?(\d+(?:[.,]\d+)?)/.exec(t), cur, num;
+    if (m) { cur = m[1]; num = m[2]; }
+    else { m = /(\d+(?:[.,]\d+)?)\s?([$\u20ac\u00a3])/.exec(t); if (!m) return null; cur = m[2]; num = m[1]; }
+    var v = parseFloat(num.replace(',', '.'));
+    if (!isFinite(v)) return null;
+    return { value: v, text: cur === '$' ? '$' + num : (cur + num), cur: cur };
+  }
+  function itemCx(i) { return i.x + i.w / 2; }
+  function itemCy(i) { return i.y + i.h / 2; }
+  /** items : elements de la page (n = texte normalise, x/y/w/h). Retourne { balance: {value,text}|null, counts: {all,run,ver,rej,paid}|null }. Jamais d'erreur. */
+  function siteInfo(items) {
+    var out = { balance: null, counts: null };
+    try {
+      var list = (items || []).filter(function (i) { return i && typeof i.n === 'string' && i.n.length <= 80; });
+      // ---- solde : « Solde $0,13 » / libelle « Solde » + montant voisin / montant dans l'en-tete (jamais « +$0,002 » = recompense d'une ligne) ----
+      var best = null;
+      list.forEach(function (i) {
+        var mo = moneyOf(i.n);
+        if (!mo || i.n.indexOf('+') >= 0 || i.n.indexOf('récompense') >= 0 || i.n.indexOf('recompense') >= 0 || i.n.indexOf('gagn') >= 0 || i.n.indexOf('retrait') >= 0) return;
+        if (/^solde|^balance|solde\s*(disponible)?\s*:?\s*[$\u20ac\u00a3\d]/.test(i.n)) { if (!best || best.rank > 0) best = { rank: 0, mo: mo }; return; }
+        if (i.y < 130 && i.n.length <= 14 && (!best || (best.rank > 1 || (best.rank === 1 && i.y < best.y)))) best = { rank: 1, mo: mo, y: i.y };
+      });
+      if (!best || best.rank > 0) {
+        list.forEach(function (lab) {
+          if (!/^(solde|balance)(\s+disponible)?\s*:?$/.test(lab.n)) return;
+          var near = list.filter(function (i) { return i !== lab && moneyOf(i.n) && i.n.indexOf('+') < 0 && ((Math.abs(itemCy(i) - itemCy(lab)) <= 26 && itemCx(i) > itemCx(lab)) || (i.y > lab.y && i.y - lab.y <= 70 && Math.abs(itemCx(i) - itemCx(lab)) <= 80)); });
+          near.sort(function (a, b) { return (Math.abs(itemCy(a) - itemCy(lab)) + Math.abs(a.x - lab.x) / 4) - (Math.abs(itemCy(b) - itemCy(lab)) + Math.abs(b.x - lab.x) / 4); });
+          if (near.length) best = { rank: 0, mo: moneyOf(near[0].n) };
+        });
+      }
+      if (best) out.balance = { value: best.mo.value, text: best.mo.text };
+      // ---- « Mes tâches » : filtres Statut avec leur nombre (Toutes / En cours / En vérification / Rejetée / Payée) ----
+      var KEYS = { 'toutes': 'all', 'tous': 'all', 'en cours': 'run', 'en vérification': 'ver', 'en verification': 'ver', 'rejetée': 'rej', 'rejetées': 'rej', 'rejetee': 'rej', 'rejetees': 'rej', 'rejeté': 'rej', 'rejetés': 'rej', 'payée': 'paid', 'payées': 'paid', 'payee': 'paid', 'payees': 'paid' };
+      var counts = {}, found = 0;
+      list.forEach(function (lab) {
+        var key = null, num = null, m = /^(.+?)\s*[\u00b7:|(-]?\s*\(?(\d{1,6})\)?$/.exec(lab.n);
+        if (KEYS[lab.n]) key = KEYS[lab.n];
+        else if (m && KEYS[m[1]]) { key = KEYS[m[1]]; num = parseInt(m[2], 10); }
+        if (!key || counts[key] !== undefined) return;
+        if (num === null) {
+          var near = list.filter(function (i) { return i !== lab && /^\d{1,6}$/.test(i.n) && Math.abs(itemCy(i) - itemCy(lab)) <= 24 && itemCx(i) > itemCx(lab); });
+          near.sort(function (a, b) { return itemCx(a) - itemCx(b); });
+          if (near.length) num = parseInt(near[0].n, 10);
+        }
+        if (num !== null) { counts[key] = num; found++; }
+      });
+      if (found >= 2) out.counts = counts;
+    } catch (e) { /* releves facultatifs */ }
+    return out;
+  }
+
   function isLinkText(t) { return t.length <= 80 && (t.includes('instagram.com/') || t.includes('tiktok.com/')); }
 
   /** 1 = abonnement, 2 = like, 3 = commentaire, 0 = inconnu (texte d'une carte de la fenetre). */
@@ -267,7 +321,7 @@
   }
 
   return {
-    HOUR_MS, hourCount, hourWaitMs, clockText, igSameTarget, cloudflareKind, norm, isStart, isRecheck, isVerify, isNext, isContinue, isPrRunningBanner, isBrokenLink, isCancelTask, isConfirmCancel, isKeep, isTooFast,
+    siteInfo, moneyOf, HOUR_MS, hourCount, hourWaitMs, clockText, igSameTarget, cloudflareKind, norm, isStart, isRecheck, isVerify, isNext, isContinue, isPrRunningBanner, isBrokenLink, isCancelTask, isConfirmCancel, isKeep, isTooFast,
     isVerifyBusy, isNoTasks, isHaveTaken, isOpenMyTasks, isOtherRunning, isOpenOther, isNoCaptureNeeded, isProofAdd, isPageInfo, isEndOfList, isStartedBadge,
     isHistoryMarker, isTasksTab, isGagnerNav, isMesTachesNav, isWorkTop, historyScore, isLinkText, kindOf, isTaskTitle, titleNet, titleKind, isPrPlaces, prHandleOf, rewardOf, isPrListHead, isPrMarker, turboListMark,
     isIgDismiss, isFollowAnyway, isKnowSheet, isRestricted, isOwnAccountLabel, isShowOther, isRowTail, isFollowBtn, isSubscribeWord, isFollowedText, isLikeBtn, isLikedIg, isLoginMarker, isActionBlocked, isUnavailable, isIgSubPage

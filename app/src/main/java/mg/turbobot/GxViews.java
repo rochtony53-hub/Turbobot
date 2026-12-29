@@ -318,4 +318,51 @@ final class GxViews {
             cv.drawCircle(cx, cy, rr * 0.17f, p);
         }
     }
+
+    /** v1.10.49 : bouton flottant « multi-compte » (sans texte, icone seule : 4 petites fenetres = 4 navigateurs), en face de l'engrenage. */
+    static final class MultiButton extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+
+        MultiButton(Context c) {
+            super(c);
+            setClickable(true);
+            setFocusable(true);
+        }
+
+        @Override
+        protected void drawableStateChanged() {
+            super.drawableStateChanged();
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float dens = getResources().getDisplayMetrics().density;
+            float big = Math.min(getWidth(), getHeight()) / 2f - 1.5f * dens;
+            float rr = big * (isPressed() ? 0.94f : 1f);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xF2101018);
+            cv.drawCircle(cx, cy, rr, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2f * dens);
+            p.setColor(0xFF19D3FF);
+            cv.drawCircle(cx, cy, rr, p);
+            // 2 x 2 petites fenetres (une pastille dans la premiere : « un compte par fenetre »)
+            float cell = rr * 0.40f, gap = rr * 0.10f, rad = rr * 0.09f;
+            p.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < 4; i++) {
+                float x0 = cx - gap / 2f - cell + (i % 2) * (cell + gap);
+                float y0 = cy - gap / 2f - cell + (i / 2) * (cell + gap);
+                r.set(x0, y0, x0 + cell, y0 + cell);
+                p.setColor(i == 0 ? 0xFF19D3FF : 0xFFF4F4F8);
+                cv.drawRoundRect(r, rad, rad, p);
+                p.setColor(0xFF101018);
+                cv.drawCircle(x0 + cell / 2f, y0 + cell * 0.36f, cell * 0.14f, p);
+                r.set(x0 + cell * 0.22f, y0 + cell * 0.60f, x0 + cell * 0.78f, y0 + cell * 0.84f);
+                cv.drawRoundRect(r, cell * 0.10f, cell * 0.10f, p);
+            }
+        }
+    }
 }

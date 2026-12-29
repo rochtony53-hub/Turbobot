@@ -176,7 +176,7 @@ final class Prefs {
             case 2: return 1.0f;
             case 3: return 1.5f;
             case 4: return 2.2f;
-            default: return 3.5f;       // v1.10.43 : Ultra Pro x3.5 (avant x3) ; la lecture et la verification de chaque etape ne changent pas
+            default: return 5.0f;       // v1.10.49 : Ultra Pro x5 (x3.5 en 1.10.43) ; la lecture et la verification de chaque etape ne changent pas
         }
     }
     static String speedName(int level) {

@@ -157,6 +157,35 @@ const starts = m => m.events.filter(e => e.type === 'start').map(e => e.id);
     ck('arrêt « Jeton expiré »', !r.timedOut && /Jeton expiré/.test(r.last.status), r.last.status);
   } });
 
+
+  await run('Statuts « Mes tâches » et solde relevés sur les pages', { site: 'pr', mock: { nav: true, verifyHist: true, startView: 'dash' }, botExtra: { maxTasks: 2 }, async check(r) {
+    ck('2 tâches faites', r.last.session === 2 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
+    const i = r.last.info || {};
+    ck('solde lu sur la page (0.0087)', i.balance && Math.abs(i.balance.value - 0.0087) < 1e-9, JSON.stringify(i.balance));
+    const sc = await r.brain.evaluate(() => { const it = (n, x, y) => ({ n, x, y, w: 60, h: 20 }); return window.PRRules.siteInfo([it('toutes', 20, 200), it('69', 350, 200), it('en cours', 20, 240), it('0', 350, 240), it('en vérification', 20, 280), it('3', 350, 280), it('rejetée', 20, 320), it('2', 350, 320), it('payée', 20, 360), it('64', 350, 360)]); });
+    ck('lecture des statuts (Toutes/En cours/En vérification/Rejetée/Payée + nombres)', sc.counts && sc.counts.all === 69 && sc.counts.ver === 3 && sc.counts.rej === 2 && sc.counts.paid === 64 && sc.counts.run === 0, JSON.stringify(sc));
+    forbidden(r.m);
+  } });
+
+  await run('Ultra Pro (5) sur site lent / instable : 5 tâches, aucune erreur, aucune tâche étrangère', { site: 'pr', settings: { speed: 5 }, mock: { flaky: true, weirdLoads: 2 }, botExtra: { maxTasks: 5 }, limit: 200000, check(r) {
+    ck('5 tâches faites, 0 erreur', r.last.session === 5 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
+    ck('seulement des tâches Instagram commencées', starts(r.m).every(i => [3, 4, 5, 6, 8].includes(i)), JSON.stringify(starts(r.m)));
+    ck('5 vérifications envoyées', r.m.count('verify') === 5, r.m.count('verify'));
+    forbidden(r.m);
+  } });
+
+  console.log('\n■ Quatre navigateurs en même temps (2 PR.SOCIAL + 2 TurboAbonnés), vitesse Ultra Pro');
+  if (!only || 'Quatre'.indexOf(only) >= 0 || only.indexOf('Quatre') >= 0) {
+    const t0 = Date.now(), outs = [];
+    await Promise.all([{ site: 'pr' }, { site: 'turbo', mock: { turbo: true } }, { site: 'pr' }, { site: 'turbo', mock: { turbo: true } }].map((o, k) => runInstance(browser, Object.assign({ settings: { speed: 5 }, botExtra: { maxTasks: 3 }, limit: 200000 }, o, { check(r) { outs[k] = r; } }))));
+    console.log('   ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s pour 4 navigateurs en parallèle');
+    outs.forEach((r, k) => {
+      ck('navigateur ' + (k + 1) + ' : 3 tâches, 0 erreur', r && r.last.session === 3 && r.last.errors === 0, r && (r.last.session + '/' + r.last.errors + ' ' + r.last.status));
+      ck('navigateur ' + (k + 1) + ' : compteur du jour = 3 (compteurs séparés)', r && r.last.today === 3, r && r.last.today);
+      if (r) forbidden(r.m);
+    });
+  }
+
   await browser.close();
   console.log('\nAndroidBrain : ' + (pass + fail) + ' vérifications, ' + fail + ' échec(s)');
   process.exit(fail ? 1 : 0);

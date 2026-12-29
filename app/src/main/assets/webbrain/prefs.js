@@ -37,7 +37,7 @@
   function siteOf(p) { return SITES[p && p.site === 'turbo' ? 'turbo' : 'pr']; }
 
   var SPEED_NAMES = ['Prudent', 'Normal', 'Rapide', 'Turbo', 'Ultra Pro'];
-  var SPEED_FACTORS = [0.65, 1.0, 1.5, 2.2, 3.0];
+  var SPEED_FACTORS = [0.65, 1.0, 1.5, 2.2, 5.0];
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function int(v, d) { var n = parseInt(v, 10); return isFinite(n) ? n : d; }

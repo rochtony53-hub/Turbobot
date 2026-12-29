@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
     private TextView tvLicStatus, tvLicInfo, tvDevice;
     private EditText etToken;
     // Contact de l'administrateur : WhatsApp par numero (sans le « + »), Telegram par nom d'utilisateur
-    private static final String CONTACT_NUMBER = "261322064574";
+    private static final String CONTACT_NUMBER = "261386610309";
     private static final String TELEGRAM_USER = "afreebotelegram";
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
     private final TextView[] stepChips = new TextView[5];
     private LinearLayout modeTurbo, modePr;
     private GxViews.PowerButton power;
-    private View fabView;
+    private View fabView, fab2View;
     private ImageView logo;
     private ObjectAnimator floatAnim;
     private static final boolean ANIMATE_LOGO = false;
@@ -256,6 +256,21 @@ public class MainActivity extends Activity {
         flp.bottomMargin = dp(22);
         rootFrame.addView(fab, flp);
         fabView = fab;
+
+        // ---------- bouton flottant « multi-compte » (icone seule, en face de l'engrenage, en bas a droite) ----------
+        GxViews.MultiButton multi = new GxViews.MultiButton(this);
+        multi.setContentDescription("Navigateurs intégrés (multi-compte)");
+        multi.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                try { startActivity(new Intent(MainActivity.this, WebBotsActivity.class)); } catch (Throwable t) { toast("Ouverture impossible"); }
+            }
+        });
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM | Gravity.END);
+        mlp.rightMargin = dp(18);
+        mlp.bottomMargin = dp(22);
+        rootFrame.addView(multi, mlp);
+        fab2View = multi;
 
         // ---------- panneau Parametres (au-dessus) ----------
         FrameLayout spWrap = new FrameLayout(this);
@@ -812,12 +827,6 @@ public class MainActivity extends Activity {
             }
         });
         app.addView(btnWebToggle);
-        // v1.10.47 : navigateurs integres (jusqu'a 4 comptes, arriere-plan, comme TurboPR PC)
-        app.addView(outlineButton("Navigateurs intégrés (jusqu'à 4 comptes, arrière-plan)", R.color.violet, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try { startActivity(new Intent(MainActivity.this, WebBotsActivity.class)); } catch (Throwable t) { toast("Ouverture impossible"); }
-            }
-        }));
         root.addView(app);
 
         // ----- Outils -----
@@ -911,6 +920,7 @@ public class MainActivity extends Activity {
         if (settingsOpen) return;
         settingsOpen = true;
         if (fabView != null) fabView.setVisibility(View.GONE);
+        if (fab2View != null) fab2View.setVisibility(View.GONE);
         refresh();
         settingsPanel.setVisibility(View.VISIBLE);
         settingsPanel.setTranslationX(rootFrame.getWidth() > 0 ? rootFrame.getWidth() : dp(400));
@@ -921,6 +931,7 @@ public class MainActivity extends Activity {
         if (!settingsOpen) return;
         settingsOpen = false;
         if (fabView != null) fabView.setVisibility(View.VISIBLE);
+        if (fab2View != null) fab2View.setVisibility(View.VISIBLE);
         saveSettingsQuiet();
         android.view.inputmethod.InputMethodManager imm =
                 (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);

@@ -205,10 +205,20 @@
       try { this.o.onUpdate(this.state()); } catch (e) { /* ignore */ }
     }
   };
+  /** v1.10.49 : solde et statuts (Mes tâches) lus sur la page, pour l'affichage ; garde le dernier releve et son heure. */
+  P.noteSite = function (A) {
+    try {
+      var r = R.siteInfo(A.items), now = Date.now(), si = this.siteInfo || (this.siteInfo = { balance: null, balanceAt: 0, counts: null, countsAt: 0 }), ch = false;
+      if (r.balance && (!si.balance || si.balance.text !== r.balance.text)) { si.balance = r.balance; ch = true; }
+      if (r.balance) si.balanceAt = now;
+      if (r.counts) { if (JSON.stringify(r.counts) !== JSON.stringify(si.counts)) ch = true; si.counts = r.counts; si.countsAt = now; }
+      if (ch && this.o.onSite) this.o.onSite(si);
+    } catch (e) { /* facultatif */ }
+  };
   P.state = function () {
     return { running: this.running, paused: this.paused, cool: this.coolUntil || 0, coolWhy: this.coolUntil ? this.coolWhy : '', stage: this.stage, phase: this.phase, phases: PHASES, status: this.status, stats: this.stats,
       task: this.task ? { kind: this.task.kind, handle: this.task.handle, net: this.task.net } : null, journal: this.journal.slice(-200),
-      cf: this.cfKind, sessionDone: this.sessionDone, dayDone: this.dayDone, gapLeft: Math.max(0, this.gapUntil - this.now()), gapLong: this.gapLong };
+      cf: this.cfKind, site: this.siteInfo || null, sessionDone: this.sessionDone, dayDone: this.dayDone, gapLeft: Math.max(0, this.gapUntil - this.now()), gapLong: this.gapLong };
   };
   P.delay = function (ms) { return Math.max(ms >= 500 ? 220 : 30, Math.round(ms * this.o.speed * (0.85 + this.o.rnd() * 0.3))); };
   /** Attente de « stabilisation » d'une page (profil / publication Instagram) : suit la vitesse choisie, jamais moins de 0,7 s. */
@@ -376,6 +386,7 @@
     }
     var A = analyzePr(s, this.ownHandles);
     this.A = A;
+    this.noteSite(A);
     (A.own || []).forEach(function (h) { this.ownHandles[h] = 1; }, this);
     this.adoptRow(A, now);
     if (A.login) { this.setStatus('Connectez-vous à ' + this.site() + ' (dans le navigateur), le bot attend…'); return 2500; }
