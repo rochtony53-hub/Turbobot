@@ -1,5 +1,12 @@
 # TurboBot
 
+> **v1.10.51 : navigateurs intégrés — barre du haut compacte, fenêtres des pages (Facebook, liens d'e-mail) et envoi de photo.**
+> - Fenêtre « Connexion » : barre du haut sur 2 lignes (~30 dp) : onglets PR.SOCIAL / TurboAbonnés / Instagram + ✕, puis ◀ ⟳ ⌂ 🗑 + adresse + OK. Cartes de l'écran Navigateurs et boutons plus petits.
+> - **Fenêtres ouvertes par la page** (`window.open` / `target=_blank` : « Continuer avec Facebook », bouton « Vérifier mon compte » d'un e-mail) : avant, elles étaient jetées ; maintenant elles s'ouvrent plein écran au-dessus de la connexion (✕ Fermer / retour ; se ferment seules quand la page le demande). Seulement quand la fenêtre « Connexion » est ouverte : le robot seul ne change pas.
+> - **Choix de fichier** (photo de vérification Instagram, pièce d'identité) : le sélecteur Android s'ouvre ; avant il était annulé automatiquement. Le robot est gardé en pause pendant le choix.
+> - Appui long sur un lien = « Ouvrir ici » / « Copier l'adresse ». Liens `intent://` avec adresse web de repli ouverts en web (jamais d'application externe).
+> - Limites : Google refuse la connexion dans un navigateur intégré (inchangé) ; la caméra (selfie vidéo) n'est pas autorisée dans cette version.
+
 > **v1.10.50 : écrans Navigateurs intégrés aux couleurs du HUD (argile noir, liseré or, texte or).**
 > - Accueil multi-compte, cartes, fenêtre « Connexion » et barre d'adresse reprennent la palette du HUD flottant (fond charbon, or, orange, vert « en cours », rouge « ARRÊT »). Changement d'aspect uniquement : le moteur n'est pas modifié.
 > - TikTok / X / Facebook : pas encore dans les navigateurs intégrés (le moteur web ne gère qu'Instagram) ; ils restent gérés par le mode HUD / accessibilité.

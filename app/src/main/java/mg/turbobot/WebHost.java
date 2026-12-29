@@ -1,7 +1,13 @@
 package mg.turbobot;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.MutableContextWrapper;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
@@ -28,7 +34,11 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -84,6 +94,9 @@ final class WebHost {
     private Listener listener;
     private String prHome = "", igHome = "";
     private final Map<String, Boolean> dead = new HashMap<String, Boolean>();
+    static final int REQ_FILE = 7771;
+    private ValueCallback<Uri[]> fileCb;                                   // sélecteur de fichier ouvert (photo de vérification…)
+    private final List<Dialog> popups = new ArrayList<Dialog>();           // fenêtres ouvertes par la page en mode connexion manuelle
 
     private WebHost(Context a, int idx) {
         this.app = a; this.idx = idx;
@@ -143,17 +156,16 @@ final class WebHost {
             cm.setAcceptCookie(true);
             if (Build.VERSION.SDK_INT >= 21) cm.setAcceptThirdPartyCookies(w, true);
             w.setWebViewClient(new WebViewClient() {
-                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                    String sc = r.getUrl().getScheme();
-                    return !("http".equals(sc) || "https".equals(sc) || "about".equals(sc));       // jamais d'application externe (intent://, instagram://, market://…)
-                }
+                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return blockExternal(v, r.getUrl().toString()); }
                 @android.annotation.TargetApi(26)
                 @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { engineGone(); return true; }
                 @Override public void onPageFinished(WebView v, String url) { try { CookieManager.getInstance().flush(); } catch (Throwable ignored) { } }
             });
             w.setWebChromeClient(new WebChromeClient() {
                 @Override public boolean onCreateWindow(WebView v, boolean isDialog, boolean userGesture, Message resultMsg) {
-                    // fenêtre / onglet demandé par la page : on note son adresse (comme TurboPR PC) puis on la jette
+                    // connexion manuelle (fenêtre « Connexion » ouverte) : la fenêtre demandée par la page (Facebook, lien d'un e-mail…) s'ouvre VRAIMENT
+                    if (activity != null && openPopup(resultMsg)) return true;
+                    // robot seul : on note son adresse (comme TurboPR PC) puis on la jette
                     final WebView tmp = new WebView(new MutableContextWrapper(app));
                     tmp.setWebViewClient(new WebViewClient() {
                         private boolean done;
@@ -170,10 +182,169 @@ final class WebHost {
                     t.setWebView(tmp); resultMsg.sendToTarget();
                     return true;
                 }
-                @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) { cb.onReceiveValue(null); return true; }
+                @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) { return chooseFile(cb, p); }
             });
+            installLinkMenu(w);
         }
         return w;
+    }
+
+    // ------------------------------------------------------------------ v1.10.51 : liens, fenêtres, fichiers (connexion manuelle seulement)
+    /** Vrai = on bloque ce lien (jamais d'application externe : intent://, instagram://, market://…). Un intent:// avec adresse de repli web est ouvert en web (connexion manuelle). */
+    private boolean blockExternal(WebView v, String url) {
+        String sc = Uri.parse(url).getScheme();
+        if ("http".equals(sc) || "https".equals(sc) || "about".equals(sc)) return false;
+        if (activity != null) {
+            String fb = UrlTools.intentFallback(url);
+            if (fb != null) { v.loadUrl(fb); }
+        }
+        return true;
+    }
+
+    private void configPopup(final WebView pw, final Dialog[] dlg) {
+        WebSettings s = pw.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        if (Build.VERSION.SDK_INT >= 21) {
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+            CookieManager.getInstance().setAcceptThirdPartyCookies(pw, true);
+        }
+        pw.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return blockExternal(v, r.getUrl().toString()); }
+            @Override public void onPageFinished(WebView v, String url) { try { CookieManager.getInstance().flush(); } catch (Throwable ignored) { } }
+        });
+        pw.setWebChromeClient(new WebChromeClient() {
+            @Override public void onCloseWindow(WebView v) { if (dlg[0] != null) try { dlg[0].dismiss(); } catch (Throwable ignored) { } }
+            @Override public boolean onCreateWindow(WebView v, boolean isDialog, boolean userGesture, Message resultMsg) { return activity != null && openPopup(resultMsg); }
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) { return chooseFile(cb, p); }
+        });
+        installLinkMenu(pw);
+    }
+
+    /** Ouvre la fenêtre demandée par la page (window.open / target=_blank) dans une fenêtre plein écran au-dessus de la connexion manuelle. */
+    private boolean openPopup(Message resultMsg) {
+        final Activity act = activity;
+        if (act == null || resultMsg == null) return false;
+        try {
+            final Dialog[] dlg = new Dialog[1];
+            final WebView pw = new WebView(act);
+            configPopup(pw, dlg);
+            Dialog d = new Dialog(act, android.R.style.Theme_Material_NoActionBar);
+            dlg[0] = d;
+            LinearLayout col = new LinearLayout(act);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setBackgroundColor(0xFF111111);
+            LinearLayout bar = new LinearLayout(act);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setPadding(dp(8), dp(4), dp(6), dp(4));
+            bar.setBackgroundColor(0xFF2A2A2A);
+            TextView t = new TextView(act);
+            t.setText("Fenêtre ouverte par la page");
+            t.setTextColor(0xFFFFC83D); t.setTextSize(12); t.setSingleLine(true);
+            bar.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            Button x = new Button(act);
+            x.setText("✕ Fermer"); x.setAllCaps(false); x.setTextSize(11); x.setTextColor(0xFFFFFFFF);
+            x.setMinHeight(0); x.setMinimumHeight(0); x.setMinWidth(0); x.setMinimumWidth(0); x.setPadding(dp(10), dp(4), dp(10), dp(4));
+            x.setBackgroundColor(0xFF8A1626);
+            x.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Dialog dd = dlg[0]; if (dd != null) try { dd.dismiss(); } catch (Throwable ignored) { } } });
+            bar.addView(x, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)));
+            col.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            col.addView(pw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            d.setContentView(col);
+            d.setOnKeyListener(new DialogInterface.OnKeyListener() {
+                @Override public boolean onKey(DialogInterface di, int code, KeyEvent e) {
+                    if (code == KeyEvent.KEYCODE_BACK && e.getAction() == KeyEvent.ACTION_UP) {
+                        if (pw.canGoBack()) pw.goBack(); else try { ((Dialog) di).dismiss(); } catch (Throwable ignored) { }
+                        return true;
+                    }
+                    return code == KeyEvent.KEYCODE_BACK;
+                }
+            });
+            final Dialog fd = d;
+            d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+                @Override public void onDismiss(DialogInterface di) {
+                    popups.remove(fd);
+                    try { CookieManager.getInstance().flush(); } catch (Throwable ignored) { }
+                    ui.post(new Runnable() { @Override public void run() { try { pw.stopLoading(); pw.destroy(); } catch (Throwable ignored) { } } });
+                }
+            });
+            popups.add(d);
+            WebView.WebViewTransport tr = (WebView.WebViewTransport) resultMsg.obj;
+            tr.setWebView(pw); resultMsg.sendToTarget();
+            d.show();
+            if (d.getWindow() != null) d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void closePopups() {
+        for (Dialog d : new ArrayList<Dialog>(popups)) { try { d.dismiss(); } catch (Throwable ignored) { } }
+        popups.clear();
+    }
+
+    /** Sélecteur de fichier (photo de vérification Instagram, pièce d'identité…) : seulement quand la fenêtre « Connexion » est ouverte ; sinon annulé (le robot ne téléverse rien). */
+    private boolean chooseFile(ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams p) {
+        if (fileCb != null) { try { fileCb.onReceiveValue(null); } catch (Throwable ignored) { } fileCb = null; }
+        final Activity a = activity;
+        if (a == null || p == null) { try { cb.onReceiveValue(null); } catch (Throwable ignored) { } return true; }
+        try {
+            Intent it = p.createIntent();
+            fileCb = cb;
+            a.startActivityForResult(it, REQ_FILE);
+        } catch (Throwable t) {
+            fileCb = null;
+            try { cb.onReceiveValue(null); } catch (Throwable ignored) { }
+            try { Toast.makeText(a, "Impossible d'ouvrir le choix de fichier", Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) { }
+        }
+        return true;
+    }
+
+    /** À appeler depuis onActivityResult de la fenêtre de connexion. */
+    void onFileResult(int req, int res, Intent data) {
+        if (req != REQ_FILE) return;
+        ValueCallback<Uri[]> cb = fileCb; fileCb = null;
+        if (cb == null) return;
+        Uri[] r = null;
+        try { r = WebChromeClient.FileChooserParams.parseResult(res, data); } catch (Throwable ignored) { }
+        try { cb.onReceiveValue(r); } catch (Throwable ignored) { }
+    }
+
+    boolean filePending() { return fileCb != null; }
+
+    void cancelFile() {
+        ValueCallback<Uri[]> cb = fileCb; fileCb = null;
+        if (cb != null) try { cb.onReceiveValue(null); } catch (Throwable ignored) { }
+    }
+
+    /** Appui long sur un lien (fenêtre de connexion) : « Ouvrir ici » / « Copier l'adresse » — utile pour les liens des e-mails. */
+    private void installLinkMenu(final WebView w) {
+        w.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                final Activity a = activity;
+                if (a == null) return false;
+                WebView.HitTestResult hr = w.getHitTestResult();
+                if (hr == null) return false;
+                int ty = hr.getType();
+                final String url = hr.getExtra();
+                if ((ty != WebView.HitTestResult.SRC_ANCHOR_TYPE && ty != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) || !UrlTools.isWeb(url)) return false;
+                new AlertDialog.Builder(a).setTitle(url.length() > 70 ? url.substring(0, 70) + "…" : url)
+                        .setItems(new String[]{"Ouvrir ici", "Copier l'adresse"}, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) {
+                                if (which == 0) w.loadUrl(url);
+                                else try { ((ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("lien", url)); Toast.makeText(a, "Adresse copiée", Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) { }
+                            }
+                        }).show();
+                return true;
+            }
+        });
     }
 
     /** Sert les fichiers de assets/webbrain/ sous https://webbrain.local/ (le cerveau n'a donc besoin d'aucun accès réseau ni fichier). */
@@ -339,6 +510,7 @@ final class WebHost {
 
     void detachFromActivity() {
         if (activity == null) return;
+        closePopups();
         try {
             for (WebView v : new WebView[]{pr, ig}) {
                 if (v == null) continue;

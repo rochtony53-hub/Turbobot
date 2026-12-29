@@ -92,7 +92,7 @@ public class WebBotsActivity extends Activity {
         sv.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(18), dp(14), dp(28));
+        root.setPadding(dp(10), dp(12), dp(10), dp(24));
         sv.addView(root);
         frame.addView(sv, new FrameLayout.LayoutParams(Wx.MATCH, Wx.MATCH));
 
@@ -189,15 +189,15 @@ public class WebBotsActivity extends Activity {
         tr.addView(k.chip);
         c.addView(tr);
         // site : PR.SOCIAL / TurboAbonnés (au choix, comme sur PC)
-        LinearLayout rs = new LinearLayout(this); rs.setOrientation(LinearLayout.HORIZONTAL); rs.setPadding(0, dp(8), 0, dp(2));
-        k.sitePr = wx.ghost("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "pr"); } });
-        k.siteTa = wx.ghost("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "turbo"); } });
+        LinearLayout rs = new LinearLayout(this); rs.setOrientation(LinearLayout.HORIZONTAL); rs.setPadding(0, dp(5), 0, dp(1));
+        k.sitePr = wx.small(wx.ghost("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "pr"); } }));
+        k.siteTa = wx.small(wx.ghost("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { pickSite(k, "turbo"); } }));
         LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, Wx.WRAP, 1f); a1.rightMargin = dp(5);
         LinearLayout.LayoutParams a2 = new LinearLayout.LayoutParams(0, Wx.WRAP, 1f); a2.leftMargin = dp(5);
         rs.addView(k.sitePr, a1); rs.addView(k.siteTa, a2);
         c.addView(rs);
-        k.status = wx.text("", 13, R.color.text, false);
-        k.status.setPadding(0, dp(8), 0, dp(6));
+        k.status = wx.text("", 12, R.color.text, false);
+        k.status.setPadding(0, dp(4), 0, dp(3));
         c.addView(k.status);
         // compteurs : ligne 1 (cadence)
         c.addView(tiles(new LinearLayout[]{
@@ -207,7 +207,7 @@ public class WebBotsActivity extends Activity {
                 wx.tile(R.color.amber, "annulées", k.tCan), wx.tile(R.color.green, "acceptées", k.tPaid), wx.tile(R.color.orange, "en vérif.", k.tVer), wx.tile(R.color.red, "rejetées", k.tRej)}));
         // solde du site
         LinearLayout bal = wx.tile(R.color.green, "solde du compte", k.tBal);
-        k.tBal[0].setTextSize(24);
+        k.tBal[0].setTextSize(20);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Wx.MATCH, Wx.WRAP); bl.topMargin = dp(6);
         c.addView(bal, bl);
         k.age = wx.text("", 10, R.color.muted, false);
@@ -216,28 +216,28 @@ public class WebBotsActivity extends Activity {
         k.counts = wx.text("", 11, R.color.muted, false);
         c.addView(k.counts);
         // boutons
-        LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL); r1.setPadding(0, dp(8), 0, 0);
-        k.start = wx.primary("Démarrer", R.color.green, new View.OnClickListener() { @Override public void onClick(View v) { if (k.alive()) stop(k); else start(k); } });
-        k.pause = wx.outline("Pause", R.color.amber, new View.OnClickListener() { @Override public void onClick(View v) { togglePause(k); } });
+        LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL); r1.setPadding(0, dp(5), 0, 0);
+        k.start = wx.small(wx.primary("Démarrer", R.color.green, new View.OnClickListener() { @Override public void onClick(View v) { if (k.alive()) stop(k); else start(k); } }));
+        k.pause = wx.small(wx.outline("Pause", R.color.amber, new View.OnClickListener() { @Override public void onClick(View v) { togglePause(k); } }));
         r1.addView(k.start, gap(0, 5)); r1.addView(k.pause, gap(5, 0));
         c.addView(r1);
-        LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL); r2.setPadding(0, dp(6), 0, 0);
-        k.login = wx.outline("Connexion", R.color.cyan, new View.OnClickListener() { @Override public void onClick(View v) { openLogin(k); } });
-        k.settings = wx.ghost("Réglages", new View.OnClickListener() { @Override public void onClick(View v) { settingsDialog(k); } });
-        k.logBtn = wx.ghost("Journal", new View.OnClickListener() { @Override public void onClick(View v) { k.logOpen = !k.logOpen; paint(k); } });
+        LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL); r2.setPadding(0, dp(4), 0, 0);
+        k.login = wx.small(wx.outline("Connexion", R.color.cyan, new View.OnClickListener() { @Override public void onClick(View v) { openLogin(k); } }));
+        k.settings = wx.small(wx.ghost("Réglages", new View.OnClickListener() { @Override public void onClick(View v) { settingsDialog(k); } }));
+        k.logBtn = wx.small(wx.ghost("Journal", new View.OnClickListener() { @Override public void onClick(View v) { k.logOpen = !k.logOpen; paint(k); } }));
         r2.addView(k.login, gap(0, 4)); r2.addView(k.settings, gap(4, 4)); r2.addView(k.logBtn, gap(4, 0));
         c.addView(r2);
         k.log = wx.text("", 10, R.color.muted, false); k.log.setTypeface(Typeface.MONOSPACE); k.log.setVisibility(View.GONE);
         k.log.setPadding(0, dp(8), 0, 0);
         c.addView(k.log);
-        k.copy = wx.ghost("Copier le journal", new View.OnClickListener() { @Override public void onClick(View v) { copyLog(k); } });
+        k.copy = wx.small(wx.ghost("Copier le journal", new View.OnClickListener() { @Override public void onClick(View v) { copyLog(k); } }));
         k.copy.setVisibility(View.GONE);
         c.addView(wide(k.copy));
         k.root = c;
     }
 
     private LinearLayout tiles(LinearLayout[] ts) {
-        LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL); r.setPadding(0, dp(6), 0, 0);
+        LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL); r.setPadding(0, dp(4), 0, 0);
         for (int i = 0; i < ts.length; i++) r.addView(ts[i], gap(i == 0 ? 0 : 4, i == ts.length - 1 ? 0 : 4));
         return r;
     }

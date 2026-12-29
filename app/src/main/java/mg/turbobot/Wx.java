@@ -133,9 +133,9 @@ final class Wx {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(panel());
-        card.setPadding(dp(14), dp(14), dp(14), dp(14) + dp(6));
+        card.setPadding(dp(11), dp(10), dp(11), dp(10) + dp(5));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
-        lp.bottomMargin = dp(14);
+        lp.bottomMargin = dp(10);
         card.setLayoutParams(lp);
         return card;
     }
@@ -146,12 +146,12 @@ final class Wx {
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER);
         t.setBackground(clay(0xFF2E2E2E, 0xFF111111, 8, 0x66FFC83D, 1));
-        t.setPadding(dp(4), dp(8), dp(4), dp(7));
-        TextView v = text("0", 18, accentRes, true);
+        t.setPadding(dp(3), dp(5), dp(3), dp(4));
+        TextView v = text("0", 15, accentRes, true);
         v.setGravity(Gravity.CENTER);
         v.setSingleLine(true);
         glowText(v, dp(4), alpha(c(accentRes), 0x99));
-        TextView cap = text(caption, 10, R.color.muted, false);
+        TextView cap = text(caption, 9, R.color.muted, false);
         cap.setGravity(Gravity.CENTER);
         cap.setSingleLine(true);
         t.addView(v, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -170,7 +170,18 @@ final class Wx {
         b.setStateListAnimator(null);
         b.setMinHeight(0); b.setMinimumHeight(0); b.setMinWidth(0); b.setMinimumWidth(0);
         b.setOnClickListener(l);
-        b.setPadding(dp(8), dp(9), dp(8), dp(9));
+        b.setPadding(dp(8), dp(7), dp(8), dp(7));
+        return b;
+    }
+
+    /** Version compacte d'un bouton (barres d'outils : ~30 dp de haut, texte 11, pas de majuscules forcées). */
+    Button small(Button b) {
+        b.setTag("small");
+        b.setAllCaps(false);
+        b.setTextSize(11);
+        b.setLetterSpacing(0.02f);
+        b.setSingleLine(true);
+        b.setPadding(dp(6), dp(5), dp(6), dp(5));
         return b;
     }
 
@@ -205,6 +216,6 @@ final class Wx {
     void styleChip(Button b, boolean on, int accentRes) {
         if (on) { b.setTextColor(0xFF2A1A00); b.setBackground(ripple(clay(0xFFFFE28A, 0xFFD99A1E, 8, 0, 0), 8)); }
         else { b.setTextColor(GOLD); b.setBackground(ripple(clay(0xFF343434, 0xFF121212, 8, 0xAAFFC83D, 1), 8)); }
-        b.setPadding(dp(8), dp(9), dp(8), dp(9));
+        if ("small".equals(b.getTag())) b.setPadding(dp(6), dp(5), dp(6), dp(5)); else b.setPadding(dp(8), dp(7), dp(8), dp(7));
     }
 }
