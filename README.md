@@ -1,5 +1,7 @@
 # TurboBot
 
+> **v1.10.56 : nouvelle icône OneSpace** (logo fourni par l'utilisateur) : icône du lanceur (adaptative + ronde + classique, 5 densités), logo de l'en-tête de l'Accueil et de l'écran Navigateurs (`robot_logo.png`), `branding/icon-512.png`. Les glyphes monochromes des notifications / du HUD restent des pictogrammes (Android l'exige).
+
 > **v1.10.55 : Accueil avec les navigateurs 1 à 4 (étapes de chacun en direct) ; l'ancien mode devient la 5e option ; guide « mode arrière-plan » pour toutes les marques.**
 > - **Accueil → mode « NAVIGATEURS » (par défaut)** : une carte par navigateur (à sa couleur) avec les **étapes en direct** TÂCHE → COMMENCÉ → LIEN → VÉRIF. → SUIVANTE, l'état (EN MARCHE / EN PAUSE / EN ATTENTE mémoire / ARRÊTÉ), les compteurs (session, aujourd'hui, dernière heure, annulées, ignorées, erreurs) et les boutons Connexion / Démarrer-Arrêter / Pause. Le gros bouton démarre ou arrête **tous** les navigateurs configurés (même moteur et mêmes réglages que l'écran Navigateurs intégrés). Remplace le réglage « Navigateur intégré » de 1.10.54 (`WebBotLauncher` supprimé).
 > - **ANCIEN MODE (5)** : l'ancien flux est **intact** (TikTok / Instagram / X / Facebook avec curseur, TurboAbonnés en WebView, PR.SOCIAL via l'appli du site) ; on y accède par le sélecteur « MODE DE TRAVAIL » (réglage `Prefs.mode5`, impossible à changer pendant qu'une tâche tourne).

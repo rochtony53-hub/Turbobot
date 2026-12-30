@@ -323,7 +323,7 @@ public class MainActivity extends Activity {
         logo = new ImageView(this);
         logo.setImageResource(R.drawable.robot_logo);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        logo.setContentDescription("Robot TurboPR");
+        logo.setContentDescription("OneSpace TurboPR");
         row.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40)));       // v1.10.41 : logo petit
 
         LinearLayout col = new LinearLayout(this);
