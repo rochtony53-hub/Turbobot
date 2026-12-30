@@ -153,7 +153,7 @@ public class WebBotsActivity extends Activity {
         batBtn = wx.small(wx.ghost("", new View.OnClickListener() { @Override public void onClick(View v) { askBattery(); } }));
         head.addView(wide(batBtn));
         updateBattery();
-        head.addView(wide(wx.small(wx.ghost(miui() ? "Xiaomi : démarrage automatique + verrouiller TurboPR (important)" : "Réglages de l'appli : démarrage automatique et batterie", new View.OnClickListener() { @Override public void onClick(View v) { openAutostart(); } }))));
+        head.addView(wide(wx.small(wx.ghost("Mode arrière-plan : guide (démarrage automatique, verrouillage) pour " + (BackgroundGuide.brandName().isEmpty() ? "ce téléphone" : BackgroundGuide.brandName()), new View.OnClickListener() { @Override public void onClick(View v) { BackgroundGuide.showGuide(WebBotsActivity.this); } }))));
         for (int i = 1; i <= WebBotStore.MAX; i++) cards[i] = null;
         for (int i = 1; i <= store.count(); i++) { Card k = new Card(); k.idx = i; cards[i] = k; build(k); list.addView(k.root); paint(k); }
         refreshInfo();
@@ -176,21 +176,6 @@ public class WebBotsActivity extends Activity {
         TextView v = wx.text(t, 11, over ? R.color.amber : R.color.muted, false);
         v.setPadding(0, dp(4), 0, dp(2));
         return v;
-    }
-
-    private boolean miui() {
-        String m = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(java.util.Locale.ROOT);
-        return m.contains("xiaomi") || m.contains("redmi") || m.contains("poco");
-    }
-
-    /** Démarrage automatique : écran de sécurité Xiaomi s'il existe, sinon les réglages de l'application. */
-    private void openAutostart() {
-        String how = "Activez TurboPR dans la liste. Puis ouvrez les applis récentes et VERROUILLEZ TurboPR (maintenez sa carte → cadenas), sinon le téléphone la ferme quand vous utilisez Facebook, un appel ou Instagram.";
-        if (miui()) {
-            try { startActivity(new Intent().setComponent(new android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"))); toast(how); return; } catch (Throwable ignored) { }
-        }
-        try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); toast(miui() ? how : "Batterie : « Sans restriction » ; autorisez le démarrage automatique ; verrouillez TurboPR dans les applis récentes."); }
-        catch (Throwable t) { toast("Ouverture impossible"); }
     }
 
     private Button wide(Button b) {
@@ -392,7 +377,7 @@ public class WebBotsActivity extends Activity {
         JSONObject s = store.settings(k.idx);
         if (!s.optBoolean("kindFollow") && !s.optBoolean("kindLike")) { toast("Cochez « Abonnement » ou « J'aime » dans les réglages"); return; }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 78);
-        if (!batteryIgnored()) toast("Conseil : autorisez TurboPR « sans restriction » (bouton Batterie en haut), sinon Android peut arrêter le robot quand l'écran est éteint.");
+        BackgroundGuide.maybeAsk(this);                                       // v1.10.55 : guide « mode arrière-plan » (toutes marques) au premier démarrage, rappel batterie ensuite
         Intent i = new Intent(this, serviceClass(k.idx)).setAction(WebBotService.ACTION_START)
                 .putExtra("settings", s.toString()).putExtra("click", store.clickMode(k.idx)).putExtra("display", store.display(k.idx))
                 .putExtra("keepOn", store.keepOn(k.idx)).putExtra("licUntil", lic.expiresAt());
