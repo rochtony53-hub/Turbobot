@@ -61,7 +61,7 @@ async function runInstance(browser, o) {
         }
         else if (op === 'canBack') res = await pg.evaluate(() => history.length > 1);
         else if (op === 'url') res = pg.url();
-        else if (op === 'show') { sh.shown.push(a.tab); res = null; }
+        else if (op === 'show') { sh.shown.push(a.tab); res = null; if (o.lite && a.tab === 'pr') { sh.blanks = (sh.blanks || 0) + 1; setTimeout(() => pages.ig.goto('about:blank').catch(() => {}), 1200); } }   // mode économie (WebHost.blankIgLater) : Instagram vidé 1,2 s après le retour sur le site
         else if (op === 'wins') res = await pages.pr.evaluate(() => (window.__opened || []).splice(0)).catch(() => []);
         else if (op === 'capture') { sh.captures.push(a.on); res = null; }
         else throw new Error('op inconnue ' + op);
@@ -174,6 +174,20 @@ const starts = m => m.events.filter(e => e.type === 'start').map(e => e.id);
     forbidden(r.m);
   } });
 
+  await run('Mode économie (Instagram vidé entre deux tâches) : PR.SOCIAL, Ultra Pro, site instable : 5 tâches', { site: 'pr', lite: true, settings: { speed: 5 }, mock: { flaky: true, weirdLoads: 2 }, botExtra: { maxTasks: 5 }, limit: 200000, check(r) {
+    ck('5 tâches faites, 0 erreur', r.last.session === 5 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
+    ck('Instagram a bien été vidé après les tâches (le test simule le mode économie)', (r.sh.blanks || 0) >= 5, r.sh.blanks);
+    ck('seulement des tâches Instagram commencées', starts(r.m).every(i => [3, 4, 5, 6, 8].includes(i)), JSON.stringify(starts(r.m)));
+    ck('5 vérifications envoyées, aucune sans action', r.m.count('verify') === 5, r.m.count('verify'));
+    forbidden(r.m);
+  } });
+
+  await run('Mode économie : TurboAbonnés, Ultra Pro : 4 tâches', { site: 'turbo', lite: true, mock: { turbo: true }, settings: { speed: 5 }, botExtra: { maxTasks: 4 }, limit: 200000, check(r) {
+    ck('4 tâches faites, 0 erreur', r.last.session === 4 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
+    ck('Instagram vidé entre les tâches', (r.sh.blanks || 0) >= 4, r.sh.blanks);
+    forbidden(r.m);
+  } });
+
   console.log('\n■ Quatre navigateurs en même temps (2 PR.SOCIAL + 2 TurboAbonnés), vitesse Ultra Pro');
   if (!only || 'Quatre'.indexOf(only) >= 0 || only.indexOf('Quatre') >= 0) {
     const t0 = Date.now(), outs = [];
@@ -182,6 +196,18 @@ const starts = m => m.events.filter(e => e.type === 'start').map(e => e.id);
     outs.forEach((r, k) => {
       ck('navigateur ' + (k + 1) + ' : 3 tâches, 0 erreur', r && r.last.session === 3 && r.last.errors === 0, r && (r.last.session + '/' + r.last.errors + ' ' + r.last.status));
       ck('navigateur ' + (k + 1) + ' : compteur du jour = 3 (compteurs séparés)', r && r.last.today === 3, r && r.last.today);
+      if (r) forbidden(r.m);
+    });
+  }
+
+  console.log('\n■ Quatre navigateurs en même temps, MODE ÉCONOMIE, sites instables, 4 tâches chacun');
+  if (!only || only.indexOf('Quatre') >= 0 || only.indexOf('économie') >= 0) {
+    const t1 = Date.now(), outs2 = [];
+    await Promise.all([{ site: 'pr', mock: { flaky: true } }, { site: 'turbo', mock: { turbo: true, flaky: true } }, { site: 'pr', mock: { flaky: true, weirdLoads: 2 } }, { site: 'turbo', mock: { turbo: true } }].map((o, k) => runInstance(browser, Object.assign({ lite: true, settings: { speed: 5 }, botExtra: { maxTasks: 4 }, limit: 240000 }, o,
+      { async check(r) { outs2[k] = r; } }))));
+    console.log('   ' + ((Date.now() - t1) / 1000).toFixed(1) + ' s pour 4 navigateurs en mode économie');
+    outs2.forEach((r, k) => {
+      ck('économie, navigateur ' + (k + 1) + ' : 4 tâches, 0 erreur', r && r.last.session === 4 && r.last.errors === 0, r && (r.last.session + '/' + r.last.errors + ' ' + r.last.status));
       if (r) forbidden(r.m);
     });
   }

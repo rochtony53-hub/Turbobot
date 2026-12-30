@@ -2,25 +2,25 @@
 <resources>
     <!-- Fond et surfaces -->
     <color name="bg">#0A0A0F</color>
-    <color name="card">#15151D</color>
-    <color name="field">#0E0E14</color>
-    <color name="border">#3A1A26</color>
+    <color name="card">#222222</color>
+    <color name="field">#1A1A1A</color>
+    <color name="border">#5A4510</color>
     <!-- Texte -->
     <color name="text">#FFFFFF</color>
-    <color name="muted">#D2D3E2</color>
-    <color name="ink">#14060A</color>
+    <color name="muted">#D9C79A</color>
+    <color name="ink">#2A1A00</color>
     <!-- Etats -->
-    <color name="green">#19E68C</color>
-    <color name="red">#FF5A4D</color>
-    <color name="blue">#FF5C7A</color>
-    <color name="amber">#FFB020</color>
-    <!-- Style « gamer » (Opera GX) : noir + rouge neon FA1E4E ; cyan = accent principal -->
-    <color name="cyan">#FA1E4E</color>
-    <color name="pink">#E0369F</color>
-    <color name="violet">#9B5CFF</color>
+    <color name="green">#5BE38F</color>
+    <color name="red">#E04A5A</color>
+    <color name="blue">#C98A12</color>
+    <color name="amber">#FFC83D</color>
+    <!-- v1.10.53 : palette du HUD (argile noir, liseré or) pour toute l'appli ; « cyan » = accent principal = or -->
+    <color name="cyan">#FFC83D</color>
+    <color name="pink">#E05CC8</color>
+    <color name="violet">#7DFFB8</color>
     <!-- PR.SOCIAL -->
-    <color name="orange">#FF7A18</color>
-    <color name="panel">#101017</color>
+    <color name="orange">#FF9A3D</color>
+    <color name="panel">#161616</color>
     <!-- Mode clair (v1.10.41) -->
     <color name="bg_light">#F3F4FA</color>
     <color name="card_light">#FFFFFF</color>

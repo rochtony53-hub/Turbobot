@@ -140,6 +140,8 @@ final class WebHost {
         s.setAllowContentAccess(false);
         if (Build.VERSION.SDK_INT >= 21) s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         w.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        // v1.10.53 : le moteur de rendu garde la priorité d'une appli au premier plan même quand sa fenêtre est invisible (sinon Android l'affame / le tue en premier)
+        if (Build.VERSION.SDK_INT >= 26) { try { w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); } catch (Throwable ignored) { } }
         if (isBrain) {
             w.addJavascriptInterface(new Bridge(), "Native");
             w.setWebViewClient(new WebViewClient() {
@@ -407,6 +409,7 @@ final class WebHost {
         if (sx != 1f) { nw.setPivotX(0f); nw.setPivotY(0f); nw.setScaleX(sx); nw.setScaleY(sx); }
         if (isPr) pr = nw; else ig = nw;
         if (parent != null) parent.addView(nw, Math.max(0, at), lp);
+        if (!isPr) applyLite();
         String home = isPr ? prHome : igHome;
         String go = url != null && url.startsWith("http") ? url : home;
         if (go != null && !go.isEmpty()) nw.loadUrl(go);
@@ -500,6 +503,33 @@ final class WebHost {
 
     boolean overlayOn() { return overlayShown; }
 
+    // ------------------------------------------------------------------ v1.10.53 : mode économie
+    private volatile boolean lite;
+    private final Runnable blankIg = new Runnable() {
+        @Override public void run() {
+            try {
+                if (!lite || activity != null || ig == null) return;
+                String u = ig.getUrl();
+                if (u != null && !u.equals("about:blank") && !Boolean.TRUE.equals(dead.get("ig"))) ig.loadUrl("about:blank");
+            } catch (Throwable ignored) { }
+        }
+    };
+
+    /** Mode économie : Instagram sans images et vidé entre deux tâches (le robot recharge le lien à chaque tâche). Jamais dans la fenêtre de connexion manuelle. */
+    void setLite(boolean on) { lite = on; ui.post(new Runnable() { @Override public void run() { applyLite(); } }); }
+
+    private void applyLite() {
+        try {
+            if (ig == null) return;
+            boolean blockImg = lite && activity == null;
+            ig.getSettings().setBlockNetworkImage(blockImg);
+            ig.getSettings().setLoadsImagesAutomatically(!blockImg);
+        } catch (Throwable ignored) { }
+    }
+
+    /** Appelé quand le robot revient sur PR.SOCIAL : il n'utilise plus Instagram avant le prochain lien (voir bot.js : ig = null puis show('pr')). */
+    private void blankIgLater() { ui.removeCallbacks(blankIg); ui.postDelayed(blankIg, 1200); }
+
     /** Réveille les trois WebView (timers, rendu) : appelé au démarrage et par le chien de garde du service quand le robot ne donne plus signe de vie. */
     void nudge() {
         ui.post(new Runnable() {
@@ -529,6 +559,7 @@ final class WebHost {
             box.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         ig.setVisibility(View.GONE); pr.setVisibility(View.VISIBLE);
+        applyLite();
         brainCall("setManual", "true", 50);
     }
 
@@ -546,6 +577,7 @@ final class WebHost {
             prCtx.setBaseContext(app); igCtx.setBaseContext(app);
         } catch (Throwable ignored) { }
         activity = null; activityBox = null;
+        applyLite();
         brainCall("setManual", "false", 50);
         try { CookieManager.getInstance().flush(); } catch (Throwable ignored) { }
     }
@@ -694,7 +726,10 @@ final class WebHost {
         } else if (op.equals("url")) {
             String u = v.getUrl(); reply(id, ok(u == null ? "" : u));
         } else if (op.equals("show")) {
-            if (activity == null) v.bringToFront(); else showTabInActivity(tab);
+            if (activity == null) {
+                v.bringToFront();
+                if (lite && "pr".equals(tab)) blankIgLater();
+            } else showTabInActivity(tab);
             reply(id, ok(null));
         } else if (op.equals("wins")) {
             JSONArray out = new JSONArray();

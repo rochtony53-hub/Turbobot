@@ -177,8 +177,8 @@ final class GxViews {
 
     /** Gros bouton rond "power" (comme les applications VPN) : bleu au repos, vert + ondes quand actif. */
     static final class PowerButton extends View {
-        private static final int OFF_COLOR = 0xFFFA1E4E;
-        private static final int ON_COLOR = 0xFF19E68C;
+        private static final int OFF_COLOR = 0xFFE04A5A;
+        private static final int ON_COLOR = 0xFF5BE38F;
         private static final int BODY_COLOR = 0xFF14141C;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF oval = new RectF();
@@ -298,7 +298,7 @@ final class GxViews {
             cv.drawCircle(cx, cy, rr, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(2f * dens);
-            p.setColor(0xFFFA1E4E);
+            p.setColor(0xFFE04A5A);
             cv.drawCircle(cx, cy, rr, p);
 
             // engrenage : disque + 8 dents + trou central

@@ -19,15 +19,26 @@ public class ResilienceTest {
         eq(Resilience.windowStart(now - 10 * 60000L, now), now - 10 * 60000L, "début de fenêtre conservé");
         eq(Resilience.windowStart(now - 2 * H, now), now, "nouvelle fenêtre");
         eq(Resilience.windowStart(0L, now), now, "première reprise");
-        // chien de garde
+        // chien de garde (v1.10.53 : réveil à 45 s, refonte à 150 s)
         eq(Resilience.watchdogAction(2000, false), Resilience.NONE, "robot vivant");
-        eq(Resilience.watchdogAction(89999, false), Resilience.NONE, "juste avant 90 s");
-        eq(Resilience.watchdogAction(90000, false), Resilience.NUDGE, "90 s : réveil");
-        eq(Resilience.watchdogAction(120000, true), Resilience.NONE, "réveil déjà fait");
-        eq(Resilience.watchdogAction(239999, true), Resilience.NONE, "avant 240 s");
-        eq(Resilience.watchdogAction(240000, true), Resilience.RESET, "240 s : refaire");
-        eq(Resilience.watchdogAction(240000, false), Resilience.RESET, "240 s sans réveil préalable");
+        eq(Resilience.watchdogAction(44999, false), Resilience.NONE, "juste avant 45 s");
+        eq(Resilience.watchdogAction(45000, false), Resilience.NUDGE, "45 s : réveil");
+        eq(Resilience.watchdogAction(100000, true), Resilience.NONE, "réveil déjà fait");
+        eq(Resilience.watchdogAction(149999, true), Resilience.NONE, "avant 150 s");
+        eq(Resilience.watchdogAction(150000, true), Resilience.RESET, "150 s : refaire");
+        eq(Resilience.watchdogAction(150000, false), Resilience.RESET, "150 s sans réveil préalable");
         eq(Resilience.watchdogAction(3600000, true), Resilience.RESET, "très long silence");
+        eq(Resilience.watchdogAction(-5000, false), Resilience.NONE, "attente programmée après un plantage (silence négatif)");
+        // plantages du moteur (mémoire) : attente croissante, jamais d'abandon tant que ça reste « rare »
+        eq(Resilience.engineRetryDelayMs(1), 1000L, "1er plantage : 1 s");
+        eq(Resilience.engineRetryDelayMs(2), 3000L, "2e : 3 s");
+        eq(Resilience.engineRetryDelayMs(3), 8000L, "3e : 8 s");
+        eq(Resilience.engineRetryDelayMs(4), 20000L, "4e : 20 s");
+        eq(Resilience.engineRetryDelayMs(5), 45000L, "5e : 45 s");
+        eq(Resilience.engineRetryDelayMs(6), 60000L, "6e : 60 s");
+        eq(Resilience.engineRetryDelayMs(14), 60000L, "14e : 60 s");
+        eq(Resilience.engineRetryDelayMs(15), -1L, "15e d'affilée : abandon");
+        eq(Resilience.RESET_DECAY_MS, 600000L, "10 min de stabilité remettent le compteur à zéro");
         System.out.println("Resilience : " + n + " verifications, " + f + " echec(s)");
         System.exit(f == 0 ? 0 : 1);
     }

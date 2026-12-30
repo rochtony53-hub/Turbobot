@@ -46,6 +46,8 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     private WifiManager.WifiLock wifi;
     private volatile long lastEventAt;
     private long lastTickAt;
+    private long lastResetAt;
+    private boolean launchPending;
     private int wdResets;
     private boolean wdNudged;
     private long wakeAt;
@@ -62,6 +64,18 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     };
 
     @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (running && level >= 10) {                       // TRIM_MEMORY_RUNNING_LOW (10), RUNNING_CRITICAL (15), puis les niveaux « en cache »
+            send("{\"t\":\"error\",\"id\":" + idx() + ",\"msg\":\"Android manque de mémoire (niveau " + level + ") : un navigateur risque d'être arrêté\"}");
+        }
+    }
+
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        if (running) send("{\"t\":\"error\",\"id\":" + idx() + ",\"msg\":\"Android manque de mémoire (alerte système)\"}");
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -155,12 +169,18 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         host.setListener(this);
         host.setHomes("turbo".equals(site) ? "https://app.turboabonnes.com/tasks" : "https://pr.social/tasks", "https://www.instagram.com/");
         host.ensureViews();
+        host.setLite(liteFrom(lastSettings));
         String err = host.showOverlay(display, keepOn);
         if (err != null) { fail(err); return; }
         host.nudge();
-        launchBrain();
+        // plusieurs navigateurs démarrés ensemble : on les décale (2,5 s par rang) pour ne pas charger 4 moteurs à la fois
+        final long stagger = (idx() - 1) * 2500L;
+        if (stagger > 0) { send("{\"t\":\"error\",\"id\":" + idx() + ",\"msg\":\"Démarrage décalé de " + (stagger / 1000.0) + " s (économie de mémoire)\"}"); h.postDelayed(new Runnable() { @Override public void run() { if (running && !stopping && !shut) launchBrain(); } }, stagger); }
+        else launchBrain();
         h.postDelayed(tick, 3000);
     }
+
+    private static boolean liteFrom(String settings) { try { return new JSONObject(settings).optBoolean("liteOn", false); } catch (Throwable t) { return false; } }
 
     private String cfgJson() {
         try {
@@ -189,7 +209,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     private void applyUpdate(Intent in) {
         if (in.hasExtra("settings")) {
             lastSettings = in.getStringExtra("settings");
-            if (host != null) host.callBrain("Brain.update(" + lastSettings + ")");
+            if (host != null) { host.callBrain("Brain.update(" + lastSettings + ")"); host.setLite(liteFrom(lastSettings)); }
         }
         if (in.hasExtra("licUntil")) {
             licUntil = in.getLongExtra("licUntil", 0L);
@@ -246,8 +266,17 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     @Override public void onEngineReset() {
         // le moteur WebView a planté : le cerveau est perdu. Le compteur du jour / de l'heure est conservé (stockage du cerveau), on relance le robot.
         if (!running || stopping || shut) return;
-        if (++restarts > 5) { fail("Le moteur du navigateur plante trop souvent (mémoire insuffisante ?) : arrêt"); return; }
-        launchBrain();
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastResetAt > Resilience.RESET_DECAY_MS) restarts = 0;              // stable depuis 10 min : on repart de zéro
+        lastResetAt = now;
+        restarts++;
+        long wait = Resilience.engineRetryDelayMs(restarts);
+        if (wait < 0) { fail("Le moteur du navigateur plante sans arrêt (mémoire insuffisante : fermez d'autres applis ou réduisez le nombre de navigateurs) : arrêt"); return; }
+        if (wait > 0) onHostError("Mémoire insuffisante : nouvelle tentative dans " + (wait / 1000) + " s (" + restarts + ")");
+        lastEventAt = now + wait;                                                     // le chien de garde ne doit pas se déclencher pendant l'attente
+        if (launchPending) return;
+        launchPending = true;
+        h.postDelayed(new Runnable() { @Override public void run() { launchPending = false; if (running && !stopping && !shut) launchBrain(); } }, wait);
     }
 
     // ------------------------------------------------------------------ diffusion vers l'écran principal
@@ -260,7 +289,12 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     private void heartbeat() {
         long pss = 0;
         try { pss = Debug.getPss() / 1024L; } catch (Throwable ignored) { }
-        send("{\"t\":\"hb\",\"id\":" + idx() + ",\"mb\":" + pss + ",\"overlay\":" + (host != null && host.overlayOn()) + ",\"brain\":" + (host != null && host.brainReady()) + "}");
+        long freeMb = -1; boolean low = false;
+        try { android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi); freeMb = mi.availMem / 1048576L; low = mi.lowMemory; } catch (Throwable ignored) { }
+        long upSec = 0;
+        try { upSec = (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) / 1000L; } catch (Throwable ignored) { }
+        long quietSec = lastEventAt == 0 ? 0 : Math.max(0, (SystemClock.elapsedRealtime() - lastEventAt) / 1000L);
+        send("{\"t\":\"hb\",\"id\":" + idx() + ",\"mb\":" + pss + ",\"free\":" + freeMb + ",\"low\":" + low + ",\"up\":" + upSec + ",\"quiet\":" + quietSec + ",\"wd\":" + wdResets + ",\"rs\":" + restarts + ",\"overlay\":" + (host != null && host.overlayOn()) + ",\"brain\":" + (host != null && host.brainReady()) + "}");
     }
 
     private final Runnable tick = new Runnable() {

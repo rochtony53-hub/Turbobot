@@ -201,12 +201,12 @@ public class MainActivity extends Activity {
     }
 
     /** Couleurs « panneau » selon le mode (clair / sombre). */
-    private int cCard() { return light ? 0xFFFFFFFF : 0xFF1A1A24; }
-    private int cTile() { return light ? 0xFFEEF0F8 : 0xFF12121A; }
-    private int cChip() { return light ? 0xFFE4E8F2 : 0xFF23232F; }
-    private int cBar() { return light ? 0xFFFFFFFF : 0xFF1B1B25; }
-    private int cGhost() { return light ? 0xFFE3E6F0 : 0xFF2B2B3A; }
-    private int cGhostText() { return light ? 0xFF3A3F55 : 0xFFD2D2E0; }
+    private int cCard() { return light ? 0xFFFFFFFF : 0xFF222222; }
+    private int cTile() { return light ? 0xFFEEF0F8 : 0xFF161616; }
+    private int cChip() { return light ? 0xFFE4E8F2 : 0xFF2E2E2E; }
+    private int cBar() { return light ? 0xFFFFFFFF : 0xFF1E1E1E; }
+    private int cGhost() { return light ? 0xFFE3E6F0 : 0xFF343434; }
+    private int cGhostText() { return light ? 0xFF3A3F55 : 0xFFD9C79A; }
     /** Fond teinte d'une couleur d'accent (sombre : tres fonce ; clair : tres pale) et la couleur du texte qui va dessus. */
     private int tintBg(int accent, float dark) { return light ? shade(accent, 0.84f) : shade(accent, dark); }
     private int tintFg(int accent) { return light ? shade(accent, -0.30f) : accent; }

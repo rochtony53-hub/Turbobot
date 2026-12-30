@@ -58,7 +58,9 @@ public class WebBotsActivity extends Activity {
         int idx; LinearLayout root; TextView title, chip, status, counts, log, age;
         final TextView[] tSes = new TextView[2], tDay = new TextView[2], tHour = new TextView[2], tCan = new TextView[2], tPaid = new TextView[2], tVer = new TextView[2], tRej = new TextView[2], tBal = new TextView[2];
         Button start, pause, settings, login, logBtn, copy, sitePr, siteTa;
-        JSONObject last; long lastAt, licSent; boolean ended, logOpen; String endText = ""; long mb;
+        JSONObject last; long lastAt, licSent; boolean ended, logOpen; String endText = ""; long mb, free = -1, up, quiet; boolean low; int wd, rs;
+        final java.util.ArrayList<String> notes = new java.util.ArrayList<String>();
+        void note(String m) { notes.add(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + m); while (notes.size() > 40) notes.remove(0); }
         boolean alive() { return last != null && !ended && System.currentTimeMillis() - lastAt < 9000; }
     }
 
@@ -71,9 +73,9 @@ public class WebBotsActivity extends Activity {
                 Card k = cards[idx];
                 String t = o.optString("t");
                 if ("state".equals(t)) { k.last = o; k.lastAt = System.currentTimeMillis(); k.ended = false; }
-                else if ("hb".equals(t)) { k.mb = o.optLong("mb"); if (k.last == null) { k.last = new JSONObject().put("status", o.optBoolean("brain") ? "Prêt" : "Chargement du navigateur…").put("running", false); } k.lastAt = System.currentTimeMillis(); k.ended = false; }
-                else if ("ended".equals(t)) { k.ended = true; k.endText = o.optString("status", "Terminé"); if (k.last != null) k.last.put("running", false); }
-                else if ("error".equals(t)) { k.endText = o.optString("msg"); toast(o.optString("msg")); }
+                else if ("hb".equals(t)) { k.mb = o.optLong("mb"); k.free = o.optLong("free", -1); k.low = o.optBoolean("low"); k.up = o.optLong("up"); k.quiet = o.optLong("quiet"); k.wd = o.optInt("wd"); k.rs = o.optInt("rs"); if (k.last == null) { k.last = new JSONObject().put("status", o.optBoolean("brain") ? "Prêt" : "Chargement du navigateur…").put("running", false); } k.lastAt = System.currentTimeMillis(); k.ended = false; }
+                else if ("ended".equals(t)) { k.ended = true; k.endText = o.optString("status", "Terminé"); k.note("FIN : " + k.endText); if (k.last != null) k.last.put("running", false); }
+                else if ("error".equals(t)) { k.endText = o.optString("msg"); k.note(o.optString("msg")); toast(o.optString("msg")); }
                 else if ("ready".equals(t)) { k.lastAt = System.currentTimeMillis(); }
                 paint(k);
             } catch (Throwable ignored) { }
@@ -285,7 +287,7 @@ public class WebBotsActivity extends Activity {
         if (cnt != null) a += "statuts " + ago(cAt); else a += "statuts : s'affichent après un passage sur « Mes tâches »";
         a += "  ·  " + (bal != null ? "solde " + ago(bAt) : "solde : lu dès que la page l'affiche");
         k.age.setText(a);
-        k.counts.setText(alive ? ((o.optInt("errors") > 0 ? "erreurs " + o.optInt("errors") + " · " : "") + (k.mb > 0 ? "RAM " + k.mb + " Mo · " : "") + (o.optString("mode").isEmpty() ? "" : "appui " + o.optString("mode"))) : "");
+        k.counts.setText(alive ? ((o.optInt("errors") > 0 ? "erreurs " + o.optInt("errors") + " · " : "") + (k.mb > 0 ? "RAM " + k.mb + " Mo · " : "") + (k.free >= 0 ? (k.low ? "MÉMOIRE BASSE : " : "libre ") + k.free + " Mo · " : "") + (o.optString("mode").isEmpty() ? "" : "appui " + o.optString("mode"))) : "");
         k.start.setText(alive ? "Arrêter" : "Démarrer");
         k.start.setTextColor(alive ? 0xFFFFFFFF : 0xFF04260F);
         { int a0 = wx.c(alive ? R.color.red : R.color.green); k.start.setBackground(wx.ripple(wx.clay(Wx.shade(a0, 0.05f), Wx.shade(a0, alive ? -0.55f : -0.42f), 8, alive ? Wx.GOLD : Wx.shade(a0, 0.65f), alive ? 2 : 1), 8)); }
@@ -298,13 +300,25 @@ public class WebBotsActivity extends Activity {
     }
 
     private String logText(Card k) {
-        if (k.last == null) return "(aucun message)";
+        if (k.last == null) return "(aucun message)" + diagText(k);
         JSONArray a = k.last.optJSONArray("log");
-        if (a == null || a.length() == 0) return "(aucun message)";
+        if (a == null || a.length() == 0) return "(aucun message)" + diagText(k);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < a.length(); i++) sb.append(a.optString(i)).append('\n');
+        return sb.toString() + diagText(k);
+    }
+
+    /** Diagnostic ajouté au journal (v1.10.53) : processus, mémoire, silence du robot et événements système (arrêts d'Android, relances). */
+    private String diagText(Card k) {
+        StringBuilder sb = new StringBuilder("\n— Diagnostic —\n");
+        sb.append("version ").append(versionName()).append(" · Android ").append(Build.VERSION.RELEASE).append(" · ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+        sb.append("processus actif depuis ").append(k.up / 60).append(" min · mémoire libre ").append(k.free).append(" Mo").append(k.low ? " (BASSE)" : "").append(" · RAM du navigateur ").append(k.mb).append(" Mo\n");
+        sb.append("silence du robot : ").append(k.quiet).append(" s · réveils/refontes du chien de garde : ").append(k.wd).append(" · plantages du moteur : ").append(k.rs).append(" · batterie sans restriction : ").append(batteryIgnored() ? "oui" : "NON").append('\n');
+        for (String n : k.notes) sb.append(n).append('\n');
         return sb.toString();
     }
+
+    private String versionName() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable t) { return "?"; } }
 
     private void copyLog(Card k) {
         try {
@@ -407,6 +421,10 @@ public class WebBotsActivity extends Activity {
         f.addView(disp);
         final CheckBox keep = check("Garder l'écran allumé pendant que ce navigateur tourne", store.keepOn(k.idx));
         f.addView(keep);
+        String lm = store.lite(k.idx);
+        f.addView(tv("Mode économie (moins de mémoire : Instagram sans images, vidé entre deux tâches)", 12, R.color.muted));
+        final Spinner lite = spinner(new String[]{"Automatique (actif dès 3 navigateurs)", "Toujours actif", "Désactivé"}, "on".equals(lm) ? 1 : "off".equals(lm) ? 2 : 0);
+        f.addView(lite);
         String cm = store.clickMode(k.idx);
         final Spinner click = spinner(new String[]{"Appui : automatique (recommandé)", "Appui : toucher réel seulement", "Appui : JavaScript seulement"}, "touch".equals(cm) ? 1 : "js".equals(cm) ? 2 : 0);
         f.addView(click);
@@ -426,7 +444,7 @@ public class WebBotsActivity extends Activity {
                             o.put("pauseEvery", val(pe)); o.put("pauseMin", Math.max(1, val(p1))); o.put("pauseMax", Math.max(Math.max(1, val(p1)), val(p2)));
                             o.put("testMode", test.isChecked());
                             store.save(k.idx, o);
-                            store.setDisplay(k.idx, disp.getSelectedItemPosition() == 1 ? "pixel" : disp.getSelectedItemPosition() == 2 ? "preview" : "ghost"); store.setKeepOn(k.idx, keep.isChecked());
+                            store.setDisplay(k.idx, disp.getSelectedItemPosition() == 1 ? "pixel" : disp.getSelectedItemPosition() == 2 ? "preview" : "ghost"); store.setKeepOn(k.idx, keep.isChecked()); store.setLite(k.idx, lite.getSelectedItemPosition() == 1 ? "on" : lite.getSelectedItemPosition() == 2 ? "off" : "auto");
                             store.setClickMode(k.idx, click.getSelectedItemPosition() == 1 ? "touch" : click.getSelectedItemPosition() == 2 ? "js" : "auto");
                             if (k.alive()) {
                                 startService(new Intent(WebBotsActivity.this, serviceClass(k.idx)).setAction(WebBotService.ACTION_UPDATE).putExtra("settings", store.settings(k.idx).toString()));

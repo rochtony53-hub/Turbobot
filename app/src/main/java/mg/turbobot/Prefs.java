@@ -195,8 +195,8 @@ final class Prefs {
     /** v1.10.34 : le panneau flottant est un petit carre par defaut ; « AFFICHER » l'agrandit (choix memorise). */
     boolean hudBig() { return sp.getBoolean("hud_big", false); }
     void setHudBig(boolean v) { sp.edit().putBoolean("hud_big", v).apply(); }
-    /** v1.10.41 : mode clair par defaut (le mode sombre reste disponible dans les Parametres). */
-    boolean uiLight() { return sp.getBoolean("ui_light", true); }
+    /** v1.10.53 : palette du HUD (sombre, or) par defaut, comme l'espace multi-compte ; le mode clair reste disponible dans les Parametres (choix deja enregistre = conserve). */
+    boolean uiLight() { return sp.getBoolean("ui_light", false); }
     void setUiLight(boolean v) { sp.edit().putBoolean("ui_light", v).apply(); }
     boolean cursor() { return sp.getBoolean("cursor", true); }
     void setCursor(boolean v) { sp.edit().putBoolean("cursor", v).apply(); }

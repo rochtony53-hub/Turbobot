@@ -1,5 +1,14 @@
 # TurboBot
 
+> **v1.10.53 : navigateurs intégrés qui tiennent à 3-4 en même temps + palette du HUD pour toute l'appli + liens de parrainage.**
+> - **Mode économie** (Réglages du navigateur : Automatique = actif dès 3 navigateurs / Toujours / Désactivé) : Instagram sans images et **vidé entre deux tâches** (le robot recharge le lien à chaque tâche ; jamais dans la fenêtre de connexion manuelle). Moins de mémoire / CPU → les moteurs ne sont plus tués.
+> - Le moteur de rendu des WebView garde la **priorité d'une appli au premier plan** (`setRendererPriorityPolicy(IMPORTANT, false)`) même quand la fenêtre fantôme est invisible.
+> - **Démarrage décalé** (2,5 s par rang) quand plusieurs navigateurs sont lancés ensemble.
+> - **Plus d'arrêt définitif au premier plantage du moteur** : attente croissante (1, 3, 8, 20, 45, 60 s) puis nouvelle tentative ; compteur remis à zéro après 10 min stables ; abandon seulement au 15e plantage d'affilée. Chien de garde plus réactif (réveil à 45 s, refonte à 150 s).
+> - **Diagnostic dans le journal** (« Copier le journal ») : version, téléphone, mémoire libre, âge du processus, silence du robot, plantages, batterie sans restriction, événements système (arrêts d'Android, relances, mémoire basse).
+> - **Palette du HUD (argile noir + or) pour toute l'appli** (couleurs, boutons, interrupteur marche/arrêt). Défaut = sombre HUD ; le « Mode clair » reste dans les Paramètres et un choix déjà enregistré est conservé.
+> - Fenêtre de connexion : menu ⋮ → **Nouveau compte avec lien de parrainage** PR.SOCIAL (`https://pr.social/?ref=94dd77e4`) ou TurboAbonnés (`https://app.turboabonnes.com/r/VGMUHPAL`) ; effacer les données y est aussi.
+
 > **v1.10.52 : navigateurs intégrés — reprise après arrêt d'Android, couleur par navigateur, icônes vectorielles (SVG).**
 > - **Le robot ne s'arrête plus en silence** : service `START_STICKY` + état gardé sur disque → si Android tue le processus (mémoire / batterie), le navigateur **reprend tout seul** (max 6 fois par heure, sinon notification « relancez-le »). L'arrêt voulu par l'utilisateur, un jeton expiré ou « objectif atteint » ne sont jamais relancés.
 > - **Chien de garde** : le cerveau envoie un état toutes les 2 s ; sans nouvelles pendant 90 s → réveil des WebView (`onResume` / `resumeTimers`), 240 s → les trois WebView sont refaites (6 fois max, puis arrêt avec message). Le sommeil du téléphone (Doze) est détecté pour ne pas relancer à tort.

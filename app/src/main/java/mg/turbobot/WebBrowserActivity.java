@@ -78,7 +78,7 @@ public abstract class WebBrowserActivity extends Activity {
         tabTa = wx.small(wx.ghost("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { site = "turbo"; select("pr"); } }));
         tabIg = wx.small(wx.ghost("Instagram", new View.OnClickListener() { @Override public void onClick(View v) { select("ig"); } }));
         tabs.addView(tabPr, lp(0, 3)); tabs.addView(tabTa, lp(0, 3)); tabs.addView(tabIg, lp(0, 3));
-        tabs.addView(wx.icon(R.drawable.ic_wx_trash, Wx.GOLD, "Effacer les données", new View.OnClickListener() { @Override public void onClick(View v) { confirmClear(); } }), ic());
+        tabs.addView(wx.icon(R.drawable.ic_wx_menu, Wx.GOLD, "Menu : nouveau compte, effacer les données", new View.OnClickListener() { @Override public void onClick(View v) { menuDialog(); } }), ic());
         tabs.addView(wx.icon(R.drawable.ic_wx_close, Wx.RED, "Fermer", new View.OnClickListener() { @Override public void onClick(View v) { finish(); } }), ic());
         root.addView(tabs);
 
@@ -225,6 +225,31 @@ public abstract class WebBrowserActivity extends Activity {
             if (w != null && w.canGoBack()) { w.goBack(); return true; }
         }
         return super.onKeyDown(code, e);
+    }
+
+    /** Liens de parrainage obligatoires pour ouvrir un nouveau compte (à utiliser AVANT de s'inscrire : le parrain est mémorisé par le site). */
+    static final String REF_PR = "https://pr.social/?ref=94dd77e4";
+    static final String REF_TURBO = "https://app.turboabonnes.com/r/VGMUHPAL";
+
+    private void menuDialog() {
+        new AlertDialog.Builder(this).setTitle("Navigateur " + idx())
+                .setItems(new String[]{"Nouveau compte PR.SOCIAL (lien de parrainage)", "Nouveau compte TurboAbonnés (lien de parrainage)", "Effacer les données de ce navigateur"},
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) {
+                                if (which == 0) openRef("pr", REF_PR);
+                                else if (which == 1) openRef("turbo", REF_TURBO);
+                                else confirmClear();
+                            }
+                        }).show();
+    }
+
+    private void openRef(String s, String url) {
+        site = s;
+        select("pr");
+        WebView w = cur();
+        if (w != null) w.loadUrl(url);
+        if (urlEt != null) urlEt.setText(url);
+        Toast.makeText(this, "Inscrivez-vous depuis cette page (lien de parrainage). Ne l'ouvrez pas ailleurs avant.", Toast.LENGTH_LONG).show();
     }
 
     private void confirmClear() {

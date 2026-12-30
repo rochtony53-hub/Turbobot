@@ -38,6 +38,7 @@ final class WebBotStore {
             o.put("maxPerHour", clamp(saved.optInt("maxPerHour", 0), 0, 10000));
             o.put("maxPerDay", clamp(saved.optInt("maxPerDay", 0), 0, 100000));
             o.put("testMode", saved.optBoolean("testMode", false));
+            o.put("liteOn", liteOn(idx));                       // v1.10.53 : mode économie résolu (envoyé au service, ignoré par le moteur)
             o.put("notif", false);
             o.put("cursor", false);
             o.put("preview", false);
@@ -60,6 +61,11 @@ final class WebBotStore {
     void setDisplay(int idx, String m) { sp.edit().putString("display" + idx, m).apply(); }
     boolean keepOn(int idx) { return sp.getBoolean("keepon" + idx, false); }
     void setKeepOn(int idx, boolean on) { sp.edit().putBoolean("keepon" + idx, on).apply(); }
+
+    /** Mode économie (v1.10.53) : auto (défaut : actif dès 3 navigateurs), on, off. Pas d'images dans Instagram + Instagram vidé entre deux tâches. */
+    String lite(int idx) { String m = sp.getString("lite" + idx, "auto"); return "on".equals(m) || "off".equals(m) ? m : "auto"; }
+    void setLite(int idx, String m) { sp.edit().putString("lite" + idx, m).apply(); }
+    boolean liteOn(int idx) { String m = lite(idx); return "on".equals(m) || ("auto".equals(m) && count() >= 3); }
 
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 }
