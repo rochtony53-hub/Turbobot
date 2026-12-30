@@ -75,6 +75,7 @@ public class WebBotsActivity extends Activity {
                 if ("state".equals(t)) { k.last = o; k.lastAt = System.currentTimeMillis(); k.ended = false; }
                 else if ("hb".equals(t)) { k.mb = o.optLong("mb"); k.free = o.optLong("free", -1); k.low = o.optBoolean("low"); k.up = o.optLong("up"); k.quiet = o.optLong("quiet"); k.wd = o.optInt("wd"); k.rs = o.optInt("rs"); if (k.last == null) { k.last = new JSONObject().put("status", o.optBoolean("brain") ? "Prêt" : "Chargement du navigateur…").put("running", false); } k.lastAt = System.currentTimeMillis(); k.ended = false; }
                 else if ("ended".equals(t)) { k.ended = true; k.endText = o.optString("status", "Terminé"); k.note("FIN : " + k.endText); if (k.last != null) k.last.put("running", false); }
+                else if ("note".equals(t)) { k.note(o.optString("msg")); }
                 else if ("error".equals(t)) { k.endText = o.optString("msg"); k.note(o.optString("msg")); toast(o.optString("msg")); }
                 else if ("ready".equals(t)) { k.lastAt = System.currentTimeMillis(); }
                 paint(k);
@@ -148,12 +149,48 @@ public class WebBotsActivity extends Activity {
                 @Override public void onClick(View v) { askOverlay(); }
             })));
         }
+        head.addView(adviceView());
         batBtn = wx.small(wx.ghost("", new View.OnClickListener() { @Override public void onClick(View v) { askBattery(); } }));
         head.addView(wide(batBtn));
         updateBattery();
+        head.addView(wide(wx.small(wx.ghost(miui() ? "Xiaomi : démarrage automatique + verrouiller TurboPR (important)" : "Réglages de l'appli : démarrage automatique et batterie", new View.OnClickListener() { @Override public void onClick(View v) { openAutostart(); } }))));
         for (int i = 1; i <= WebBotStore.MAX; i++) cards[i] = null;
         for (int i = 1; i <= store.count(); i++) { Card k = new Card(); k.idx = i; cards[i] = k; build(k); list.addView(k.root); paint(k); }
         refreshInfo();
+    }
+
+    private long totalRamMb() {
+        try { android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi); return mi.totalMem / 1048576L; } catch (Throwable t) { return 0; }
+    }
+
+    /** Conseil selon la RAM du téléphone (v1.10.54) : chaque navigateur coûte 250 à 400 Mo ; au-delà, Android tue des processus. */
+    private View adviceView() {
+        long tot = totalRamMb();
+        boolean eco = false;
+        for (int i = 1; i <= store.count(); i++) if (store.liteOn(i)) eco = true;
+        int rec = tot > 0 ? Resilience.recommendedBrowsers(tot, eco) : WebBotStore.MAX;
+        boolean over = store.count() > rec;
+        String t = "Ce téléphone a " + (tot > 0 ? String.format(java.util.Locale.ROOT, "%.1f", tot / 1024.0) + " Go de RAM" : "une RAM inconnue") + " : " + rec + " navigateur" + (rec > 1 ? "s" : "") + " en même temps, c'est le maximum sûr. "
+                + (over ? "Vous en avez " + store.count() + " : les navigateurs en trop se mettent en attente quand la mémoire manque (ils reprennent tout seuls). " : "")
+                + "Astuce : pour les navigateurs 2 à 4, essayez l'affichage « Mini 1 px » (Réglages).";
+        TextView v = wx.text(t, 11, over ? R.color.amber : R.color.muted, false);
+        v.setPadding(0, dp(4), 0, dp(2));
+        return v;
+    }
+
+    private boolean miui() {
+        String m = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(java.util.Locale.ROOT);
+        return m.contains("xiaomi") || m.contains("redmi") || m.contains("poco");
+    }
+
+    /** Démarrage automatique : écran de sécurité Xiaomi s'il existe, sinon les réglages de l'application. */
+    private void openAutostart() {
+        String how = "Activez TurboPR dans la liste. Puis ouvrez les applis récentes et VERROUILLEZ TurboPR (maintenez sa carte → cadenas), sinon le téléphone la ferme quand vous utilisez Facebook, un appel ou Instagram.";
+        if (miui()) {
+            try { startActivity(new Intent().setComponent(new android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"))); toast(how); return; } catch (Throwable ignored) { }
+        }
+        try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); toast(miui() ? how : "Batterie : « Sans restriction » ; autorisez le démarrage automatique ; verrouillez TurboPR dans les applis récentes."); }
+        catch (Throwable t) { toast("Ouverture impossible"); }
     }
 
     private Button wide(Button b) {
@@ -260,8 +297,8 @@ public class WebBotsActivity extends Activity {
         boolean turbo = "turbo".equals(s.optString("site"));
         boolean alive = k.alive();
         k.title.setText("NAVIGATEUR " + k.idx + " · " + Wx.accentName(k.idx));
-        k.chip.setText(alive ? "EN MARCHE" : "ARRÊTÉ");
-        int ac = alive ? R.color.green : R.color.orange;
+        k.chip.setText(alive ? (k.last.optBoolean("mem") ? "EN ATTENTE" : "EN MARCHE") : "ARRÊTÉ");
+        int ac = alive ? (k.last.optBoolean("mem") ? R.color.amber : R.color.green) : R.color.orange;
         k.chip.setTextColor(wx.c(ac));
         k.chip.setBackground(wx.clay(0xFF2E2E2E, 0xFF111111, 8, wx.alpha(wx.c(ac), 0xCC), 1));
         wx.styleChip(k.sitePr, !turbo, R.color.orange);
@@ -269,7 +306,9 @@ public class WebBotsActivity extends Activity {
         k.sitePr.setEnabled(!alive); k.siteTa.setEnabled(!alive);
         k.sitePr.setAlpha(alive && turbo ? 0.5f : 1f); k.siteTa.setAlpha(alive && !turbo ? 0.5f : 1f);
         String st;
-        if (alive) { st = k.last.optString("status", ""); if (k.last.optBoolean("paused")) st = "En pause : " + st; if (k.last.optBoolean("manual")) st = "(connexion manuelle) " + st; }
+        boolean mem = alive && k.last.optBoolean("mem");
+        if (mem) st = "EN ATTENTE : le téléphone manque de mémoire. Ce navigateur n'est pas arrêté, il reprend tout seul dès que la mémoire revient (ou touchez « Reprendre »).";
+        else if (alive) { st = k.last.optString("status", ""); if (k.last.optBoolean("paused")) st = "En pause : " + st; if (k.last.optBoolean("manual")) st = "(connexion manuelle) " + st; }
         else st = k.endText.isEmpty() ? "Arrêté" : k.endText;
         k.status.setText(st);
         JSONObject o = k.last, inf = o == null ? null : o.optJSONObject("info"), cnt = inf == null ? null : inf.optJSONObject("counts"), bal = inf == null ? null : inf.optJSONObject("balance");
@@ -421,6 +460,8 @@ public class WebBotsActivity extends Activity {
         f.addView(disp);
         final CheckBox keep = check("Garder l'écran allumé pendant que ce navigateur tourne", store.keepOn(k.idx));
         f.addView(keep);
+        final CheckBox guard = check("Mise en attente automatique si le téléphone manque de mémoire (navigateurs 2 à 4 ; recommandé)", store.memGuard());
+        f.addView(guard);
         String lm = store.lite(k.idx);
         f.addView(tv("Mode économie (moins de mémoire : Instagram sans images, vidé entre deux tâches)", 12, R.color.muted));
         final Spinner lite = spinner(new String[]{"Automatique (actif dès 3 navigateurs)", "Toujours actif", "Désactivé"}, "on".equals(lm) ? 1 : "off".equals(lm) ? 2 : 0);
@@ -444,7 +485,7 @@ public class WebBotsActivity extends Activity {
                             o.put("pauseEvery", val(pe)); o.put("pauseMin", Math.max(1, val(p1))); o.put("pauseMax", Math.max(Math.max(1, val(p1)), val(p2)));
                             o.put("testMode", test.isChecked());
                             store.save(k.idx, o);
-                            store.setDisplay(k.idx, disp.getSelectedItemPosition() == 1 ? "pixel" : disp.getSelectedItemPosition() == 2 ? "preview" : "ghost"); store.setKeepOn(k.idx, keep.isChecked()); store.setLite(k.idx, lite.getSelectedItemPosition() == 1 ? "on" : lite.getSelectedItemPosition() == 2 ? "off" : "auto");
+                            store.setDisplay(k.idx, disp.getSelectedItemPosition() == 1 ? "pixel" : disp.getSelectedItemPosition() == 2 ? "preview" : "ghost"); store.setKeepOn(k.idx, keep.isChecked()); store.setMemGuard(guard.isChecked()); store.setLite(k.idx, lite.getSelectedItemPosition() == 1 ? "on" : lite.getSelectedItemPosition() == 2 ? "off" : "auto");
                             store.setClickMode(k.idx, click.getSelectedItemPosition() == 1 ? "touch" : click.getSelectedItemPosition() == 2 ? "js" : "auto");
                             if (k.alive()) {
                                 startService(new Intent(WebBotsActivity.this, serviceClass(k.idx)).setAction(WebBotService.ACTION_UPDATE).putExtra("settings", store.settings(k.idx).toString()));

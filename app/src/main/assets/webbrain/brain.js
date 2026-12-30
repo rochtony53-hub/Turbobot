@@ -3,12 +3,12 @@
 (function (root) {
   'use strict';
   var Pf = root.PRPrefs, B = root.PRBot, CA = root.ChromeAdapter, AIO = root.AndroidIO;
-  var siteSaved = null, cfg = null, bot = null, io = null, adapter = null, stats = null, running = false, manual = false, wasRunning = false, lastEmit = 0, timer = null, lc = { c: 0, s: 0 }, tail = [];
+  var siteSaved = null, cfg = null, bot = null, io = null, adapter = null, stats = null, running = false, manual = false, memWant = false, memHeld = false, memSince = 0, holdActive = false, wasRunning = false, lastEmit = 0, timer = null, lc = { c: 0, s: 0 }, tail = [];
   function ev(o) { try { root.Native.event(JSON.stringify(o)); } catch (e) { /* ignore */ } }
   function note(msg) { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; tail.push(p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + '  ' + msg); if (tail.length > 60) tail.shift(); }
   function snapshot() {
     var st = bot ? bot.state() : null, p = Pf.normalize((cfg && cfg.settings) || {}), n = stats ? stats.doneToday() : 0;
-    return { t: 'state', id: cfg ? cfg.id : 0, running: !!(st && st.running), paused: !!(st && st.paused), manual: manual, status: st ? st.status : 'Prêt', phase: st ? st.phase : 0, stage: st ? st.stage : 'pr',
+    return { t: 'state', id: cfg ? cfg.id : 0, running: !!(st && st.running), paused: !!(st && st.paused), manual: manual, mem: memHeld, status: st ? st.status : 'Prêt', phase: st ? st.phase : 0, stage: st ? st.stage : 'pr',
       site: p.site, session: st ? st.sessionDone : 0, today: n, hour: root.PRRules.hourCount(stats ? stats.hourStamps() : [], Date.now()), maxHour: p.maxPerHour, maxDay: p.maxPerDay,
       cancelled: st ? st.stats.cancelled : 0, skipped: st ? st.stats.skipped : 0, errors: st ? st.stats.errors : 0, cool: st ? st.cool : 0, cf: st ? st.cf : '',
       info: (st && st.site) || siteSaved, log: (st ? st.journal.slice(-25) : []).concat(tail.slice(-8)).slice(-30), io: io ? io.stats : null, mode: io ? io.mode : '' };
@@ -24,6 +24,18 @@
     if (st.stats.skipped > lc.s) stats.add(Pf.ST.SKIP, st.stats.skipped - lc.s);
     lc = { c: st.stats.cancelled, s: st.stats.skipped };
     emit(false);
+  }
+  /** Pause commune « utilisation manuelle » + « mémoire » : un seul état pause/reprise, jamais de reprise d'une pause voulue par l'utilisateur. */
+  function sync() {
+    var want = manual || memHeld;
+    if (want && !holdActive) { holdActive = true; wasRunning = !!(bot && bot.running && !bot.paused); if (wasRunning) { bot.pause(); if (memHeld && !manual) bot.setStatus('En attente : mémoire du téléphone'); } }
+    else if (!want && holdActive) { holdActive = false; if (wasRunning && bot && bot.running) bot.resume(); wasRunning = false; }
+  }
+  function tryMem() {
+    if (!memWant || memHeld) return;
+    var st = bot ? bot.state() : null;
+    if (st && st.running && st.stage !== 'pr' && Date.now() - memSince < 60000) return;      // Instagram est ouvert pour une tâche : on attend la fin (60 s max)
+    memHeld = true; note('Mémoire du téléphone insuffisante : ce navigateur attend'); sync();
   }
   var Brain = {
     /** cfg : { id, settings: {…réglages PC…}, licUntil: ms (0 = pas de limite), clock: 1 (tests : > 1) } */
@@ -46,7 +58,7 @@
         clearInterval(timer);
         timer = setInterval(function () {
           if (cfg.licUntil > 0 && Date.now() > cfg.licUntil && bot && bot.running) bot.stop('Jeton expiré : activez un nouveau jeton');
-          emit(true);
+          tryMem(); emit(true);
         }, 2000);
         note('Navigateur ' + cfg.id + ' : démarrage (' + o.siteName + ')');
         var run = bot.run(); emit(true);
@@ -61,8 +73,15 @@
     /** Utilisation manuelle (fenêtre de connexion ouverte) : le robot se met en pause tout seul puis reprend. */
     setManual: function (on) {
       on = !!on; if (on === manual) return 'ok'; manual = on;
-      if (on) { wasRunning = !!(bot && bot.running && !bot.paused); if (wasRunning) bot.pause(); note('Utilisation manuelle : robot en pause'); }
-      else if (wasRunning && bot && bot.running) { bot.resume(); wasRunning = false; note('Utilisation manuelle terminée : reprise'); }
+      if (on) { sync(); note('Utilisation manuelle : robot en pause'); }
+      else { var w = wasRunning && !memHeld; sync(); if (w && bot && bot.running) note('Utilisation manuelle terminée : reprise'); }
+      emit(true); return 'ok';
+    },
+    /** v1.10.54 — Mémoire du téléphone insuffisante : le robot attend (pause) au prochain point sûr (entre deux tâches, au plus 60 s), puis reprend quand Java le demande. */
+    setMem: function (on) {
+      on = !!on; memWant = on;
+      if (on) { if (!memHeld) { memSince = Date.now(); tryMem(); } }
+      else if (memHeld) { memHeld = false; memSince = 0; var w = wasRunning && !manual; sync(); if (w && bot && bot.running) note('Mémoire du téléphone disponible : reprise'); }
       emit(true); return 'ok';
     },
     update: function (settings) {

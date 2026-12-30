@@ -152,6 +152,10 @@ final class Prefs {
     void setNetFb(boolean v) { sp.edit().putBoolean("net_fb", v).apply(); }
 
     /** v1.10.0 : TurboAbonnes s'ouvre dans la WebView de TurboPR (lecture par script, plus par l'arbre de Chrome). */
+    /** v1.10.54 : l'Accueil utilise le navigateur intégré (arrière-plan) au lieu de l'application du site. Par défaut : PR.SOCIAL oui, TurboAbonnés non (il garde son mode WebView). */
+    boolean integrated() { return sp.getBoolean("integ_" + site(), isPr()); }
+    void setIntegrated(boolean v) { sp.edit().putBoolean("integ_" + site(), v).apply(); }
+
     boolean turboWeb() { return sp.getBoolean("turbo_web", true); }
     void setTurboWeb(boolean v) { sp.edit().putBoolean("turbo_web", v).apply(); }
 

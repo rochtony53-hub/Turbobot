@@ -58,6 +58,14 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     private long licUntil;
     private long lastNotif;
     private int restarts;
+    // v1.10.54 : mise en attente automatique quand le téléphone manque de mémoire (voir MemGov)
+    private final MemGov gov = new MemGov();
+    private boolean memGuard = true, blanked;
+    private volatile long lastTrimAt;
+    private volatile int lastTrimLevel;
+    private long memFree = -1;
+    private boolean memLow;
+    private long brainAt;                                   // instant où le cerveau a reçu Brain.init / Brain.start (0 = pas encore)
 
     private final BroadcastReceiver pingRx = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { heartbeat(); if (host != null && host.brainReady()) host.pushState(); }
@@ -67,10 +75,13 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
 
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        if (level >= 10) { lastTrimLevel = Math.max(level, now() - lastTrimAt > 20000L ? 0 : lastTrimLevel); lastTrimAt = now(); }
         if (running && level >= 10) {                       // TRIM_MEMORY_RUNNING_LOW (10), RUNNING_CRITICAL (15), puis les niveaux « en cache »
             send("{\"t\":\"error\",\"id\":" + idx() + ",\"msg\":\"Android manque de mémoire (niveau " + level + ") : un navigateur risque d'être arrêté\"}");
         }
     }
+
+    private static long now() { return SystemClock.elapsedRealtime(); }
 
     @Override public void onLowMemory() {
         super.onLowMemory();
@@ -111,7 +122,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         if (!running) { stopSelf(startId); return START_NOT_STICKY; }          // ordre reçu alors que rien ne tourne : on ne montre aucune notification
         if (ACTION_STOP.equals(a)) requestStop();
         else if (ACTION_PAUSE.equals(a) && host != null) host.callBrain("Brain.pause()");
-        else if (ACTION_RESUME.equals(a) && host != null) host.callBrain("Brain.resume()");
+        else if (ACTION_RESUME.equals(a) && host != null) { if (gov.held) releaseMem(true); host.callBrain("Brain.resume()"); }
         else if (ACTION_UPDATE.equals(a)) applyUpdate(intent);
         return START_STICKY;
     }
@@ -157,6 +168,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         keepOn = in.getBooleanExtra("keepOn", false);
         licUntil = in.getLongExtra("licUntil", 0L);
         try { site = new JSONObject(lastSettings).optString("site", "pr"); } catch (Throwable ignored) { site = "pr"; }
+        memGuard = guardFrom(lastSettings); gov.reset(); blanked = false; brainAt = 0; lastTrimAt = 0; lastTrimLevel = 0;
         saveRun();
         lastEventAt = SystemClock.elapsedRealtime(); lastTickAt = 0; wdResets = 0; wdNudged = false;
         acquireWake();
@@ -180,6 +192,8 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         h.postDelayed(tick, 3000);
     }
 
+    private static boolean guardFrom(String settings) { try { return new JSONObject(settings).optBoolean("memGuard", true); } catch (Throwable t) { return true; } }
+
     private static boolean liteFrom(String settings) { try { return new JSONObject(settings).optBoolean("liteOn", false); } catch (Throwable t) { return false; } }
 
     private String cfgJson() {
@@ -202,6 +216,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
                 if (!running || stopping || host != hh) return;
                 lastEventAt = SystemClock.elapsedRealtime();
                 hh.callBrain("Brain.init(" + cfgJson() + ");Brain.start();");
+                brainAt = SystemClock.elapsedRealtime();
             }
         }, new Runnable() { @Override public void run() { fail("Le cerveau du navigateur ne s'est pas chargé"); } }, 80);
     }
@@ -210,6 +225,8 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         if (in.hasExtra("settings")) {
             lastSettings = in.getStringExtra("settings");
             if (host != null) { host.callBrain("Brain.update(" + lastSettings + ")"); host.setLite(liteFrom(lastSettings)); }
+            memGuard = guardFrom(lastSettings);
+            if (!memGuard && gov.held) releaseMem(false);
         }
         if (in.hasExtra("licUntil")) {
             licUntil = in.getLongExtra("licUntil", 0L);
@@ -238,11 +255,12 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         send(json);
         String t = "", status = "";
         int today = 0, hour = 0;
+        boolean mem = false;
         try {
             JSONObject o = new JSONObject(json);
-            t = o.optString("t"); status = o.optString("status"); today = o.optInt("today"); hour = o.optInt("hour");
+            t = o.optString("t"); status = o.optString("status"); today = o.optInt("today"); hour = o.optInt("hour"); mem = o.optBoolean("mem");
         } catch (Throwable ignored) { }
-        final String ft = t, fs = status; final int fd = today, fh = hour;
+        final String ft = t, fs = status; final int fd = today, fh = hour; final boolean fm = mem;
         h.post(new Runnable() {
             @Override public void run() {
                 if (shut) return;
@@ -251,6 +269,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
                     endNotice(lastText);
                     h.postDelayed(new Runnable() { @Override public void run() { shutdown(); } }, 1500);
                 } else if ("state".equals(ft)) {
+                    if (fm && gov.held && !blanked && host != null) { blanked = true; host.memBlank(); }          // le robot est en attente (point sûr atteint) : on vide les pages
                     lastText = fs + "  ·  aujourd'hui " + fd + "  ·  dernière heure " + fh;
                     long now = SystemClock.elapsedRealtime();
                     if (now - lastNotif > 4000) { lastNotif = now; notifyRun(lastText); }
@@ -266,6 +285,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     @Override public void onEngineReset() {
         // le moteur WebView a planté : le cerveau est perdu. Le compteur du jour / de l'heure est conservé (stockage du cerveau), on relance le robot.
         if (!running || stopping || shut) return;
+        gov.reset(); blanked = false; brainAt = 0;                                      // nouveau cerveau : plus rien n'est en attente
         long now = SystemClock.elapsedRealtime();
         if (now - lastResetAt > Resilience.RESET_DECAY_MS) restarts = 0;              // stable depuis 10 min : on repart de zéro
         lastResetAt = now;
@@ -286,15 +306,46 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         } catch (Throwable ignored) { }
     }
 
+    private void sampleMem() {
+        try { android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi); memFree = mi.availMem / 1048576L; memLow = mi.lowMemory; } catch (Throwable ignored) { memFree = -1; memLow = false; }
+    }
+
+    /** Navigateurs 2 à 4 : se mettent en attente (robot en pause, pages vidées) quand le téléphone manque de mémoire, au lieu de se faire tuer par Android ; reprennent seuls ensuite. */
+    private void govern(long nowT) {
+        if (!memGuard || !running || stopping || shut || launchPending || idx() <= 1 || host == null || !host.brainReady() || WebBrowserActivity.open) return;
+        if (brainAt == 0 || nowT - brainAt < 6000L) return;                              // le robot n'a pas encore démarré : rien à mettre en attente
+        int trim = nowT - lastTrimAt < 20000L ? lastTrimLevel : 0;
+        int a = gov.step(idx(), memFree, memLow, trim, nowT);
+        if (a == MemGov.YIELD) {
+            blanked = false;
+            host.callBrain("Brain.setMem(true)");
+            note("Mémoire du téléphone basse (" + memFree + " Mo libres) : ce navigateur se met en attente, il reprendra tout seul");
+        } else if (a == MemGov.RELEASE) {
+            releaseMem(false);
+            note("Mémoire du téléphone revenue (" + memFree + " Mo libres) : reprise");
+        }
+    }
+
+    /** Fin de l'attente mémoire (retour de la mémoire, « Reprendre » manuel ou protection désactivée). */
+    private void releaseMem(boolean manualForce) {
+        if (manualForce) gov.force(now()); else gov.reset();
+        if (host == null) return;
+        if (blanked) host.memRestore();
+        blanked = false;
+        host.callBrain("Brain.setMem(false)");
+    }
+
+    private void note(String msg) { send("{\"t\":\"note\",\"id\":" + idx() + ",\"msg\":" + JSONObject.quote(msg) + "}"); }
+
     private void heartbeat() {
         long pss = 0;
         try { pss = Debug.getPss() / 1024L; } catch (Throwable ignored) { }
-        long freeMb = -1; boolean low = false;
-        try { android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo(); ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi); freeMb = mi.availMem / 1048576L; low = mi.lowMemory; } catch (Throwable ignored) { }
+        sampleMem();
+        long freeMb = memFree; boolean low = memLow;
         long upSec = 0;
         try { upSec = (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) / 1000L; } catch (Throwable ignored) { }
         long quietSec = lastEventAt == 0 ? 0 : Math.max(0, (SystemClock.elapsedRealtime() - lastEventAt) / 1000L);
-        send("{\"t\":\"hb\",\"id\":" + idx() + ",\"mb\":" + pss + ",\"free\":" + freeMb + ",\"low\":" + low + ",\"up\":" + upSec + ",\"quiet\":" + quietSec + ",\"wd\":" + wdResets + ",\"rs\":" + restarts + ",\"overlay\":" + (host != null && host.overlayOn()) + ",\"brain\":" + (host != null && host.brainReady()) + "}");
+        send("{\"t\":\"hb\",\"id\":" + idx() + ",\"mb\":" + pss + ",\"free\":" + freeMb + ",\"low\":" + low + ",\"up\":" + upSec + ",\"quiet\":" + quietSec + ",\"hold\":" + gov.held + ",\"wd\":" + wdResets + ",\"rs\":" + restarts + ",\"overlay\":" + (host != null && host.overlayOn()) + ",\"brain\":" + (host != null && host.brainReady()) + "}");
     }
 
     private final Runnable tick = new Runnable() {
@@ -305,6 +356,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
             if (lastTickAt != 0 && nowT - lastTickAt > 15000L) lastEventAt = nowT;      // le téléphone dormait (Doze) : on laisse au cerveau le temps de se réveiller
             lastTickAt = nowT;
             if (nowT - wakeAt > 10 * 60 * 1000L) acquireWake();
+            govern(nowT);
             watchdog(nowT);
             h.postDelayed(this, 3000);
         }

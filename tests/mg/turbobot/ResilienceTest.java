@@ -38,6 +38,14 @@ public class ResilienceTest {
         eq(Resilience.engineRetryDelayMs(6), 60000L, "6e : 60 s");
         eq(Resilience.engineRetryDelayMs(14), 60000L, "14e : 60 s");
         eq(Resilience.engineRetryDelayMs(15), -1L, "15e d'affilée : abandon");
+        // nombre de navigateurs conseillé selon la RAM (v1.10.54)
+        eq(Resilience.recommendedBrowsers(2000, false), 1, "2 Go : 1");
+        eq(Resilience.recommendedBrowsers(3700, false), 2, "3,9 Go : 2");
+        eq(Resilience.recommendedBrowsers(3700, true), 3, "3,9 Go en mode économie : 3");
+        eq(Resilience.recommendedBrowsers(5800, false), 3, "6 Go : 3");
+        eq(Resilience.recommendedBrowsers(7600, false), 4, "8 Go : 4");
+        eq(Resilience.recommendedBrowsers(11800, true), 4, "12 Go : 4");
+        eq(Resilience.recommendedBrowsers(1500, true), 1, "1,5 Go : 1 même en économie");
         eq(Resilience.RESET_DECAY_MS, 600000L, "10 min de stabilité remettent le compteur à zéro");
         System.out.println("Resilience : " + n + " verifications, " + f + " echec(s)");
         System.exit(f == 0 ? 0 : 1);

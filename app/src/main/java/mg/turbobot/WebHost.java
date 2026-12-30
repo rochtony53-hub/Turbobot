@@ -530,6 +530,31 @@ final class WebHost {
     /** Appelé quand le robot revient sur PR.SOCIAL : il n'utilise plus Instagram avant le prochain lien (voir bot.js : ig = null puis show('pr')). */
     private void blankIgLater() { ui.removeCallbacks(blankIg); ui.postDelayed(blankIg, 1200); }
 
+    // ------------------------------------------------------------------ v1.10.54 : mise en attente pour cause de mémoire
+    /** Le navigateur cède sa mémoire : PR.SOCIAL et Instagram sont vidés (le cookie de connexion reste dans le profil). Jamais dans la fenêtre de connexion manuelle. */
+    void memBlank() {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (activity != null) return;
+                    ui.removeCallbacks(blankIg);
+                    WebView[] ws = { pr, ig };
+                    String[] ts = { "pr", "ig" };
+                    for (int i = 0; i < 2; i++) {
+                        if (ws[i] == null || Boolean.TRUE.equals(dead.get(ts[i]))) continue;
+                        String u = ws[i].getUrl();
+                        if (u != null && !u.equals("about:blank")) ws[i].loadUrl("about:blank");
+                    }
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    /** La mémoire est revenue : on recharge PR.SOCIAL / TurboAbonnés (Instagram est rechargé par le robot au prochain lien). */
+    void memRestore() {
+        ui.post(new Runnable() { @Override public void run() { try { if (activity == null) loadHomeIfBlank("pr"); } catch (Throwable ignored) { } } });
+    }
+
     /** Réveille les trois WebView (timers, rendu) : appelé au démarrage et par le chien de garde du service quand le robot ne donne plus signe de vie. */
     void nudge() {
         ui.post(new Runnable() {

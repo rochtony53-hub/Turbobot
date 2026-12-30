@@ -6,9 +6,11 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -48,6 +50,9 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -141,6 +146,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        registerInt();
+        if (intAlive()) WebBotLauncher.update(this, prefs, new WebBotStore(this));        // réglages modifiés pendant que le robot tourne
         refresh();
         ui.removeCallbacks(refresher);
         ui.postDelayed(refresher, 600);
@@ -150,6 +157,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        unregisterInt();
         ui.removeCallbacks(refresher);
         stopFloat();
     }
@@ -376,7 +384,7 @@ public class MainActivity extends Activity {
         t.addView(b);
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (TurboBotService.isRunning()) {
+                if (botRunning()) {
                     toast("Désactivez d'abord la tâche pour changer de site");
                     return;
                 }
@@ -395,7 +403,7 @@ public class MainActivity extends Activity {
     private void styleModes() {
         boolean pr = prefs.isPr();
         int st = pr ? 1 : 0;
-        boolean running = TurboBotService.isRunning();
+        boolean running = botRunning();
         int key = st * 2 + (running ? 1 : 0);
         if (key == lastModeStyled) return;
         lastModeStyled = key;
@@ -827,6 +835,21 @@ public class MainActivity extends Activity {
             }
         });
         app.addView(btnWebToggle);
+        btnIntToggle = outlineButton("Navigateur intégré", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (botRunning()) { toast("Désactivez d'abord la tâche"); return; }
+                prefs.setIntegrated(!prefs.integrated());
+                toggleState = -1;
+                refresh();
+            }
+        });
+        app.addView(btnIntToggle);
+        btnIntOpen = outlineButton("Connexion dans le navigateur intégré (PR.SOCIAL / Instagram)", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(MainActivity.this, WebBrowser1.class).putExtra("site", prefs.isPr() ? "pr" : "turbo")); } catch (Throwable t) { toast("Ouverture impossible : " + t.getMessage()); }
+            }
+        });
+        app.addView(btnIntOpen);
         root.addView(app);
 
         // ----- Outils -----
@@ -1412,7 +1435,85 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private Button btnWebOpen, btnWebToggle, btnPick, btnBattery;
+    private Button btnWebOpen, btnWebToggle, btnPick, btnBattery, btnIntToggle, btnIntOpen;
+
+    // ------------------------------------------------------------------ v1.10.54 : Accueil via le navigateur intégré n° 1
+    private JSONObject intLast;
+    private long intLastAt, intStartMs;
+    private boolean intEnded, intRx;
+    private final java.util.ArrayList<String> intLog = new java.util.ArrayList<String>();
+
+    private final BroadcastReceiver intReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            try {
+                if (i.getIntExtra("idx", 0) != 1) return;
+                JSONObject o = new JSONObject(i.getStringExtra("json"));
+                String t = o.optString("t");
+                long now = System.currentTimeMillis();
+                if ("state".equals(t)) { if (intLast == null || intEnded || !intAlive()) intStartMs = SystemClock.elapsedRealtime(); intLast = o; intLastAt = now; intEnded = false; }
+                else if ("hb".equals(t)) { if (intLast == null) { intLast = new JSONObject().put("status", "Démarrage…"); intStartMs = SystemClock.elapsedRealtime(); } intLastAt = now; intEnded = false; }
+                else if ("ended".equals(t)) { intEnded = true; if (intLast != null) intLast.put("status", o.optString("status", "Terminé")); }
+                else if ("error".equals(t) || "note".equals(t)) { intLog.add(o.optString("msg")); while (intLog.size() > 6) intLog.remove(0); }
+            } catch (Throwable ignored) { }
+        }
+    };
+
+    private boolean intAlive() { return intLast != null && !intEnded && System.currentTimeMillis() - intLastAt < 9000L; }
+
+    private boolean botRunning() { return intAlive() || TurboBotService.isRunning(); }
+
+    private String intStatus() {
+        String st = intLast == null ? "" : intLast.optString("status", "");
+        if (intLast != null && intLast.optBoolean("mem")) return "En attente : mémoire du téléphone (reprend tout seul)";
+        if (intLast != null && intLast.optBoolean("paused")) st = "En pause : " + st;
+        return st.isEmpty() ? "Navigateur intégré : démarrage…" : st;
+    }
+
+    private int intPhase() {
+        try { int p = intLast == null ? -1 : intLast.optInt("phase", -1); return p >= 0 && p < 5 ? p : -1; } catch (Throwable t) { return -1; }
+    }
+
+    private String[] intEvents() {
+        ArrayList<String> out = new ArrayList<String>();
+        try {
+            JSONArray a = intLast == null ? null : intLast.optJSONArray("log");
+            if (a != null) for (int k = a.length() - 1; k >= 0 && out.size() < 3; k--) out.add(a.optString(k));
+        } catch (Throwable ignored) { }
+        return out.toArray(new String[0]);
+    }
+
+    private void registerInt() {
+        if (intRx) return;
+        IntentFilter f = new IntentFilter(WebBotService.STATE_ACTION);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(intReceiver, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(intReceiver, f);
+            intRx = true;
+        } catch (Throwable ignored) { }
+        try { sendBroadcast(new Intent(WebBotService.PING_ACTION).setPackage(getPackageName())); } catch (Throwable ignored) { }      // le navigateur 1, s'il tourne déjà, répond
+    }
+
+    private void unregisterInt() {
+        if (intRx) { try { unregisterReceiver(intReceiver); } catch (Throwable ignored) { } intRx = false; }
+    }
+
+    /** Gros bouton en mode « navigateur intégré » : lance le navigateur n° 1 (PR.SOCIAL / TurboAbonnés + Instagram) en arrière-plan. */
+    private void startIntegrated() {
+        String pb = WebBotLauncher.problem(prefs);
+        if (pb != null) { toast(pb); openSettings(); return; }
+        if (!saveSettings()) { openSettings(); return; }
+        if (!WebHost.canOverlay(this)) {
+            toast("Autorisez « Afficher par-dessus les autres applis » pour TurboPR, puis touchez à nouveau le bouton.");
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (Throwable t) { toast("Ouvrez Réglages › Applis › TurboPR › Afficher par-dessus les autres applis"); }
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 78);
+        try {
+            WebBotLauncher.start(this, prefs, new WebBotStore(this), license);
+        } catch (Throwable t) { toast("Démarrage impossible : " + t.getMessage()); return; }
+        try { intLast = new JSONObject().put("status", "Démarrage du navigateur intégré…"); } catch (Throwable ignored) { }
+        intLastAt = System.currentTimeMillis(); intEnded = false; intStartMs = SystemClock.elapsedRealtime(); intLog.clear();
+        refresh();
+    }
 
     private void ensureBrowserQuiet() {
         if (prefs.browserPkg().isEmpty()) { try { ensureBrowser(); } catch (Throwable ignored) { } }
@@ -1467,8 +1568,10 @@ public class MainActivity extends Activity {
         try { if (btnBattery != null) btnBattery.setText(batteryLabel()); } catch (Throwable ignored) { }
         boolean enabled = isServiceEnabled();
         boolean connected = TurboBotService.isConnected();
-        boolean running = TurboBotService.isRunning();
+        final boolean ia = intAlive();
+        boolean running = ia || TurboBotService.isRunning();
         boolean pr = prefs.isPr();
+        boolean integ = prefs.integrated();
         styleModes();
 
         if (!enabled) {
@@ -1482,24 +1585,27 @@ public class MainActivity extends Activity {
             tvAccess.setTextColor(c(R.color.green));
         }
         String bp = prefs.browserPkg();
-        boolean webMode = !pr && prefs.turboWeb();
+        boolean webMode = !pr && prefs.turboWeb() && !integ;
         String where = webMode ? "WebView TurboPR" : (bp.isEmpty() ? "pas encore choisie" : appLabel(bp));
-        tvBrowser.setText(webMode ? prefs.siteName() + " · vitesse : " + Prefs.speedName(prefs.speed())
+        tvBrowser.setText(integ ? prefs.siteName() + " · navigateur intégré (arrière-plan) · vitesse : " + Prefs.speedName(prefs.speed())
+                : webMode ? prefs.siteName() + " · vitesse : " + Prefs.speedName(prefs.speed())
                 : prefs.siteName() + " · application : " + where + " · vitesse : " + Prefs.speedName(prefs.speed()));
         if (btnWebOpen != null) btnWebOpen.setVisibility(webMode ? View.VISIBLE : View.GONE);
-        if (btnPick != null) btnPick.setVisibility(webMode ? View.GONE : View.VISIBLE);
+        if (btnPick != null) btnPick.setVisibility(webMode || integ ? View.GONE : View.VISIBLE);
+        if (btnIntOpen != null) btnIntOpen.setVisibility(integ ? View.VISIBLE : View.GONE);
+        if (btnIntToggle != null) btnIntToggle.setText("Navigateur intégré (sans l'appli du site, en arrière-plan) : " + (integ ? "activé" : "désactivé") + " (toucher pour changer)");
         if (btnWebToggle != null) {
-            btnWebToggle.setVisibility(pr ? View.GONE : View.VISIBLE);
+            btnWebToggle.setVisibility(pr || integ ? View.GONE : View.VISIBLE);
             btnWebToggle.setText("Mode WebView : " + (prefs.turboWeb() ? "activé" : "désactivé") + " (toucher pour changer)");
         }
         if (tvBrowserSet != null) {
-            tvBrowserSet.setVisibility(webMode ? View.GONE : View.VISIBLE);
-            tvBrowserSet.setText(webMode ? ""
+            tvBrowserSet.setVisibility(webMode || integ ? View.GONE : View.VISIBLE);
+            tvBrowserSet.setText(webMode || integ ? ""
                     : prefs.siteName() + " s'ouvre dans : " + (bp.isEmpty() ? "pas encore choisie" : appLabel(bp) + "\n" + bp)
                     + (pr ? "\nAstuce : si PR.SOCIAL est installé comme appli (PWA), choisissez-la ici." : ""));
         }
 
-        tvStatus.setText(running ? TurboBotService.status : (enabled ? TurboBotService.status : "Inactif"));
+        tvStatus.setText(ia ? intStatus() : running ? TurboBotService.status : (enabled ? TurboBotService.status : "Inactif"));
         int pc = c(running ? R.color.green : R.color.amber);
         if (pc != pillColor) {
             pillColor = pc;
@@ -1508,7 +1614,7 @@ public class MainActivity extends Activity {
         }
 
         // etapes + dernieres actions
-        int ph = running ? TurboBotService.phase : -1;
+        int ph = ia ? intPhase() : running ? TurboBotService.phase : -1;
         int accent = c(pr ? R.color.orange : R.color.cyan);
         for (int i = 0; i < 5; i++) {
             TextView t = stepChips[i];
@@ -1521,7 +1627,7 @@ public class MainActivity extends Activity {
             }
         }
         if (running) {
-            String[] ev = TurboBotService.recentEvents();
+            String[] ev = ia ? intEvents() : TurboBotService.recentEvents();
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < ev.length && i < 3; i++) {
                 if (i > 0) sb.append('\n');
@@ -1535,11 +1641,11 @@ public class MainActivity extends Activity {
         }
 
         int cap = prefs.maxPerDay();
-        tvToday.setText(prefs.doneToday() + (cap > 0 ? "/" + cap : ""));
+        tvToday.setText((ia ? intLast.optInt("today") : prefs.doneToday()) + (cap > 0 ? "/" + cap : ""));
         capToday.setText("aujourd'hui");
         if (running) {
-            long s = (SystemClock.elapsedRealtime() - TurboBotService.sessionStartMs) / 1000;
-            tvDone.setText(String.valueOf(TurboBotService.sessionDone));
+            long s = (SystemClock.elapsedRealtime() - (ia ? intStartMs : TurboBotService.sessionStartMs)) / 1000;
+            tvDone.setText(String.valueOf(ia ? intLast.optInt("session") : TurboBotService.sessionDone));
             tvTime.setText(String.format(Locale.US, "%02d:%02d", s / 60, s % 60));
         } else {
             tvDone.setText("0");
@@ -1553,7 +1659,7 @@ public class MainActivity extends Activity {
 
         updateLicenseCard();
 
-        int st = (running ? 1 : 0) + (pr ? 2 : 0);
+        int st = (running ? 1 : 0) + (pr ? 2 : 0) + (integ ? 4 : 0);
         if (st != toggleState) {
             toggleState = st;
             stylePower(running);
@@ -1567,12 +1673,20 @@ public class MainActivity extends Activity {
         tvPowerLabel.setText(running ? "DÉSACTIVER LA TÂCHE" : "ACTIVER LA TÂCHE");
         tvPowerLabel.setTextColor(c(running ? R.color.pink : R.color.green));
         glowText(tvPowerLabel, dp(10), c(running ? R.color.red : R.color.green));
+        boolean integ = prefs.integrated();
         tvPowerHint.setText(running
-                ? "Le robot travaille sur " + prefs.siteName() + ". Touchez pour arrêter."
+                ? "Le robot travaille sur " + prefs.siteName() + (integ ? " dans le navigateur intégré (arrière-plan)" : "") + ". Touchez pour arrêter."
+                : integ ? "Connectez-vous une fois (bouton « Connexion » plus bas), puis touchez le bouton : tout se fait en arrière-plan, sans l'appli " + prefs.siteName() + "."
                 : "Ouvrez " + prefs.siteName() + " sur la page « Tâches », puis touchez le bouton.");
     }
 
     private void onToggle() {
+        if (intAlive()) {
+            WebBotLauncher.stop(this);
+            try { if (intLast != null) intLast.put("status", "Arrêt en cours…"); } catch (Throwable ignored) { }
+            refresh();
+            return;
+        }
         if (TurboBotService.isRunning()) {
             TurboBotService.stopBot("arrêt manuel");
             refresh();
@@ -1583,6 +1697,7 @@ public class MainActivity extends Activity {
             if (scroll != null && licenseCardView != null) scroll.smoothScrollTo(0, licenseCardView.getTop());
             return;
         }
+        if (prefs.integrated()) { startIntegrated(); return; }
         if (!isServiceEnabled()) {
             showAccessibilityDialog();
             return;

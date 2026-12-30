@@ -39,4 +39,11 @@ final class Resilience {
         if (quietMs < RESET_AFTER_MS) return alreadyNudged ? NONE : NUDGE;
         return RESET;
     }
+
+    /** v1.10.54 — Nombre de navigateurs intégrés raisonnable selon la RAM TOTALE du téléphone (Mo) : chacun coûte 250 à 400 Mo, Android et les autres applis gardent ~1,5 Go. */
+    static int recommendedBrowsers(long totalMb, boolean economy) {
+        int n = totalMb <= 2600 ? 1 : totalMb <= 4600 ? 2 : totalMb <= 6600 ? 3 : 4;
+        if (economy && totalMb > 2600 && totalMb <= 4600) n = 3;
+        return Math.min(4, n);
+    }
 }

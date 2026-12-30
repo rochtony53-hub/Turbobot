@@ -76,7 +76,7 @@ async function runInstance(browser, o) {
   await pages.pr.goto(url, { waitUntil: 'domcontentloaded' });
   const cfg = { id: o.id || 1, settings, licUntil: o.licUntil || 0, clock: o.clock || 10, clickMode: o.clickMode || 'auto', botExtra: Object.assign({ prUrl: url, prHost: m.prHost, igHost: m.igHost }, o.botExtra || {}) };
   await brain.evaluate(c => window.Brain.init(c), cfg);
-  if (o.during) o.during({ m, brain, sh, states });
+  if (o.during) o.during({ m, brain, sh, states, pages, url });
   brain.evaluate(() => { window.Brain.start(); return 1; }).catch(() => {});
   const t0 = Date.now(), limit = o.limit || 120000;
   while (!ended && Date.now() - t0 < limit) await sleep(250);
@@ -147,6 +147,51 @@ const starts = m => m.events.filter(e => e.type === 'start').map(e => e.id);
   }, check(r) {
     ck('3 tâches faites malgré la pause manuelle', r.last.session === 3, r.last.session + ' ' + r.last.status);
     ck('pause manuelle observée dans les états', r.states.some(s => s.manual && s.paused));
+  } });
+
+  await run('Mémoire du téléphone basse (v1.10.54) : attente au point sûr, pages vidées, reprise sans perdre de tâche', { site: 'pr', botExtra: { maxTasks: 4 }, limit: 200000, during({ brain, states, pages, url }) {
+    // reproduit le service Java : Brain.setMem(true) ; dès que l'état annonce mem, on vide les pages ; plus tard : on recharge PR.SOCIAL puis Brain.setMem(false)
+    setTimeout(() => brain.evaluate(() => window.Brain.setMem(true)).catch(() => {}), 2500);
+    let blanked = false, relAt = 0;
+    const iv = setInterval(async () => {
+      const l = states[states.length - 1];
+      if (l && l.mem && !blanked) { blanked = true; relAt = Date.now() + 9000; await pages.pr.goto('about:blank').catch(() => {}); await pages.ig.goto('about:blank').catch(() => {}); }
+      if (blanked && relAt && Date.now() > relAt) { relAt = 0; clearInterval(iv); await pages.pr.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {}); await brain.evaluate(() => window.Brain.setMem(false)).catch(() => {}); }
+    }, 300);
+  }, check(r) {
+    ck('4 tâches faites malgré la mise en attente', r.last.session === 4 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
+    const held = r.states.filter(s => s.mem);
+    ck('mise en attente observée (mem + pause)', held.length > 3 && held.every(s => s.paused), held.length);
+    ck('le point sûr est respecté (jamais en attente pendant une tâche Instagram plus de 60 s : ici attente sur PR.SOCIAL)', held.length > 0 && held[0].stage === 'pr', held[0] && held[0].stage);
+    const sessions = new Set(held.map(s => s.session));
+    ck('aucune tâche terminée pendant l’attente', sessions.size === 1, [...sessions].join(','));
+    ck('état « mem » retombé à faux après la reprise', !r.last.mem, r.last.mem);
+    forbidden(r.m);
+  } });
+
+  await run('Mémoire + pause voulue par l’utilisateur : jamais de reprise automatique', { site: 'pr', botExtra: { maxTasks: 0 }, limit: 40000, during({ brain, states }) {
+    setTimeout(() => brain.evaluate(() => window.Brain.pause()).catch(() => {}), 3000);
+    setTimeout(() => brain.evaluate(() => window.Brain.setMem(true)).catch(() => {}), 5000);
+    setTimeout(() => brain.evaluate(() => window.Brain.setMem(false)).catch(() => {}), 9000);
+    setTimeout(() => { brain.evaluate(() => window.Brain.stop('fin du test')).catch(() => {}); }, 20000);
+  }, check(r) {
+    const after = r.states.filter(s => s.mem === false && r.states.indexOf(s) > r.states.findIndex(x => x.mem));
+    ck('la pause de l’utilisateur est conservée après la mémoire', after.length > 3 && after.slice(0, -1).every(s => s.paused), after.length + ' ' + after.filter(s => !s.paused).length);
+  } });
+
+  await run('Mémoire + utilisation manuelle : une seule reprise, quand les deux sont finis', { site: 'pr', botExtra: { maxTasks: 0 }, limit: 40000, during({ brain }) {
+    setTimeout(() => brain.evaluate(() => window.Brain.setMem(true)).catch(() => {}), 3000);
+    setTimeout(() => brain.evaluate(() => window.Brain.setManual(true)).catch(() => {}), 5000);
+    setTimeout(() => brain.evaluate(() => window.Brain.setMem(false)).catch(() => {}), 8000);
+    setTimeout(() => brain.evaluate(() => window.Brain.setManual(false)).catch(() => {}), 12000);
+    setTimeout(() => { brain.evaluate(() => window.Brain.stop('fin du test')).catch(() => {}); }, 22000);
+  }, check(r) {
+    const i = (f) => r.states.findIndex(f);
+    const iManualOff = i(s => !s.manual && r.states.indexOf(s) > i(x => x.manual));
+    const before = r.states.slice(0, iManualOff).filter(s => s.manual || s.mem);
+    ck('en pause tant que « mémoire » ou « manuel » est actif', before.length > 5 && before.every(s => s.paused), before.length + ' ' + before.filter(s => !s.paused).length);
+    const afterAll = r.states.slice(iManualOff + 2).filter(s => s.running);
+    ck('repris après la fin des deux', afterAll.length > 2 && afterAll.some(s => !s.paused), afterAll.length);
   } });
 
   await run('Arrêt demandé : le robot s’arrête proprement', { site: 'pr', botExtra: { maxTasks: 0 }, limit: 60000, during({ brain }) { setTimeout(() => brain.evaluate(() => window.Brain.stop('Arrêté par l’utilisateur')).catch(() => {}), 6000); }, check(r) {
