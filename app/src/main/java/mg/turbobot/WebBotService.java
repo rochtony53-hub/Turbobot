@@ -182,6 +182,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
         host.setHomes("turbo".equals(site) ? "https://app.turboabonnes.com/tasks" : "https://pr.social/tasks", "https://www.instagram.com/");
         host.ensureViews();
         host.setLite(liteFrom(lastSettings));
+        host.setDataSaver(saverFrom(lastSettings));
         String err = host.showOverlay(display, keepOn);
         if (err != null) { fail(err); return; }
         host.nudge();
@@ -193,6 +194,8 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     }
 
     private static boolean guardFrom(String settings) { try { return new JSONObject(settings).optBoolean("memGuard", true); } catch (Throwable t) { return true; } }
+
+    private static boolean saverFrom(String settings) { try { return new JSONObject(settings).optBoolean("dataSaver", true); } catch (Throwable t) { return true; } }
 
     private static boolean liteFrom(String settings) { try { return new JSONObject(settings).optBoolean("liteOn", false); } catch (Throwable t) { return false; } }
 
@@ -224,7 +227,7 @@ public abstract class WebBotService extends Service implements WebHost.Listener 
     private void applyUpdate(Intent in) {
         if (in.hasExtra("settings")) {
             lastSettings = in.getStringExtra("settings");
-            if (host != null) { host.callBrain("Brain.update(" + lastSettings + ")"); host.setLite(liteFrom(lastSettings)); }
+            if (host != null) { host.callBrain("Brain.update(" + lastSettings + ")"); host.setLite(liteFrom(lastSettings)); host.setDataSaver(saverFrom(lastSettings)); }
             memGuard = guardFrom(lastSettings);
             if (!memGuard && gov.held) releaseMem(false);
         }

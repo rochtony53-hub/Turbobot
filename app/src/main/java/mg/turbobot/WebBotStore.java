@@ -24,7 +24,10 @@ final class WebBotStore {
         try {
             JSONObject saved = new JSONObject(sp.getString("cfg" + idx, "{}"));
             o.put("site", "turbo".equals(saved.optString("site", "pr")) ? "turbo" : "pr");
-            o.put("speed", clamp(saved.optInt("speed", 5), 1, 5));
+            int sp6 = clamp(saved.optInt("speed", 6), 1, 6);
+            if (sp6 == 5 && !saved.optBoolean("sp6", false)) sp6 = 6;     // v1.10.57 : « Ultra Pro » (5) était le maximum, le nouveau maximum « Éclair ×3 » (6) devient le défaut
+            o.put("speed", sp6);
+            o.put("sp6", true);
             o.put("netIg", true);
             o.put("kindFollow", saved.optBoolean("kindFollow", true));
             o.put("kindLike", saved.optBoolean("kindLike", true));
@@ -38,6 +41,7 @@ final class WebBotStore {
             o.put("maxPerHour", clamp(saved.optInt("maxPerHour", 0), 0, 10000));
             o.put("maxPerDay", clamp(saved.optInt("maxPerDay", 0), 0, 100000));
             o.put("testMode", saved.optBoolean("testMode", false));
+            o.put("dataSaver", saved.optBoolean("dataSaver", true));   // v1.10.57 : pas d'images Instagram ni de vidéos (forfait mobile)
             o.put("memGuard", memGuard());                      // v1.10.54 : mise en attente automatique quand la mémoire manque
             o.put("liteOn", liteOn(idx));                       // v1.10.53 : mode économie résolu (envoyé au service, ignoré par le moteur)
             o.put("notif", false);

@@ -11,7 +11,7 @@
     maxPerDay: 0,            // 0 = illimite
     minGap: 3, maxGap: 6,    // ecart entre deux taches (s)
     pauseEvery: 40, pauseMin: 60, pauseMax: 120,   // pause de protection (toutes les N taches, en s)
-    speed: 3,                // 1 Prudent .. 5 Ultra Pro (3 = Rapide ; l'APK demarre en Normal)
+    speed: 3,                // 1 Prudent .. 5 Ultra Pro, 6 Éclair ×3 (3 fois Ultra Pro) (3 = Rapide ; l'APK demarre en Normal)
     cursor: true,            // curseur visible
     preview: true,           // apercu en direct (captures de la page Chrome)
     notif: true,             // son / notification de fin
@@ -36,15 +36,15 @@
   };
   function siteOf(p) { return SITES[p && p.site === 'turbo' ? 'turbo' : 'pr']; }
 
-  var SPEED_NAMES = ['Prudent', 'Normal', 'Rapide', 'Turbo', 'Ultra Pro'];
-  var SPEED_FACTORS = [0.65, 1.0, 1.5, 2.2, 5.0];
+  var SPEED_NAMES = ['Prudent', 'Normal', 'Rapide', 'Turbo', 'Ultra Pro', 'Éclair ×3'];
+  var SPEED_FACTORS = [0.65, 1.0, 1.5, 2.2, 5.0, 15.0];
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function int(v, d) { var n = parseInt(v, 10); return isFinite(n) ? n : d; }
   function bool(v, d) { return typeof v === 'boolean' ? v : d; }
 
-  function speedFactor(level) { return SPEED_FACTORS[clamp(int(level, DEFAULTS.speed), 1, 5) - 1]; }
-  function speedName(level) { return SPEED_NAMES[clamp(int(level, DEFAULTS.speed), 1, 5) - 1]; }
+  function speedFactor(level) { return SPEED_FACTORS[clamp(int(level, DEFAULTS.speed), 1, 6) - 1]; }
+  function speedName(level) { return SPEED_NAMES[clamp(int(level, DEFAULTS.speed), 1, 6) - 1]; }
   /** Multiplicateur de delais du robot (plus rapide = delais plus courts). */
   function speedMult(level) { return Math.round(100 / speedFactor(level)) / 100; }
 
@@ -59,7 +59,7 @@
     r.pauseEvery = clamp(int(o.pauseEvery, D.pauseEvery), 0, 10000);
     r.pauseMin = clamp(int(o.pauseMin, D.pauseMin), 1, 3600);
     r.pauseMax = Math.max(r.pauseMin, clamp(int(o.pauseMax, D.pauseMax), 1, 7200));
-    r.speed = clamp(int(o.speed, D.speed), 1, 5);
+    r.speed = clamp(int(o.speed, D.speed), 1, 6);
     r.cursor = bool(o.cursor, D.cursor); r.preview = bool(o.preview, D.preview); r.notif = bool(o.notif, D.notif);
     r.testMode = bool(o.testMode, D.testMode); r.netIg = bool(o.netIg, D.netIg);
     r.kindFollow = bool(o.kindFollow, D.kindFollow); r.kindLike = bool(o.kindLike, D.kindLike);

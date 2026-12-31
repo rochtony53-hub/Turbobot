@@ -3,6 +3,7 @@ package mg.turbobot;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
@@ -38,9 +39,18 @@ public abstract class WebBrowserActivity extends Activity {
         private Button tabPr, tabTa, tabIg;
     private String tab = "pr", site = "pr";
     private boolean attached;
+    private boolean observing;                 // v1.10.57 : le robot travaille, on le regarde (lecture seule)
+    private View shield;
+    private LinearLayout bar;
+    private TextView barTx;
+    private Button barBtn;
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
+            if (host != null && attached && observing) {
+                String st = host.shownTab();
+                if (!st.equals(tab)) { tab = st; chips(); }
+            }
             if (host != null && attached && urlEt != null && !urlEt.hasFocus()) {
                 String u = host.currentUrl(tab);
                 if (!u.equals(urlEt.getText().toString())) urlEt.setText(u);
@@ -74,21 +84,21 @@ public abstract class WebBrowserActivity extends Activity {
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Wx.WRAP, Wx.WRAP);
         blp.rightMargin = dp(5);
         tabs.addView(badge, blp);
-        tabPr = wx.small(wx.ghost("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { site = "pr"; select("pr"); } }));
-        tabTa = wx.small(wx.ghost("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { site = "turbo"; select("pr"); } }));
-        tabIg = wx.small(wx.ghost("Instagram", new View.OnClickListener() { @Override public void onClick(View v) { select("ig"); } }));
+        tabPr = wx.small(wx.ghost("PR.SOCIAL", new View.OnClickListener() { @Override public void onClick(View v) { if (locked()) return; site = "pr"; saveSite(); select("pr"); } }));
+        tabTa = wx.small(wx.ghost("TurboAbonnés", new View.OnClickListener() { @Override public void onClick(View v) { if (locked()) return; site = "turbo"; saveSite(); select("pr"); } }));
+        tabIg = wx.small(wx.ghost("Instagram", new View.OnClickListener() { @Override public void onClick(View v) { if (locked()) return; select("ig"); } }));
         tabs.addView(tabPr, lp(0, 3)); tabs.addView(tabTa, lp(0, 3)); tabs.addView(tabIg, lp(0, 3));
-        tabs.addView(wx.icon(R.drawable.ic_wx_menu, Wx.GOLD, "Menu : nouveau compte, effacer les données", new View.OnClickListener() { @Override public void onClick(View v) { menuDialog(); } }), ic());
+        tabs.addView(wx.icon(R.drawable.ic_wx_menu, Wx.GOLD, "Menu : nouveau compte, effacer les données", new View.OnClickListener() { @Override public void onClick(View v) { if (locked()) return; menuDialog(); } }), ic());
         tabs.addView(wx.icon(R.drawable.ic_wx_close, Wx.RED, "Fermer", new View.OnClickListener() { @Override public void onClick(View v) { finish(); } }), ic());
         root.addView(tabs);
 
         // ligne 2 : retour, recharger, accueil, coller un lien + barre d'adresse modifiable (adresse, domaine ou mots à chercher) + aller
         LinearLayout ub = row();
         ub.setPadding(0, dp(3), 0, dp(3));
-        ub.addView(wx.icon(R.drawable.ic_wx_back, Wx.GOLD, "Retour", new View.OnClickListener() { @Override public void onClick(View v) { goBack(); } }), ic0());
-        ub.addView(wx.icon(R.drawable.ic_wx_reload, Wx.GOLD, "Recharger", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.reload(); } }), ic());
-        ub.addView(wx.icon(R.drawable.ic_wx_home, Wx.GOLD, "Accueil", new View.OnClickListener() { @Override public void onClick(View v) { WebView w = cur(); if (w != null) w.loadUrl("ig".equals(tab) ? "https://www.instagram.com/" : prHome()); } }), ic());
-        ub.addView(wx.icon(R.drawable.ic_wx_paste, Wx.GOLD, "Coller le lien copié et l'ouvrir", new View.OnClickListener() { @Override public void onClick(View v) { pasteGo(); } }), ic());
+        ub.addView(wx.icon(R.drawable.ic_wx_back, Wx.GOLD, "Retour", new View.OnClickListener() { @Override public void onClick(View v) { if (locked()) return; goBack(); } }), ic0());
+        ub.addView(wx.icon(R.drawable.ic_wx_reload, Wx.GOLD, "Recharger", new View.OnClickListener() { @Override public void onClick(View v) { if (locked()) return; WebView w = cur(); if (w != null) w.reload(); } }), ic());
+        ub.addView(wx.icon(R.drawable.ic_wx_home, Wx.GOLD, "Accueil", new View.OnClickListener() { @Override public void onClick(View v) { if (locked()) return; WebView w = cur(); if (w != null) w.loadUrl("ig".equals(tab) ? "https://www.instagram.com/" : prHome()); } }), ic());
+        ub.addView(wx.icon(R.drawable.ic_wx_paste, Wx.GOLD, "Coller le lien copié et l'ouvrir", new View.OnClickListener() { @Override public void onClick(View v) { if (locked()) return; pasteGo(); } }), ic());
         urlEt = new android.widget.EditText(this);
         urlEt.setSingleLine(true);
         urlEt.setTextSize(12);
@@ -104,7 +114,7 @@ public abstract class WebBrowserActivity extends Activity {
         urlEt.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
             @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent e) {
                 if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-                        || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER && e.getAction() == KeyEvent.ACTION_DOWN)) { goUrl(); return true; }
+                        || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER && e.getAction() == KeyEvent.ACTION_DOWN)) { if (!locked()) goUrl(); return true; }
                 return false;
             }
         });
@@ -113,14 +123,26 @@ public abstract class WebBrowserActivity extends Activity {
         ub.addView(urlEt, ulp);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(34), dp(30));
         glp.leftMargin = dp(4);
-        ub.addView(wx.icon(R.drawable.ic_wx_go, Wx.GREEN, "Ouvrir", new View.OnClickListener() { @Override public void onClick(View v) { goUrl(); } }), glp);
+        ub.addView(wx.icon(R.drawable.ic_wx_go, Wx.GREEN, "Ouvrir", new View.OnClickListener() { @Override public void onClick(View v) { if (locked()) return; goUrl(); } }), glp);
         root.addView(ub);
+
+        // v1.10.57 : bandeau « le robot travaille » (visible seulement quand on regarde le robot en direct)
+        bar = row();
+        bar.setPadding(dp(6), dp(3), dp(4), dp(3));
+        bar.setBackgroundColor(0xFF12301B);
+        barTx = new TextView(this);
+        barTx.setTextSize(11.5f); barTx.setTextColor(0xFFBFF5CF);
+        bar.addView(barTx, new LinearLayout.LayoutParams(0, Wx.WRAP, 1f));
+        barBtn = wx.small(wx.ghost("Prendre la main", new View.OnClickListener() { @Override public void onClick(View v) { toggleControl(); } }));
+        bar.addView(barBtn, new LinearLayout.LayoutParams(Wx.WRAP, Wx.WRAP));
+        bar.setVisibility(View.GONE);
+        root.addView(bar);
 
         box = new FrameLayout(this);
         box.setBackgroundColor(0xFFFFFFFF);
         root.addView(box, new LinearLayout.LayoutParams(Wx.MATCH, 0, 1f));
 
-        if (b == null) Toast.makeText(this, "Connexion : e-mail + mot de passe (Google refuse les navigateurs intégrés). Cloudflare / codes : à la main ici. Le robot de ce navigateur est en pause tant que cette fenêtre est ouverte. Appui long sur un lien = ouvrir / copier.", Toast.LENGTH_LONG).show();
+        if (b == null) Toast.makeText(this, "Connexion : e-mail + mot de passe (Google refuse les navigateurs intégrés). Cloudflare / codes : à la main ici. Si le robot travaille, vous le voyez en direct (bouton « Prendre la main » pour agir). Appui long sur un lien = ouvrir / copier.", Toast.LENGTH_LONG).show();
         setContentView(frame);
     }
 
@@ -168,10 +190,14 @@ public abstract class WebBrowserActivity extends Activity {
         open = true;
         host = WebHost.get(this, idx());
         if (attached) { h.post(poll); return; }               // retour du sélecteur de fichier : les vues sont restées ici
-        host.setHomes(prHome(), "https://www.instagram.com/");
+        if (!WebBotService.running) host.setHomes(prHome(), "https://www.instagram.com/");       // robot en marche : ses adresses d'accueil ne changent pas
         host.attachToActivity(this, box);
         attached = true;
+        observing = host.observing();
+        if (observing) tab = host.shownTab();
+        installShield();
         select(tab);
+        showBar();
         h.post(poll);
     }
 
@@ -203,7 +229,8 @@ public abstract class WebBrowserActivity extends Activity {
     private void select(String t) {
         tab = t;
         if (host == null) return;
-        host.setHomes(prHome(), "https://www.instagram.com/");
+        if (observing) { chips(); return; }
+        if (!WebBotService.running) host.setHomes(prHome(), "https://www.instagram.com/");                  // le robot choisit lui-même l'onglet et les pages : on ne touche à rien
         host.showTabInActivity(t);
         if ("pr".equals(t)) {
             // un seul onglet « site » pour les deux sites : on ouvre l'autre site seulement si on n'y est pas déjà (les cookies des deux restent dans ce navigateur)
@@ -211,16 +238,65 @@ public abstract class WebBrowserActivity extends Activity {
             WebView w = host.webPr();
             if (w != null && !cur.contains(want)) w.loadUrl(prHome());
         } else host.loadHomeIfBlank(t);
-        boolean pr = "pr".equals(t);
+        chips();
+    }
+
+    private void chips() {
+        boolean pr = "pr".equals(tab);
         wx.styleChip(tabPr, pr && !"turbo".equals(site), R.color.orange);
         wx.styleChip(tabTa, pr && "turbo".equals(site), R.color.cyan);
-        wx.styleChip(tabIg, "ig".equals(t), R.color.pink);
+        wx.styleChip(tabIg, "ig".equals(tab), R.color.pink);
+    }
+
+    /** Lecture seule : vrai (et message) tant qu'on regarde le robot travailler. */
+    private boolean locked() {
+        if (observing) Toast.makeText(this, "Le robot travaille : appuyez sur « Prendre la main » pour agir.", Toast.LENGTH_SHORT).show();
+        return observing;
+    }
+
+    /** Couche transparente au-dessus des pages : les doigts de l'utilisateur ne touchent pas la page pendant que le robot travaille (les appuis du robot, eux, vont directement à la page). */
+    private void installShield() {
+        if (shield == null) {
+            shield = new View(this);
+            shield.setClickable(true);
+            shield.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { locked(); } });
+        }
+        if (shield.getParent() != null) ((ViewGroup) shield.getParent()).removeView(shield);
+        box.addView(shield, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        shield.setVisibility(observing ? View.VISIBLE : View.GONE);
+    }
+
+    private void showBar() {
+        if (bar == null) return;
+        bar.setVisibility(host != null && WebBotService.running && host.brainReady() ? View.VISIBLE : View.GONE);
+        if (observing) { barTx.setText("Le robot travaille — vous le voyez en direct"); barBtn.setText("Prendre la main"); }
+        else { barTx.setText("Robot en pause : vous avez la main"); barBtn.setText("Laisser le robot"); }
+    }
+
+    private void toggleControl() {
+        if (host == null) return;
+        if (observing) {
+            host.takeControl(); observing = false;
+            if (shield != null) shield.setVisibility(View.GONE);
+            Toast.makeText(this, "Robot en pause. Vous pouvez vous connecter.", Toast.LENGTH_SHORT).show();
+        } else {
+            host.giveBack(); observing = host.observing();
+            if (shield != null) shield.setVisibility(observing ? View.VISIBLE : View.GONE);
+            Toast.makeText(this, "Le robot reprend.", Toast.LENGTH_SHORT).show();
+        }
+        showBar();
+    }
+
+    /** Le site choisi (PR.SOCIAL / TurboAbonnés) est enregistré dans l'appli principale (autre processus) pour que l'Accueil l'affiche. */
+    private void saveSite() {
+        try { sendBroadcast(new Intent(this, SiteReceiver.class).putExtra("idx", idx()).putExtra("site", site)); } catch (Throwable ignored) { }
+        if (WebBotService.running) Toast.makeText(this, "Ce navigateur travaillera sur " + ("turbo".equals(site) ? "TurboAbonnés" : "PR.SOCIAL") + " après Arrêter puis Démarrer.", Toast.LENGTH_LONG).show();
     }
 
     private void goBack() { WebView w = cur(); if (w != null && w.canGoBack()) w.goBack(); }
 
     @Override public boolean onKeyDown(int code, KeyEvent e) {
-        if (code == KeyEvent.KEYCODE_BACK) {
+        if (code == KeyEvent.KEYCODE_BACK && !observing) {
             WebView w = cur();
             if (w != null && w.canGoBack()) { w.goBack(); return true; }
         }
@@ -244,7 +320,7 @@ public abstract class WebBrowserActivity extends Activity {
     }
 
     private void openRef(String s, String url) {
-        site = s;
+        site = s; saveSite();
         select("pr");
         WebView w = cur();
         if (w != null) w.loadUrl(url);

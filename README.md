@@ -1,5 +1,7 @@
 # TurboBot
 
+> **v1.10.57** : (1) fenêtre de tâche INCONNUE (ex. « Publie l'image sur ta story ») : le robot attend 2 s, fait défiler, appuie « Annuler la tâche » puis « Oui, annuler la tâche », et continue (jamais d'arrêt) ; (2) vitesse 6 « Éclair ×3 » (défaut) ; (3) économiseur de données (défaut) : plus d'images Instagram ni de vidéos ; (4) fenêtre « Connexion » : si le robot travaille on le voit en direct sans le mettre en pause (bouton « Prendre la main ») ; (5) le site choisi dans la fenêtre est enregistré (Accueil / Navigateurs).
+
 > **v1.10.56 : nouvelle icône OneSpace** (logo fourni par l'utilisateur) : icône du lanceur (adaptative + ronde + classique, 5 densités), logo de l'en-tête de l'Accueil et de l'écran Navigateurs (`robot_logo.png`), `branding/icon-512.png`. Les glyphes monochromes des notifications / du HUD restent des pictogrammes (Android l'exige).
 
 > **v1.10.55 : Accueil avec les navigateurs 1 à 4 (étapes de chacun en direct) ; l'ancien mode devient la 5e option ; guide « mode arrière-plan » pour toutes les marques.**

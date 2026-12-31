@@ -429,7 +429,7 @@ public class WebBotsActivity extends Activity {
         final JSONObject s = store.settings(k.idx);
         final boolean alive = k.alive();
         LinearLayout f = new LinearLayout(this); f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(18), dp(8), dp(18), dp(4)); f.setBackgroundColor(wx.cCard());
-        final Spinner speed = spinner(new String[]{"1 · Prudent", "2 · Normal", "3 · Rapide", "4 · Turbo", "5 · Ultra Pro (maximum)"}, s.optInt("speed", 5) - 1);
+        final Spinner speed = spinner(new String[]{"1 · Prudent", "2 · Normal", "3 · Rapide", "4 · Turbo", "5 · Ultra Pro", "6 · Éclair ×3 (maximum)"}, s.optInt("speed", 6) - 1);
         f.addView(tv("Vitesse", 12, R.color.muted)); f.addView(speed);
         final CheckBox fol = check("Abonnement (Instagram)", s.optBoolean("kindFollow")), lik = check("J'aime (Instagram)", s.optBoolean("kindLike"));
         f.addView(fol); f.addView(lik);
@@ -446,6 +446,8 @@ public class WebBotsActivity extends Activity {
         final CheckBox keep = check("Garder l'écran allumé pendant que ce navigateur tourne", store.keepOn(k.idx));
         f.addView(keep);
         final CheckBox guard = check("Mise en attente automatique si le téléphone manque de mémoire (navigateurs 2 à 4 ; recommandé)", store.memGuard());
+        final CheckBox saver = check("Économiseur de données : ne charge ni les images d'Instagram ni les vidéos (réduit fortement le forfait ; recommandé)", store.settings(k.idx).optBoolean("dataSaver", true));
+        f.addView(saver);
         f.addView(guard);
         String lm = store.lite(k.idx);
         f.addView(tv("Mode économie (moins de mémoire : Instagram sans images, vidé entre deux tâches)", 12, R.color.muted));
@@ -463,7 +465,7 @@ public class WebBotsActivity extends Activity {
                         try {
                             JSONObject o = new JSONObject();
                             o.put("site", store.settings(k.idx).optString("site", "pr"));
-                            o.put("speed", speed.getSelectedItemPosition() + 1);
+                            o.put("speed", speed.getSelectedItemPosition() + 1); o.put("sp6", true); o.put("dataSaver", saver.isChecked());
                             o.put("kindFollow", fol.isChecked()); o.put("kindLike", lik.isChecked());
                             o.put("maxPerHour", val(hour)); o.put("maxPerDay", val(day));
                             o.put("minGap", Math.max(0, val(g1))); o.put("maxGap", Math.max(Math.max(0, val(g1)), val(g2)));

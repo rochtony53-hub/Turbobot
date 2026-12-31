@@ -220,9 +220,9 @@
       task: this.task ? { kind: this.task.kind, handle: this.task.handle, net: this.task.net } : null, journal: this.journal.slice(-200),
       cf: this.cfKind, site: this.siteInfo || null, sessionDone: this.sessionDone, dayDone: this.dayDone, gapLeft: Math.max(0, this.gapUntil - this.now()), gapLong: this.gapLong };
   };
-  P.delay = function (ms) { return Math.max(ms >= 500 ? 220 : 30, Math.round(ms * this.o.speed * (0.85 + this.o.rnd() * 0.3))); };
+  P.delay = function (ms) { var fast = this.o.speed <= 0.07; return Math.max(ms >= 500 ? (fast ? 150 : 220) : (fast ? 20 : 30), Math.round(ms * this.o.speed * (0.85 + this.o.rnd() * 0.3))); };
   /** Attente de « stabilisation » d'une page (profil / publication Instagram) : suit la vitesse choisie, jamais moins de 0,7 s. */
-  P.settle = function (ms) { return Math.max(700, Math.round(ms * Math.min(1, this.o.speed))); };
+  P.settle = function (ms) { return Math.max(this.o.speed <= 0.07 ? 350 : 700, Math.round(ms * Math.min(1, this.o.speed))); };
   P.sleep = async function (ms) {
     var left = ms;
     while (left > 0 && this.running) { var d = Math.min(left, 250); await this.a.sleep(d); left -= d; }
@@ -413,6 +413,7 @@
       if (A.keep) { await this.click('pr', A.keep, 'Annulation non voulue : « Garder la tâche »'); return 1000; }
     }
 
+    if (this.task && this.task.unk) { var uk = await this.unknownSheet(A, s, now); if (uk !== null) return uk; }
     // ---------------- fenetre de tache : « Vérifier » / « Revérifier »
     if (A.verify || A.recheck) return this.stepVerify(A, s, now);
 
@@ -503,6 +504,8 @@
       if (A.modal) return this.closeSheet(A, s);
       // mise en page large : le panneau reste ouvert, on choisit une autre ligne
     }
+    var us = await this.unknownSheet(A, s, now);
+    if (us !== null) return us;
     this.setPhase(0);
     return this.stepList(A, s, now);
   };
@@ -650,10 +653,57 @@
     var t = this.task;
     if (!t.cancelling) { t.cancelling = true; t.cancelAt = now; this.log('Annulation de la tâche : ' + (t.abort || 'demandée')); }
     if (A.confirmCancel) { await this.click('pr', A.confirmCancel, 'Annulation confirmée'); this.cancelDone(); return 1500; }
-    if (!A.cancel) { this.setStatus('Je cherche « Annuler la tâche »…'); if (now - t.cancelAt > 20000) { this.log('« Annuler la tâche » introuvable : rechargement'); await this.a.reload('pr'); t.cancelAt = now; } return 900; }
+    if (!A.cancel) {
+      this.setStatus('Je cherche « Annuler la tâche »…');
+      var moved = await this.scrollSearch(s, t);                // v1.10.57 : le bouton est souvent tout en bas de la fenêtre (tâche inconnue : story, etc.) : on défile jusqu'à le trouver
+      if (moved) return 600;
+      if (now - t.cancelAt > 20000) { this.log('« Annuler la tâche » introuvable : rechargement'); await this.a.reload('pr'); t.cancelAt = now; } return 900; }
     var r = await this.press('pr', A.cancel, s, '« Annuler la tâche »');
     return r === 'clicked' ? 1200 : 600;
   };
+  /** Défile la fenêtre (ou la page) pour faire apparaître un bouton hors écran : bas puis haut, plusieurs fois. Retourne true tant qu'on cherche encore. */
+  P.scrollSearch = async function (s, t) {
+    var zs = (s.scrollers || []).filter(function (z) { return z.max > 2; });
+    if (!zs.length) return false;
+    var d = s.dialogs && s.dialogs[0];
+    function inDlg(z) { return d && z.x + z.w / 2 >= d.x && z.x + z.w / 2 <= d.x + d.w && z.y + z.h / 2 >= d.y && z.y + z.h / 2 <= d.y + d.h ? 1 : 0; }
+    zs.sort(function (a, b) { return inDlg(b) - inDlg(a) || (a.id === 0 ? -1 : 0) - (b.id === 0 ? -1 : 0) || (b.w * b.h) - (a.w * a.h); });
+    t.sDir = t.sDir || 1; t.sFlips = t.sFlips || 0;
+    for (var i = 0; i < Math.min(3, zs.length); i++) {
+      var r = await this.a.scroll('pr', zs[i].id, t.sDir * Math.max(140, Math.round(zs[i].h * 0.7)));
+      if (r && r.after !== r.before) return true;
+    }
+    t.sDir = -t.sDir; t.sFlips++;                                     // au bout de la zone : on repart dans l'autre sens
+    return t.sFlips <= 6;
+  };
+
+  /** Fenêtre de tâche INCONNUE (story, capture à publier…) : ni Commencer ni Vérifier. Comme l'ancien mode, le robot ne reste jamais bloqué : après 5 s il cherche « Annuler la tâche »
+   *  (en défilant la fenêtre si le bouton est hors écran), puis « Oui, annuler la tâche », et passe à la suite. Retourne null si ce n'est pas une fenêtre inconnue. */
+  P.unknownSheet = async function (A, s, now) {
+    var tk = this.task;
+    if (A.start || A.verify || A.recheck || A.next || A.showOther) { this.unkAt = 0; return null; }
+    if (tk && tk.unk) {
+      if (!tk.cancelling) tk.cancelling = true;
+    } else {
+      if (A.confirmCancel) { this.unkAt = 0; return null; }
+      if (tk && tk.started && !tk.adopted && !tk.abort) { this.unkAt = 0; return null; }     // notre propre tâche en cours : on ne l'annule pas
+      var hasSc = (s.scrollers || []).some(function (z) { return z.id !== 0 && z.max > 2; });
+      var justTapped = !!(this.lastRow && now - this.lastRow.at < 30000);          // on vient d'appuyer une ligne et la page n'est pas reconnue : fenêtre inconnue
+      var suspect = A.cancel ? !!(A.modal || A.panel) : (!A.known && (A.modal || (hasSc && justTapped)));
+      if (!suspect) { this.unkAt = 0; return null; }
+      if (!this.unkAt) { this.unkAt = now; return null; }
+      if (now - this.unkAt < (A.known ? 5000 : 2000)) return null;
+      this.task = tk = this.newTask(A.panel || { kind: 0, net: '', handle: '', key: 'unk' + now });
+      tk.started = true; tk.adopted = true; tk.unk = true; tk.abort = 'fenêtre de tâche non gérée';
+      this.log('Fenêtre de tâche inconnue : annulation (« Annuler la tâche » puis « Oui »)');
+    }
+    if (!A.cancel && !A.confirmCancel && (tk.sFlips || 0) > 6) {      // introuvable même en défilant : Échap, puis on recommence plus tard (jamais d'arrêt)
+      this.log('« Annuler la tâche » introuvable : Échap'); await this.a.key('pr', 'Escape');
+      this.task = null; this.unkAt = now; return 1200;
+    }
+    return this.stepCancel(A, s, now);
+  };
+
   P.cancelDone = function () {
     if (this.task) { this.skip.add(this.task.key); }
     this.stats.cancelled++; this.task = null; this.ig = null;
@@ -725,7 +775,7 @@
       await this.click('pr', cand.item, 'Ligne : ' + cand.item.t + (cand.handle ? ' @' + cand.handle : '') + (cand.reward >= 0 ? ' ($' + cand.reward + ')' : ''));
       return 1300;
     }
-    if (!A.known) return this.findWay(A, s, now);                      // page non reconnue : on cherche un moyen, SANS JAMAIS s'arreter
+    if (!A.known) { var uk2 = await this.unknownSheet(A, s, now); if (uk2 !== null) return uk2; return this.findWay(A, s, now); }                      // page non reconnue : on cherche un moyen, SANS JAMAIS s'arreter
     this.unknownTicks = 0; this.gagnerTries = 0;
     return this.explore(A, s, now);
   };

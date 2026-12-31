@@ -87,7 +87,7 @@ final class WebHost {
     private FrameLayout holder;                  // contient brain (+ pr, ig quand ils ne sont pas dans l'activité)
     private FrameLayout overlayRoot;             // racine de la fenêtre flottante (hidden : 1 px ; aperçu : miniature)
     private boolean overlayShown, previewMode;
-    private Activity activity;                   // non null : pr / ig sont affichés dans WebBrowserActivity
+    private volatile Activity activity;          // non null : pr / ig sont affichés dans WebBrowserActivity
     private ViewGroup activityBox;
     private boolean capture, brainReady;
     private final List<String> newWins = new ArrayList<String>();
@@ -158,6 +158,16 @@ final class WebHost {
             cm.setAcceptCookie(true);
             if (Build.VERSION.SDK_INT >= 21) cm.setAcceptThirdPartyCookies(w, true);
             w.setWebViewClient(new WebViewClient() {
+                // v1.10.57 : économiseur de données (vidéos coupées partout, images d'Instagram coupées) ; jamais dans la fenêtre de connexion manuelle
+                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                    try {
+                        if (dataSaver && (activity == null || observing) && UrlTools.heavyMedia(r.getUrl().toString(), v == ig)) {
+                            saved++;
+                            return new WebResourceResponse("text/plain", "utf-8", 204, "No Content", new java.util.HashMap<String, String>(), new java.io.ByteArrayInputStream(new byte[0]));
+                        }
+                    } catch (Throwable ignored) { }
+                    return null;
+                }
                 @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return blockExternal(v, r.getUrl().toString()); }
                 @android.annotation.TargetApi(26)
                 @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { engineGone(); return true; }
@@ -518,10 +528,17 @@ final class WebHost {
     /** Mode économie : Instagram sans images et vidé entre deux tâches (le robot recharge le lien à chaque tâche). Jamais dans la fenêtre de connexion manuelle. */
     void setLite(boolean on) { lite = on; ui.post(new Runnable() { @Override public void run() { applyLite(); } }); }
 
+    private volatile boolean dataSaver = true;
+    private volatile int saved;          // requêtes coupées (pour le journal / diagnostic)
+
+    /** Économiseur de données (v1.10.57, activé par défaut) : plus d'images Instagram ni de vidéos. Jamais dans la fenêtre de connexion manuelle. */
+    void setDataSaver(boolean on) { dataSaver = on; ui.post(new Runnable() { @Override public void run() { applyLite(); } }); }
+    int savedRequests() { return saved; }
+
     private void applyLite() {
         try {
             if (ig == null) return;
-            boolean blockImg = lite && activity == null;
+            boolean blockImg = (lite || dataSaver) && (activity == null || observing);
             ig.getSettings().setBlockNetworkImage(blockImg);
             ig.getSettings().setLoadsImagesAutomatically(!blockImg);
         } catch (Throwable ignored) { }
@@ -584,9 +601,24 @@ final class WebHost {
             box.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         ig.setVisibility(View.GONE); pr.setVisibility(View.VISIBLE);
+        // v1.10.57 : robot en marche = on le REGARDE travailler en direct (il n'est pas mis en pause) ; « Prendre la main » le met en pause
+        observing = WebBotService.running && brainReady;
         applyLite();
-        brainCall("setManual", "true", 50);
+        if (!observing) brainCall("setManual", "true", 50);
     }
+
+    private volatile boolean observing;
+    /** Vrai : la fenêtre de connexion montre le robot en train de travailler (lecture seule). */
+    boolean observing() { return observing; }
+
+    /** « Prendre la main » : le robot se met en pause, la fenêtre devient utilisable (connexion, captcha…). */
+    void takeControl() { observing = false; applyLite(); brainCall("setManual", "true", 50); }
+
+    /** « Laisser le robot » : le robot reprend, la fenêtre redevient en lecture seule. */
+    void giveBack() { observing = WebBotService.running && brainReady; applyLite(); brainCall("setManual", "false", 50); }
+
+    /** Onglet affiché en ce moment dans la fenêtre : « ig » ou « pr ». */
+    String shownTab() { return ig != null && ig.getVisibility() == View.VISIBLE ? "ig" : "pr"; }
 
     void detachFromActivity() {
         if (activity == null) return;
@@ -601,7 +633,7 @@ final class WebHost {
             applyScale(overlayShown && previewMode ? 0.34f : 1f);
             prCtx.setBaseContext(app); igCtx.setBaseContext(app);
         } catch (Throwable ignored) { }
-        activity = null; activityBox = null;
+        activity = null; activityBox = null; observing = false;
         applyLite();
         brainCall("setManual", "false", 50);
         try { CookieManager.getInstance().flush(); } catch (Throwable ignored) { }

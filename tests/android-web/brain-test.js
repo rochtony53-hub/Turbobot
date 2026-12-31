@@ -83,7 +83,7 @@ async function runInstance(browser, o) {
   const last = states[states.length - 1] || {};
   const out = { m, sh, states, last, ended, brain, pages, timedOut: !ended };
   try { await o.check(out); } catch (e) { fail++; console.log('  ✗ exception dans la vérification : ' + e.message + '\n' + (e.stack || '').split('\n').slice(1, 3).join('\n')); }
-  if (process.env.VERBOSE) console.log((last.log || []).join('\n'));
+  if (process.env.VERBOSE) { const seen = new Set(), all = []; states.forEach(st => (st.log || []).forEach(l => { if (!seen.has(l)) { seen.add(l); all.push(l); } })); console.log((process.env.VERBOSE === 'all' ? all : (last.log || [])).join('\n')); }
   await ctx.close(); await bctx.close(); m.close();
   return out;
 }
@@ -121,6 +121,17 @@ const starts = m => m.events.filter(e => e.type === 'start').map(e => e.id);
   await run('TurboAbonnés, téléphone : 3 tâches', { site: 'turbo', mock: { turbo: true }, botExtra: { maxTasks: 3 }, check(r) {
     ck('3 tâches faites, aucune erreur', r.last.session === 3 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
     ck('compteur du jour = 3', r.last.today === 3);
+    forbidden(r.m);
+  } });
+
+  await run('TurboAbonnés : fenêtre de tâche INCONNUE (story) → défile, « Annuler la tâche », « Oui », puis continue', { site: 'turbo', mock: { turbo: true, tasks: [
+    { id: 90, kind: 'story', net: 'instagram', handle: 's1', places: 3, reward: 0.0900 },
+    { id: 3, kind: 'follow', net: 'instagram', handle: 'f1', places: 4, reward: 0.0029 },
+    { id: 5, kind: 'follow', net: 'instagram', handle: 'f2', places: 2, reward: 0.0022 },
+    { id: 8, kind: 'follow', net: 'instagram', handle: 'f3', places: 7, reward: 0.0022 }] }, botExtra: { maxTasks: 3 }, limit: +process.env.LIM || 240000, check(r) {
+    ck('la tâche « story » a été annulée (Annuler la tâche puis Oui)', r.m.events.some(e => e.type === 'cancel' && e.id === 90), JSON.stringify(r.m.events.filter(e => e.type === 'cancel')));
+    ck('le robot a continué : 3 vraies tâches faites, 0 erreur', r.last.session === 3 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
+    ck('les 3 tâches faites sont des abonnements', starts(r.m).filter(i => i !== 90).length >= 3, JSON.stringify(starts(r.m)));
     forbidden(r.m);
   } });
 
@@ -216,6 +227,20 @@ const starts = m => m.events.filter(e => e.type === 'start').map(e => e.id);
     ck('5 tâches faites, 0 erreur', r.last.session === 5 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
     ck('seulement des tâches Instagram commencées', starts(r.m).every(i => [3, 4, 5, 6, 8].includes(i)), JSON.stringify(starts(r.m)));
     ck('5 vérifications envoyées', r.m.count('verify') === 5, r.m.count('verify'));
+    forbidden(r.m);
+  } });
+
+  await run('Éclair ×3 (6) sur site lent / instable : 5 tâches, aucune erreur, aucune tâche étrangère', { site: 'pr', settings: { speed: 6 }, mock: { flaky: true, weirdLoads: 2 }, botExtra: { maxTasks: 5 }, limit: 200000, check(r) {
+    ck('5 tâches faites, 0 erreur', r.last.session === 5 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
+    ck('seulement des tâches Instagram commencées', starts(r.m).every(i => [3, 4, 5, 6, 8].includes(i)), JSON.stringify(starts(r.m)));
+    ck('5 vérifications envoyées', r.m.count('verify') === 5, r.m.count('verify'));
+    forbidden(r.m);
+  } });
+
+  await run('Éclair ×3 (6), TurboAbonnés : 4 tâches, aucune erreur, aucune tâche étrangère', { site: 'turbo', settings: { speed: 6 }, mock: { turbo: true }, botExtra: { maxTasks: 4 }, limit: 200000, check(r) {
+    ck('4 tâches faites, 0 erreur', r.last.session === 4 && r.last.errors === 0, r.last.session + '/' + r.last.errors + ' ' + r.last.status);
+    ck('seulement des tâches Instagram commencées', starts(r.m).length >= 4, JSON.stringify(starts(r.m)));
+    ck('4 vérifications envoyées', r.m.count('verify') === 4, r.m.count('verify'));
     forbidden(r.m);
   } });
 

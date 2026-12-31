@@ -184,7 +184,7 @@ final class NavPanel {
         boolean mem = alive && l.optBoolean("mem");
         boolean paused = alive && l.optBoolean("paused");
         String site = store.settings(k.idx).optString("site", "pr");
-        k.title.setText("NAV " + k.idx + " · " + Wx.accentName(k.idx) + " · " + siteName(alive ? l.optString("site", site) : site));
+        k.title.setText("NAV " + k.idx + " · " + Wx.accentName(k.idx) + " · " + (alive && !l.optString("site", site).equals(site) ? siteName(l.optString("site", site)) + " → " + siteName(site) + " (au redémarrage)" : siteName(site)));
         String chip = !alive ? "ARRÊTÉ" : mem ? "EN ATTENTE" : paused ? "EN PAUSE" : "EN MARCHE";
         int cc = !alive ? Wx.ORANGE : mem ? Wx.GOLD : paused ? Wx.BEIGE : Wx.GREEN;
         k.chip.setText(chip);

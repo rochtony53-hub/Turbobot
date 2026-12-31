@@ -69,6 +69,9 @@
             android:launchMode="singleTop"
             android:screenOrientation="portrait" />
 
+        <!-- v1.10.57 : la fenetre de connexion (autre processus) y enregistre le site choisi -->
+        <receiver android:name=".SiteReceiver" android:exported="false" />
+
         <!-- Navigateur integre 1 : processus separe (:wb1) = cookies / sessions separes -->
         <service
             android:name=".WebBot1"

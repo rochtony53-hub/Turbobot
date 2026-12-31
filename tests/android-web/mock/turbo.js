@@ -68,7 +68,7 @@ let page=1,data={items:[],total:0,running:null},sel=null,view={},cur=${JSON.stri
 const $=s=>document.querySelector(s);
 const eur=n=>n.toFixed(4).replace('.',',')+' €';
 const NET={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',x:'X'};const TRUNC=${opt.turboTrunc?'true':'false'},NOTITLE=${opt.turboNoTitle?'true':'false'},PBLANK=${opt.pagerBlank?'true':'false'},TALL=${opt.turboTall?'true':'false'};
-const title=t=>(t.kind==='follow'?"S'abonner":t.kind==='like'?'Liker':'Commenter')+' sur '+NET[t.net];
+const title=t=>t.kind==='story'?'Liker sur Instagram':(t.kind==='follow'?"S'abonner":t.kind==='like'?'Liker':'Commenter')+' sur '+NET[t.net];
 const rtitle=t=>TRUNC&&t.net==='instagram'?(t.kind==='follow'?"S'abonner":t.kind==='like'?'Liker':'Commenter')+' sur Inst…':title(t);
 const subl=t=>(t.kind==='follow'?'Profil':t.kind==='like'?'Publication Instagram':'Publication')+' · '+t.places+' restantes';
 async function api(p,b){const r=await fetch(p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});return r.json();}
@@ -100,6 +100,14 @@ function render(){
 function renderDetail(){
   const d=$('#detail');const t=data.items.concat(data.current?[data.current]:[]).find(x=>x.id===sel);
   if(!t){d.innerHTML='<div class="step"><b>Choisis une tâche dans la liste…</b><span>Les détails apparaissent ici.</span></div>';return;}
+  if(t.kind==='story'){
+    // Fenetre de tache INCONNUE (d'apres la capture du client) : feuille modale sans « Commencer » ni « Vérifier » ; « Annuler la tâche » est tout en bas (il faut faire defiler).
+    const hh=$('#host');
+    hh.innerHTML='<div class="ov" id="stsheet" style="align-items:flex-end"><div class="bx" style="width:100%;max-height:70vh;overflow-y:auto;border-radius:18px 18px 0 0"><h3>Publie l\\'image sur ta story Instagram</h3><div>1. Enregistrer l\\'image</div><div><button id="sv">Enregistrer l\\'image</button><button id="oi">Ouvrir Instagram</button></div><div>2. Ajouter une capture</div><div style="height:700px"></div><div class="links"><a id="scn">Annuler la tâche</a></div></div></div>';
+    document.getElementById('scn').onclick=()=>{hh.innerHTML='<div class="confirm" style="z-index:120"><div class="box"><div>Annuler cette tâche ?</div><button id="syes">Oui, annuler la tâche</button><button id="sno">Garder la tâche</button></div></div>';
+      document.getElementById('syes').onclick=async()=>{await api('/api/cancel',{id:t.id});hh.innerHTML='';sel=null;await load();};document.getElementById('sno').onclick=()=>{hh.innerHTML='';};};
+    return;
+  }
   const noun=t.kind==='follow'?'abonnement':'like';
   const st=view.state||t.status;
   let h='<h2>'+(NOTITLE?'Détails':title(t))+'</h2>';
