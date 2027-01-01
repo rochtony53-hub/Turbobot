@@ -1,5 +1,7 @@
 # TurboBot
 
+> **v1.11.0 : mise à jour en ligne.** Nouvelle carte **Mise à jour** dans les Paramètres + proposition à l'ouverture (au plus toutes les 6 h). L'administrateur publie depuis l'application Admin un `update.json` **signé** ; l'appli ne l'accepte que si la signature, le produit (`turbobot`), la version et l'adresse (`github.com/rochtony53-hub/Turbobot/releases/download/…`) sont valides, puis revérifie taille et SHA-256 avant d'installer. Android demande toujours de confirmer (et d'autoriser « Installer des applis inconnues » une fois). Le workflow crée la release GitHub `v<versionName>` (changer `versionCode`/`versionName` à chaque version). Aucun changement du robot ni de la licence.
+
 > **v1.10.57** : (1) fenêtre de tâche INCONNUE (ex. « Publie l'image sur ta story ») : le robot attend 2 s, fait défiler, appuie « Annuler la tâche » puis « Oui, annuler la tâche », et continue (jamais d'arrêt) ; (2) vitesse 6 « Éclair ×3 » (défaut) ; (3) économiseur de données (défaut) : plus d'images Instagram ni de vidéos ; (4) fenêtre « Connexion » : si le robot travaille on le voit en direct sans le mettre en pause (bouton « Prendre la main ») ; (5) le site choisi dans la fenêtre est enregistré (Accueil / Navigateurs).
 
 > **v1.10.56 : nouvelle icône OneSpace** (logo fourni par l'utilisateur) : icône du lanceur (adaptative + ronde + classique, 5 densités), logo de l'en-tête de l'Accueil et de l'écran Navigateurs (`robot_logo.png`), `branding/icon-512.png`. Les glyphes monochromes des notifications / du HUD restent des pictogrammes (Android l'exige).

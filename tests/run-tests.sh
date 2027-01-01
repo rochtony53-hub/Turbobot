@@ -11,3 +11,5 @@ $JAVAC -encoding UTF-8 -d "$OUT" "$SRC/LicenseCodec.java" "$SRC/LicenseLogic.jav
 java -cp "$OUT" mg.turbobot.LicenseCodecTest
 java -cp "$OUT" mg.turbobot.LicenseLogicTest
 java -cp "$OUT" mg.turbobot.ProductBindingTest
+$JAVAC -encoding UTF-8 -d "$OUT" "$SRC/LicenseCodec.java" "$SRC/UpdateLogic.java" tests/mg/turbobot/UpdateLogicTest.java
+java -cp "$OUT" mg.turbobot.UpdateLogicTest

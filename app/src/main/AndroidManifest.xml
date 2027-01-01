@@ -3,6 +3,8 @@
 
     <!-- Licence : lecture de l'heure en ligne (en-tete Date d'un site HTTPS) pour verifier la date limite du jeton -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v1.11.0 : mise a jour en ligne (Android demande a l'utilisateur d'autoriser et de confirmer l'installation) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Alertes (arret du robot, plus de taches, mode test) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Ne pas deranger pendant le robot (evite les bannieres de notification dans les captures) : accorde par l'utilisateur -->
@@ -71,6 +73,9 @@
 
         <!-- v1.10.57 : la fenetre de connexion (autre processus) y enregistre le site choisi -->
         <receiver android:name=".SiteReceiver" android:exported="false" />
+
+        <!-- v1.11.0 : resultat de l'installation d'une mise a jour en ligne -->
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
 
         <!-- Navigateur integre 1 : processus separe (:wb1) = cookies / sessions separes -->
         <service

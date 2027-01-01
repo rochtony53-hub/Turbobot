@@ -151,6 +151,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(refresher);
         ui.postDelayed(refresher, 600);
         startFloat();
+        try { UpdateManager.check(this, false, updChanged); } catch (Throwable ignored) { }
     }
 
     @Override
@@ -692,6 +693,7 @@ public class MainActivity extends Activity {
                 + "(protection du compte, réglage plus bas) ne change jamais. Prise en compte à la prochaine activation.",
                 11, R.color.muted, false));
         root.addView(speed);
+        root.addView(buildUpdateCard());
 
         // ----- Panneau flottant -----
         LinearLayout hud = card();
@@ -1005,6 +1007,101 @@ public class MainActivity extends Activity {
                 .withEndAction(new Runnable() {
                     @Override public void run() { if (!settingsOpen) settingsPanel.setVisibility(View.GONE); }
                 }).start();
+    }
+
+    // ---------- Mise a jour en ligne (v1.11.0) ----------
+
+    private TextView tvUpd;
+    private Button btnUpdCheck, btnUpdInstall;
+    private AlertDialog updDialog;
+
+    private final Runnable updChanged = new Runnable() {
+        @Override public void run() {
+            try {
+                updateUpdateCard();
+                maybePromptUpdate();
+            } catch (Throwable ignored) { }
+        }
+    };
+
+    private View buildUpdateCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("Mise à jour", R.color.cyan));
+        tvUpd = text("", 13, R.color.text, false);
+        tvUpd.setPadding(0, 0, 0, dp(4));
+        card.addView(tvUpd, new LinearLayout.LayoutParams(MATCH, WRAP));
+        btnUpdInstall = primaryButton("Télécharger et installer", R.color.violet, R.color.blue, new View.OnClickListener() {
+            @Override public void onClick(View v) { UpdateManager.downloadAndInstall(MainActivity.this, updChanged); }
+        });
+        card.addView(btnUpdInstall);
+        btnUpdCheck = outlineButton("Vérifier les mises à jour", R.color.cyan, new View.OnClickListener() {
+            @Override public void onClick(View v) { UpdateManager.check(MainActivity.this, true, updChanged); }
+        });
+        card.addView(btnUpdCheck);
+        updateUpdateCard();
+        return card;
+    }
+
+    private String updateText() {
+        UpdateLogic.Manifest m = UpdateManager.manifest;
+        String cur = versionName();
+        switch (UpdateManager.phase) {
+            case UpdateManager.CHECKING:
+                return "Vérification en cours…";
+            case UpdateManager.UPTODATE:
+                return "Vous avez la dernière version (" + cur + ").";
+            case UpdateManager.AVAILABLE:
+                return m == null ? cur : "Nouvelle version disponible : " + m.versionName
+                        + (m.notes.isEmpty() ? "" : "\n" + m.notes);
+            case UpdateManager.DOWNLOADING:
+                return "Téléchargement… " + UpdateManager.percent + " %";
+            case UpdateManager.INSTALLING:
+                return "Installation : confirmez si Android vous le demande. L'application va se relancer.";
+            case UpdateManager.ERROR:
+                switch (UpdateManager.error) {
+                    case UpdateManager.E_NET: return "Pas de connexion ou serveur injoignable. Réessayez plus tard.";
+                    case UpdateManager.E_BAD: return "Mise à jour refusée : fichier non signé ou invalide.";
+                    case UpdateManager.E_NOKEY: return "Clé de vérification absente dans cette application.";
+                    case UpdateManager.E_HASH: return "Fichier téléchargé incorrect : installation annulée.";
+                    case UpdateManager.E_PERM: return "Autorisez « Installer des applis inconnues » pour TurboBot, puis revenez et touchez à nouveau le bouton.";
+                    case UpdateManager.E_INSTALL: return "Installation impossible : " + UpdateManager.detail;
+                    default: return "Téléchargement impossible. Réessayez.";
+                }
+            default:
+                return "Version installée : " + cur;
+        }
+    }
+
+    private void updateUpdateCard() {
+        if (tvUpd == null) return;
+        tvUpd.setText(updateText());
+        int ph = UpdateManager.phase;
+        boolean canInstall = UpdateManager.manifest != null
+                && (ph == UpdateManager.AVAILABLE || ph == UpdateManager.INSTALLING
+                || (ph == UpdateManager.ERROR && UpdateManager.error != UpdateManager.E_NOKEY && UpdateManager.error != UpdateManager.E_BAD));
+        btnUpdInstall.setVisibility(canInstall ? View.VISIBLE : View.GONE);
+        boolean busy = ph == UpdateManager.CHECKING || ph == UpdateManager.DOWNLOADING;
+        btnUpdCheck.setEnabled(!busy);
+        btnUpdInstall.setEnabled(ph != UpdateManager.DOWNLOADING);
+    }
+
+    /** Propose la mise a jour une fois par version (le bouton reste dans les Parametres). */
+    private void maybePromptUpdate() {
+        UpdateLogic.Manifest m = UpdateManager.manifest;
+        if (m == null || UpdateManager.phase != UpdateManager.AVAILABLE) return;
+        if (isFinishing() || (updDialog != null && updDialog.isShowing())) return;
+        if (UpdateManager.dismissedCode(this) == m.versionCode) return;
+        final int code = m.versionCode;
+        updDialog = new AlertDialog.Builder(this)
+                .setTitle("Mise à jour disponible")
+                .setMessage("TurboBot " + m.versionName + (m.notes.isEmpty() ? "" : "\n\n" + m.notes))
+                .setPositiveButton("Installer", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { UpdateManager.downloadAndInstall(MainActivity.this, updChanged); }
+                })
+                .setNegativeButton("Plus tard", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { UpdateManager.dismiss(MainActivity.this, code); }
+                })
+                .show();
     }
 
     private String versionName() {
